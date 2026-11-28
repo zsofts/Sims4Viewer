@@ -121,7 +121,7 @@
    <img width="1907" height="1028" alt="8" src="https://github.com/user-attachments/assets/107330a3-2a33-4082-8c0f-b4b467efcbb4" />
 
 
-8. 🎨 VISUAL THEMES & INTERNATIONALIZATION
+7. 🎨 VISUAL THEMES & INTERNATIONALIZATION
  
    • Bilingual interface (English and Russian) + visual language editor for custom translations.
    
@@ -130,7 +130,7 @@
    • Power-user keyboard shortcuts for lightning-fast workflows.
    
 
-9. 👨‍👩‍👧‍👦 TRAY HOUSEHOLD INSPECTOR & WARDROBE CC AUDIT
+8. 👨‍👩‍👧‍👦 TRAY HOUSEHOLD INSPECTOR & WARDROBE CC AUDIT
     
     • Direct parsing of binary Tray household files (.householdbinary, .trayitem, .sgi, .hhi) without running the game.
   
@@ -148,15 +148,32 @@
     
     <img width="1907" height="1022" alt="12" src="https://github.com/user-attachments/assets/0e52d662-64ba-4f9f-bacb-ab6b1a01de7e" />
 
-10. 🏡 TRAY LOTS & ROOMS
+9. 🏡 TRAY LOTS & ROOMS
   
     • Lot & Room File Parser Direct reading of binary .blueprint, .room, .trayitem, .bpi, and .rmi files. Extracts venue types (Residential, Bar, Gym, Cafe, Park, Room, etc.), lot dimensions (e.g. 20×15, 30×20, 50×50),          furnished price, architecture value, bedroom/bathroom count, creator, and description with hashtags.
     
     • Lot CC Audit, Duplicate Detector & ZIP Export Identifies all custom content used throughout the build: furniture, decor, wall coverings, floor patterns, and fences. Mod status resolution (Installed, Base Game, DLC,        Missing from Mods), duplicate detection, and 1-click packaging of tray files and used .package mods into a ready-to-share ZIP.
     
     <img width="1916" height="1026" alt="17" src="https://github.com/user-attachments/assets/3b11e773-6027-4be7-9129-23be3f202cae" />
+    
+10. 🖼️ Media (Photos & Videos)
 
-11. 💾 Saves Viewer
+    • Auto-Discovery & Custom Folders: automatically finds Screenshots and Recorded Videos Sims 4 folders, supports adding/removing custom folders with background scanning, images (.png, .jpg, .jpeg, .webp, .bmp, .gif)          and videos (.avi, .mp4, .webm, .mov, .mkv, .wmv, .m4v), and caches JPEG thumbnails (including video first frames).
+      
+    • View Modes, Date Headers & Filtering: card grid (9:16 / 16:9 aspect toggle), list and table views, calendar icon button to toggle date group headers (Today, Yesterday, exact date) in card view, filters by type             (Photos, Videos, Favorites, Duplicates), EXIF #tags, and source folder, live search, sorting, and MD5 duplicate detection.
+      
+    • Built-in Lightbox: full-screen modal with persistent maximize mode, smooth mouse-wheel zoom (1x–6x), double-click zoom and drag panning, keyboard navigation (← / → / Esc), 1-click clipboard image copy, favorites           toggle, rename, Save As, Explorer reveal, and delete.
+      
+    • EXIF/PNG Description & Tag Editor: single and batch editing of descriptions and comma-separated tags directly inside image metadata with append/merge mode and instant gallery #tag filtering.
+      
+    • Image Conversion & Compression: single and batch conversion of heavy screenshots to JPEG or WebP with 60%–100% quality slider, automatic EXIF metadata preservation, and optional original file cleanup keeping               Favorites status.
+      
+    • Batch Actions & ZIP Export: multi-selection (Shift+Click, context menu), batch favorites management, ZIP packaging for selected photos and videos, batch deletion with confirmation, and automatic Action History             logging.
+
+    <img width="1917" height="1029" alt="25" src="https://github.com/user-attachments/assets/852dba29-b60b-4e93-8a75-2467a26a7622" />
+
+
+12. 💾 Saves Viewer
         
     • Direct .save File Parsing: lightning-fast parsing without launching the game, powered by persistent SQLite caching (10–20 ms load times on repeat views).
     
@@ -180,7 +197,7 @@
 
     <img width="1914" height="993" alt="18" src="https://github.com/user-attachments/assets/22300541-905f-4266-b31b-73f3ee6a453b" />
 
-12. 🩺 MOD DIAGNOSTICS, CONFLICT SCANNER
+13. 🩺 MOD DIAGNOSTICS, CONFLICT SCANNER
     
     • Deep multi-threaded Mods folder scanning with real-time progress indicators, scan duration measurement, and fast SQLite caching.
 
@@ -198,7 +215,7 @@
 
     <img width="1386" height="911" alt="19" src="https://github.com/user-attachments/assets/5ff335fd-a4ac-4171-bfb3-c740e34fdcbc" />
 
-13. 📐 HIGH-POLY MODS FINDER & PERFORMANCE AUDIT
+14. 📐 HIGH-POLY MODS FINDER & PERFORMANCE AUDIT
     
     • Standalone and merged package scanning with accurate extraction of polygon (Tris) and vertex counts across LOD0–LOD3.
     
@@ -212,7 +229,7 @@
 
     <img width="1875" height="984" alt="21" src="https://github.com/user-attachments/assets/d642a153-8a3b-4b5c-8ef7-39ef89b36b93" />
     
-14. 💎 THE SIMS 4 GAME CONFIGURATIONS (PLUMBOB, CAMERA & ENGINE)
+15. 💎 THE SIMS 4 GAME CONFIGURATIONS (PLUMBOB, CAMERA & ENGINE)
     
     • Direct visual editing of game .ini files with automatic safety backups (.bak) and 1-click reset.
     
@@ -224,7 +241,7 @@
 
     <img width="949" height="853" alt="22" src="https://github.com/user-attachments/assets/4beafed4-1f98-4196-a044-9f976bf2a3bd" />
     
-15. 📝 Action History & Built-in Notes
+16. 📝 Action History & Built-in Notes
     
     • Action History Log: tracks all mod and folder operations (Merge, delete, rename, enable/disable), favorites, cache cleanup, Tray household & lot edits, and all Save file actions.
     
