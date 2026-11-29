@@ -1,0 +1,2802 @@
+=====================================================
+            SIMS 4 VIEWER - CHANGELOG
+=====================================================
+
+[1.625 public]
+- Fixed 30+ second 3D Sim preview loading stall by caching skin tone indexes and using gameindex.
+- Improved 3D mannequin loading priority and rig asset caching to prevent browser request queueing.
+
+[1.624 public]
+- Added a live progress bar with current file and remaining count to Mod Diagnostics bulk deletion.
+
+[1.623 public]
+- Added instant two-stage loading (`fast=1`) for Tray Lots and fixed 95% progress latch in Households.
+- Unified and parallelized first-run Mods CC indexing across CAS, Deformers, Traits, and Build/Buy.
+- Optimized Lot blueprint GUID scanning and duplicate lookups to remove 90% progress stalls.
+
+[1.622 public]
+- Fixed periodic "Network request" flickering on the Background Tasks status pill.
+
+[1.621 public]
+- Fixed missing English translations in Background Tasks tooltip, active processes, and subsystem statuses.
+- Fixed Background Tasks widget not updating immediately when switching UI language.
+
+[1.620 public]
+- Swapped the help and maximize buttons in the Create Merge-Pack modal header.
+- Redesigned the Merge Pack recommendations modal with metric cards and structured lists.
+
+[1.619 public]
+- Expanded the Create Merge-Pack drop zone height to fill maximized modal space.
+- Added a help guide modal with optimal file count and pack size recommendations.
+
+[1.618 public]
+- Disabled backdrop click closing on the Create Merge-Pack modal.
+- Added a maximize toggle button (90% viewport with 5% margins) to the Create Merge-Pack modal.
+
+[1.617 public]
+- Added calendar icon toggle to show or hide Media date headers in card view.
+
+[1.616 public]
+- Restored missing English lot gallery and CC localization keys.
+
+[1.615 public]
+- Added an inline staged loading progress bar to Mod Diagnostics.
+
+[1.614 public]
+- Eliminated freezes and quadratic clustering bottlenecks in Mod Diagnostics for 25k+ issues.
+- Added lazy row expansion, debounced search, chunked loading, and bulk backend caching.
+
+[1.613 public]
+- Added batch image conversion to JPEG and WebP in the Media section.
+
+[1.612 public]
+- Fixed Media rename and image conversion routes for standard and custom folders.
+- Fixed startup integrity checks to avoid false restores from changelog text.
+
+[1.611 public]
+- Added persistent date and name sorting options for the Saves card grid.
+- Fixed Media rename and conversion refreshes, favorites toggling, and context menu layout.
+
+[1.610 public]
+- Updated the Media EXIF button and context menu label to Description & Tags.
+
+[1.609 public]
+- Fixed occult secondary form head mesh distortion caused by incompatible werewolf deformers.
+
+[1.608 public]
+- Fixed Household 3D preview toolbar wrapping and settings popover viewport clamping.
+
+[1.607 public]
+- Fixed disabled package deformer indexing, unisex body sliders, and multi-modifier extraction.
+- Improved Household 3D deformer lookup speed and removed single-preset clothing conflicts.
+
+[1.606 public]
+- Improved Household 3D loading overlay with continuous preparation and deformer stage feedback.
+
+[1.605 public]
+- Optimized Household 3D outfit switching with diff-based updates, parallel loading, and batch prewarming.
+- Added oversized texture downscaling, asynchronous disk writes, and larger texture caches.
+
+[1.604 public]
+- Added official and custom skin tone texture indexing with HSL lightness shifting.
+- Fixed eye and teeth skin-tint exclusions, overlay compositing, and human physique deformers.
+
+[1.603 public]
+- Fixed pet tail deformer mirroring so fluffy cat and dog tails deform accurately.
+
+[1.602 public]
+- Fixed 64-bit modifier ID precision, bone rotation decoding, and animal physique scaling.
+- Fixed Household 3D modal resize handling and custom deformer refresh on outfit changes.
+
+[1.601 public]
+- Added pet breed sculpts, physique maps, and swappable animal ear and tail variants.
+- Fixed 3D viewport redraw timing after asynchronous game deformer loading.
+
+[1.600 public]
+- Added animal skeletons, skinned rig binding, and bone deformers for realistic pet proportions.
+- Fixed shape-only deformer filtering and geometry bone hash table parsing.
+
+[1.599 public]
+- Added support for custom hand-painted pet coat textures in Household 3D previews.
+
+[1.598 public]
+- Fixed cat and dog coat anatomy masks to prevent uncolored chest and nose fur.
+
+[1.597 public]
+- Added multi-layer pet coat rendering for dogs, cats, foxes, and horses.
+- Fixed duplicate dog and fox mannequins and 64-bit game resource lookups.
+
+[1.596 public]
+- Added reverse name and ascending size sorting options in the Media section.
+- Fixed Media context menu localization and immediate custom folder dropdown visibility.
+
+[1.595 public]
+- Fixed Media card selection borders, active card highlight, and Shift-click range toggling.
+
+[1.594 public]
+- Fixed Media card context menu styling to match the application theme.
+
+[1.593 public]
+- Fixed Media viewer state references restoring context menus, lightbox preview, and aspect toggle.
+
+[1.592 public]
+- Fixed card scale initialization order error on startup and merge pack path handling.
+
+[1.591 public]
+- Fixed truncated frontend script by restoring all features and fixes through 1.589.
+
+[1.589 public]
+- Improved Media section with independent card scale persistence separate from other folders.
+
+[1.588 public]
+- Fixed Media toolbar controls overlapping when switching to Tray Households or Lots.
+
+[1.587 public]
+- Added left-click drag panning in the Media lightbox when zoomed in.
+
+[1.586 public]
+- Fixed Build/Buy inline metadata edits in Merge Packs affecting other objects.
+
+[1.585 public]
+- Improved Media aspect toggle placement and persisted lightbox maximize state across restarts.
+
+[1.584 public]
+- Fixed missing struct module import when saving Build/Buy inline metadata.
+
+[1.583 public]
+- Fixed package entry reading call when saving Build/Buy inline metadata.
+
+[1.582 public]
+- Fixed package opener import when saving Build/Buy inline metadata.
+
+[1.581 public]
+- Added inline editing for title, description, and price in Build/Buy 3D preview.
+- Fixed language selector dropdown contrast in the dark theme.
+
+[1.580 public]
+- Fixed Action History target file count localization and removed duplicate count details.
+
+[1.579 public]
+- Translated Action History file counts and moved Create Pack to header menu bottom.
+
+[1.578 public]
+- Fixed drag-and-drop disk path resolution in the Create Merge Pack modal.
+
+[1.577 public]
+- Added Create Merge Pack modal with duplicate checks, limit warnings, and auto-splitting.
+
+[1.576 public]
+- Fixed context menus failing to reopen after hiding during folder navigation.
+
+[1.575 public]
+- Fixed open context menus remaining visible when switching folders or sections.
+
+[1.574 public]
+- Fixed truncated localization and markup files, restoring Media modals and English translations.
+
+[1.573 public]
+- Improved Media actions with Open Location, updated folder button, and fixed tooltips.
+
+[1.572 public]
+- Fixed batch EXIF tag editing so existing per-image descriptions are never overwritten.
+
+[1.571 public]
+- Improved custom Media folders with a repositioned button and live background scan progress.
+
+[1.570 public]
+- Added custom Media folders with source filtering and batch selection favorite toggling.
+- Removed Action History logging when opening media in an external player.
+
+[1.569 public]
+- Fixed Media card and lightbox styles by moving them to a dedicated stylesheet.
+
+[1.568 public]
+- Improved Media card badges, corner resolution placement, and file size/date footer details.
+
+[1.566 public]
+- Improved Media card layout and added a persisted 9:16/16:9 aspect ratio toggle.
+
+[1.565 public]
+- Adjusted maximized Media Lightbox dialog size to fill 96% of viewport.
+
+[1.564 public]
+- Adjusted maximized Media Lightbox dialog size to 90% of viewport with rounded corners.
+
+[1.563 public]
+- Added missing Cancel and Save translations for Media modals.
+- Added a maximize and restore button to the Media Lightbox header.
+
+[1.562 public]
+- Fixed modal visibility by closing an unclosed language editor container.
+- Isolated the Media context menu to preserve right-click menus in other sections.
+
+[1.561 public]
+- Fixed startup reference error during initial directory tree and folder loading.
+
+[1.560 public]
+- Updated media cards with 16:9 thumbnails, Photo/Video badges, and edit-only selection checkboxes.
+- Fixed Media Lightbox and modal visibility, replacing native rename and delete dialogs.
+- Updated favorite toggling to refresh cards and filters immediately without reloading.
+
+[1.559 public]
+- Removed accidental duplicate media filter blocks that broke folder tree rendering.
+
+[1.558 public]
+- Added Media section for Sims 4 screenshots and videos with grid and list views.
+- Added Media Lightbox with zoom, video playback, external player launch, and clipboard copy.
+- Added EXIF editing, favorites, duplicate detection, zip export, PNG conversion, and history logging.
+
+[1.557 public]
+- Improved Action History batch delete entries to record full lists of deleted items.
+- Added expandable localized item details and backup paths inside batch delete history cards.
+
+[1.556 public]
+- Fixed Mod Checker cached submod migration crash on single-file collision groups.
+
+[1.555 public]
+- Added Action History logging for Mod Diagnostics and High-Poly Finder scans and deletions.
+- Added localized titles and detailed item summaries for diagnostic history entries.
+
+[1.554 public]
+- Added a live progress bar with item count and filename during Mod Checker deletions.
+- Optimized bulk mod deletions by deferring snapshot saving until batch completion.
+
+[1.553 public]
+- Fixed Mod Checker batch deletion reporting, submod index shifting, and read-only file handling.
+- Blocked selecting backup folders inside Mods and prevented double-submission during deletion.
+
+[1.552 public]
+- Changed Windows portable build format from self-extracting executable to ZIP archive.
+
+[1.551 public]
+- Added localized Action History logging for save backup, restore, delete, export, and texture removal.
+
+[1.550 public]
+- Fixed English Action History localization for favorites, folder actions, mod toggles, and merge operations.
+
+[1.549 public]
+- Fixed Settings language selector to update the interface cleanly when switching languages.
+
+[1.548 public]
+- Restored missing English translations and localization manager functionality after file truncation.
+
+[1.547 public]
+- Added Action History logging for Tray lot and household metadata and thumbnail edits.
+
+[1.546 public]
+- Updated household thumbnail replacement to update both gallery card and full-size portraits.
+
+[1.545 public]
+- Added cache busting to Tray thumbnails and previews to display edits immediately.
+
+[1.544 public]
+- Updated lot and room thumbnail replacement to refresh both card and full-size images.
+- Improved Tray image cache revalidation and invalidated stale frontend preview caches after editing.
+
+[1.543 public]
+- Fixed errors and improved error propagation when saving custom Tray lot and household thumbnails.
+
+[1.542 public]
+- Added a localized Download button to preview panels in Household and Lot edit modals.
+
+[1.541 public]
+- Improved Household Viewer loading state by hiding incomplete lists until CC matching finishes.
+- Added a dedicated Traits filter tab for custom traits in Household Viewer.
+
+[1.540 public]
+- Updated Household Viewer sidebar to show a spinning logo indicator while CC matching runs.
+
+[1.539 public]
+- Added synchronized progress bars for background CC matching in the Household Viewer.
+
+[1.538 public]
+- Optimized Household Viewer with two-stage progressive loading for instant basic details and async CC matching.
+
+[1.537 public]
+- Fixed transient Windows file lock errors during bulk and folder mod enable/disable operations.
+
+[1.536 public]
+- Optimized Mod Diagnostics duplicate matching, cluster rendering, and pagination caching for large issue lists.
+
+[1.535 public]
+- Optimized CAS 3D preview to render base diffuse textures immediately and cache compiled kernels.
+- Prioritized diffuse texture decoding ahead of secondary material maps.
+
+[1.534 public]
+- Optimized 3D CAS texture decoding, WebP encoding, parallel map pre-decoding, and background cache cleanup.
+
+[1.533 public]
+- Fixed typo in the Household Overview CC search placeholder localization key.
+
+[1.532 public]
+- Fixed missing lot description when opening the edit modal from Tray Lots grid cards.
+
+[1.531 public]
+- Fixed Electron production launch failure by resolving the backend executable outside the ASAR archive.
+
+[1.530 public]
+- Fixed black screen in packaged Electron builds by unpacking public assets from ASAR.
+
+[1.529 public]
+- Optimized large folder scrolling with CSS content-visibility virtualization and faster selection clearing.
+- Refactored backend Tray household and lot endpoints to eliminate duplicated resolution logic.
+
+[1.528 public]
+- Optimized folder listing, startup polling, async thumbnail decoding, multi-threaded server support, and ASAR packaging.
+
+[1.527 public]
+- Optimized frontend caches with bounded LRU eviction and automatic WebGL texture disposal.
+- Improved first-paint startup speed by deferring heavy 3D vendor script loading.
+
+[1.526 public]
+- Optimized SQLite memory mapping, vectorized geometry vertex parsing, bounded backend caches, and file lookups.
+
+[1.525 public]
+- Optimized startup port checking, gzip compression, static asset caching, and directory tree scanning.
+- Reduced background polling and paused 3D rendering when tabs or viewports are hidden.
+
+[1.524 public]
+- Restored Favorites sorting options, header toggle buttons, and context menu actions for Tray items.
+- Synchronized backup public files to prevent automatic rollback of UI and changelog updates.
+
+[1.523 public]
+- Audited recent UI features, verified code integrity, and achieved full RU/EN translation key parity.
+
+[1.522 public]
+- Restored missing changelog entries and synchronized version numbers across project configuration files.
+
+[1.521 public]
+- Fixed English Action History localization with retroactive translation and instant language-switch updates.
+- Restored Action History category dropdown filter and fixed Notes context menu visibility.
+
+[1.520 public]
+- Improved Tray custom thumbnail validation, aspect scaling, binary embedding, and frontend cache stability.
+
+[1.519 public]
+- Added English and Russian translations for the Tray custom thumbnail editor and context menus.
+
+[1.518 public]
+- Added instant grid preview refresh and cache invalidation after Tray thumbnail uploads.
+
+[1.517 public]
+- Added backend custom thumbnail replacement for Tray lot, room, and household files.
+
+[1.516 public]
+- Added in-place thumbnail preview, metadata display, and image upload in Tray edit modals.
+
+[1.515 public]
+- Added an Edit option to Tray household and lot card context menus.
+
+[1.514 public]
+- Changed default Action History button and drawer placement from right to left.
+
+[1.513 public]
+- Fixed Action History notes context menu rendering beneath the drawer modal.
+
+[1.512 public]
+- Added context menu and toolbar actions to export and import Action History notes.
+
+[1.511 public]
+- Replaced browser download with native Windows Save As dialog for Action History exports.
+
+[1.510 public]
+- Fixed blank white 3D meshes by falling back to base body skin textures.
+
+[1.509 public]
+- Fixed missing textures on initial 3D preview load via texture cache pre-warming.
+
+[1.508 public]
+- Improved multi-swatch 3D previews to skip blank placeholders and use valid diffuse textures.
+
+[1.507 public]
+- Replaced Action History filter buttons with a compact category dropdown selector.
+
+[1.506 public]
+- Improved 3D preview loading spinner transitions, timeout handling, and geometry error recovery.
+
+[1.505 public]
+- Optimized CAS preset and multi-LOD mesh loading for faster 3D previews.
+
+[1.504 public]
+- Added non-destructive Favorites system for Tray lots and households with sorting filter.
+- Added interactive favorite buttons on Tray cards and detail modals with bilingual support.
+
+[1.503 public]
+- Fixed Plumbbob configuration updates wiping game version headers and engine settings.
+- Added automatic game version validation and repair for Plumbbob configuration backups.
+
+[1.502 public]
+- Added in-place name and description editor for Tray households.
+- Added clickable hashtag chips with clipboard copy in household descriptions.
+
+[1.501 public]
+- Added in-place title and description editor for Tray lots and rooms.
+
+[1.500 public]
+- Fixed startup freeze caused by externally truncated frontend markup.
+- Added automatic self-healing restoration for corrupted critical frontend files.
+
+[1.499 public]
+- Fixed unreadable Action History search inputs and control contrast in Light Theme.
+
+[1.498 public]
+- Fixed Action History drawer stacking above modals and redesigned navigation tabs.
+
+[1.497 public]
+- Fixed startup freeze by restoring truncated HTML markup and missing script tags.
+
+[1.496 public]
+- Restored missing Action History drawer and floating button styles, plus note card styling.
+
+[1.495 public]
+- Fixed alphabetical folder and item sorting to match Windows Explorer natural ordering.
+
+[1.494 public]
+- Fixed backend crash when building the directory tree cache.
+
+[1.493 public]
+- Added folder tree sorting by name and modification date with persistent selection.
+
+[1.492 public]
+- Fixed window drag region blocking clicks on Action History and Notes drawer tabs.
+
+[1.491 public]
+- Improved drawer header spacing, Notes toolbar alignment, and delete confirmation dialog stacking.
+
+[1.490 public]
+- Improved Action History and Notes drawer alignment and toolbar layout.
+- Added themed in-app delete confirmation dialog for user notes.
+
+[1.489 public]
+- Fixed broken HTML modal nesting that prevented Tray and tool dialogs from opening.
+
+[1.488 public]
+- Added persistent User Notes tab with search, editor, and Action History tab switcher.
+
+[1.487 public]
+- Added real-time progress modal and tracking when extracting merged packages.
+
+[1.486 public]
+- Added Action History logging for cache deletions and Tattoo Studio exports.
+- Added Tattoo Studio filter badge and details view in Action History.
+
+[1.485 public]
+- Optimized package decompression speed, thumbnail downscaling, and 3D WebGL memory cleanup.
+
+[1.484 public]
+- Fixed runtime errors when rendering duplicate CC entries in save details.
+
+[1.483 public]
+- Fixed save details modal failing to open when clicking save cards.
+
+[1.482 public]
+- Fixed infinite loading spinner in the Saves section caused by thumbnail scan crash.
+
+[1.481 public]
+- Added on-demand lazy loading for heavy tool modals and third-party libraries.
+- Extracted Saves viewer logic and styles into separate modular files.
+
+[1.480 public]
+- Optimized backend SQLite memory usage with branch-aware lazy mod preloading.
+- Improved 3D viewport efficiency with on-demand rendering instead of continuous idle loops.
+- Added progressive scroll-based grid rendering to handle large mod libraries smoothly.
+
+[1.479 public]
+- Fixed left-side placement option for the Action History button and slide-out drawer.
+
+[1.478 public]
+- Fixed broken modal nesting blocking the cache deletion dialog and distorting append layout.
+
+[1.477 public]
+- Fixed missing language cards in Settings by restoring truncated localization logic.
+
+[1.476 public]
+- Fixed non-responsive cache deletion confirmation dialog in the main header menu.
+
+[1.475 public]
+- Added interface settings to toggle visibility and left/right position of Action History button.
+
+[1.474 public]
+- Added floating edge button and slide-out drawer panel for quick Action History access.
+
+[1.473 public]
+- Fixed drag-and-drop file display in the Merge Append modal by restoring missing helpers.
+
+[1.472 public]
+- Fixed hidden submod context menu in the Merged Pack Contents viewer.
+
+[1.471 public]
+- Fixed empty bottom padding and improved layout in the Merge Append modal.
+
+[1.470 public]
+- Fixed Build/Buy metadata editor modifying the wrong object inside merged packages.
+
+[1.469 public]
+- Fixed missing file size formatter causing errors in Merge Append and Action History.
+
+[1.468 public]
+- Fixed item row layout in the merge append modal.
+- Restored Windows Explorer drag-and-drop file path handling in the merge append modal.
+
+[1.467 public]
+- Updated maximized Action History modal to keep small margins around all sides.
+
+[1.466 public]
+- Added a persistent fullscreen toggle button and header double-click to Action History.
+
+[1.465 public]
+- Restored missing modal styles and markup for diagnostics, high-poly finder, and game configs.
+
+[1.464 public]
+- Fixed unresponsive top header dropdown menu actions by restoring missing modal dialogs.
+
+[1.463 public]
+- Fixed top header dropdown menu stacking, layout, and light theme styling.
+
+[1.462 public]
+- Moved Action History from settings tabs into a dedicated top-level modal dialog.
+
+[1.461 public]
+- Added persistent Action History logging across mod edits, renames, merges, and toggles.
+- Added Action History UI with filters, search, diff details, folder reveal, and export.
+
+[1.460 public]
+- Fixed critical mod corruption when editing Build/Buy object prices and metadata.
+- Expanded Build/Buy categories and tags to match official Sims 4 Studio definitions.
+
+[1.459 public]
+- Removed color tag controls from Build/Buy editor while preserving existing object colors.
+
+[1.458 public]
+- Fixed mod enable/disable status synchronization across cards, 3D viewer, and context menus.
+
+[1.457 public]
+- Added Build/Buy Categories and Tags Editor modal for object prices, rooms, functions, and styles.
+
+[1.456 public]
+- Added real-time progress bar and stage indicators when loading save files.
+
+[1.455 public]
+- Added real-time progress bar and stage indicators when loading Tray lots and rooms.
+
+[1.454 public]
+- Added real-time progress bar and stage indicators when loading Tray households.
+- Updated button order in the Tags List modal footer.
+
+[1.453 public]
+- Added a footer Close button and dynamic height sizing to the Tags List modal.
+
+[1.452 public]
+- Updated Tags List modal to multi-column layout and added an Edit in CAS button.
+
+[1.451 public]
+- Redesigned Tags List modal with grouped categories, live search, color swatches, and copy tools.
+
+[1.450 public]
+- Fixed titlebar and window control colors in light theme when the game is running.
+
+[1.449 public]
+- Added ability to append mods to existing merge packs with duplicate handling and backups.
+
+[1.448 public]
+- Fixed WickedWhims animation viewer text and badge contrast in the light theme.
+
+[1.447 public]
+- Updated the Google search context menu icon to avoid confusion with translation.
+
+[1.446 public]
+- Fixed startup database error when initializing a fresh or reset cache database.
+
+[1.445 public]
+- Fixed mod grid scroll position jumping back to top during background folder refreshes.
+
+[1.444 public]
+- Added a Rename File option and modal to the mod card context menu.
+
+[1.443 public]
+- Added a real-time progress modal when deleting multiple sub-mods from a merge pack.
+
+[1.442 public]
+- Fixed race condition and file corruption during sub-mod deletion in large merged packages.
+
+[1.441 public]
+- Fixed English localization for WickedWhims animation furniture, objects, and category filters.
+
+[1.440 public]
+- Fixed merged package index format and manifest compression causing game startup errors.
+
+[1.439 public]
+- Fixed WickedWhims animation packages being misclassified as pose packs on mod cards.
+
+[1.438 public]
+- Fixed WickedWhims custom prop 3D preview lookup across multiple mod directories.
+
+[1.437 public]
+- Fixed WickedWhims custom prop recognition and linked 3D previews to companion packages.
+
+[1.436 public]
+- Resolved missing object and prop references in large merged WickedWhims animation packs.
+
+[1.435 public]
+- Added missing game object and custom prop definitions across seventeen WickedWhims animation packs.
+
+[1.434 public]
+- Added missing game object, fitness, and prop definitions across nine WickedWhims animation packs.
+
+[1.433 public]
+- Fixed WickedWhims furniture and object dropdown filter returning zero matching animations.
+
+[1.432 public]
+- Fixed false missing-prop warnings in WickedWhims animations using smart name and location fallbacks.
+
+[1.431 public]
+- Added composite merge detection for WickedWhims packs bundling animations with 3D prop objects.
+- Fixed 3D viewport loading errors on animation packages containing object parts.
+
+[1.430 public]
+- Fixed false missing-prop warnings for standard game objects and grouped WickedWhims filter badges.
+
+[1.429 public]
+- Fixed stale cache records hiding WickedWhims animation entries inside merged object packages.
+
+[1.428 public]
+- Fixed detection of WickedWhims animations inside Sims 4 Studio merged object packages.
+
+[1.427 public]
+- Fixed missing scrollbar and scrolling behavior in the WickedWhims animations list.
+
+[1.426 public]
+- Restored truncated stylesheet rules fixing game config, merge preload, diagnostics, and high-poly layouts.
+
+[1.425 public]
+- Fixed a runtime error when initializing DOM elements in the WickedWhims animation viewer.
+
+[1.424 public]
+- Fixed a critical startup freeze caused by truncated frontend script syntax.
+
+[1.423 public]
+- Fixed merged WickedWhims animation packs bypassing the Merge Pack modal viewer.
+
+[1.422 public]
+- Prioritized WickedWhims animation detection over generic merge or object badges on mod cards.
+
+[1.421 public]
+- Added extraction, smart icons, filtering, and 3D previews for WickedWhims handheld animation props.
+
+[1.420 public]
+- Updated all WickedWhims object badges to be clickable with an info modal.
+
+[1.419 public]
+- Updated WickedWhims prop chips to open 3D previews in dedicated modals without losing state.
+
+[1.418 public]
+- Fixed an infinite reopen loop when closing the Merge Pack inspector modal.
+
+[1.417 public]
+- Fixed 3D previews for merged WickedWhims prop packs by matching and focusing exact sub-mods.
+- Marked base-game and DLC props as in-game objects and removed eye icons from chips.
+
+[1.416 public]
+- Added clickable WickedWhims custom prop chips that open their packages in the 3D viewer.
+- Added styled WickedWhims animation tag pills with a dedicated dropdown filter and bilingual localization.
+
+[1.415 public]
+- Redesigned WickedWhims animation cards with structured metadata rows, stage indicators, and one-click clip copying.
+
+[1.414 public]
+- Fixed broken CSS syntax and restored missing styles for merge preload, polyscan, and config modals.
+- Added full in-game and DLC object group recognition for WickedWhims animation packages.
+
+[1.413 public]
+- Fixed startup freeze on the loading splash screen by restoring the corrupted main script.
+
+[1.412 public]
+- Added a refresh button in the WickedWhims inspector to reload packages and re-index props.
+
+[1.411 public]
+- Fixed base-game and DLC architectural objects being misidentified as missing custom WickedWhims props.
+- Grouped duplicate game object entries into consolidated labels and filter options.
+
+[1.410 public]
+- Added automatic Mods folder scanning and caching to resolve custom WickedWhims animation props.
+- Updated the WickedWhims inspector with resolved prop names, warning badges, and prop search.
+
+[1.409 public]
+- Fixed merged package sub-mod counts showing zero by parsing manifests and invalidating stale caches.
+
+[1.408 public]
+- Added sub-mod count badges on merged package cards with Russian and English localization.
+
+[1.407 public]
+- Fixed server startup crashes caused by indentation errors in package inspection code.
+
+[1.406 public]
+- Added a participant count filter and pinned filter bar to the WickedWhims animations inspector.
+- Fixed duplicated animation counts in the WickedWhims inspector header.
+
+[1.405 public]
+- Fixed WickedWhims animation packs being misclassified as pose packs in single and merged packages.
+
+[1.404 public]
+- Fixed detection and full-width inspector preview for WickedWhims animation sub-mods inside merged packages.
+
+[1.403 public]
+- Fixed the WickedWhims animations inspector layout being squeezed into a narrow centered card.
+
+[1.402 public]
+- Updated WickedWhims furniture and category filters to use compact dropdowns with clean translated labels.
+
+[1.401 public]
+- Fixed WickedWhims inspector scrolling and clipping issues by expanding layout to full panel width.
+
+[1.400 public]
+- Fixed a runtime scope error when opening WickedWhims animation previews in the sidebar.
+
+[1.399 public]
+- Added WickedWhims animation package detection, catalog badges, pose sub-filters, and an interactive animation inspector.
+
+[1.398 public]
+- Fixed the CAS edit button incorrectly appearing when viewing a Merge Pack overview.
+
+[1.397 public]
+- Fixed CAS metadata editing inside Merge Packs to update only the selected sub-mod.
+
+[1.396 public]
+- Fixed dark edge halos and compression artifacts on Tattoo Studio textures while boosting export speed.
+
+[1.395 public]
+- Fixed edited CAS mods disappearing in-game caused by inverted occult visibility flags.
+
+[1.394 public]
+- Added CAS filter warnings for head tattoos and gender-restricted items plus locked-file error handling.
+
+[1.393 public]
+- Fixed edited CAS mods vanishing in-game by applying zlib compression and valid package headers.
+
+[1.392 public]
+- Fixed Tattoo Studio exports always saving as left leg tattoos instead of the chosen category.
+
+[1.391 public]
+- Fixed CAS category changes hiding items in-game by syncing UV spaces and fashion tags.
+
+[1.390 public]
+- Fixed an indentation error that prevented the CAS metadata editor module from loading.
+
+[1.389 public]
+- Added automatic gender preselection and live thumbnail previews in the Tattoo Studio export modal.
+
+[1.388 public]
+- Added expanded makeup, skin detail, scar, hair, and nail categories to Tattoo Studio export.
+
+[1.387 public]
+- Fixed false-positive running game status caused by terminated or ghost Sims 4 processes.
+
+[1.386 public]
+- Added a New Canvas button with confirmation prompt and resolution selection in Tattoo Studio.
+
+[1.385 public]
+- Fixed saved Tattoo Studio mods grouping as swatches instead of appearing as separate catalog items.
+
+[1.384 public]
+- Fixed CAS editor swatch count badge, modal title, and age or gender checkbox synchronization.
+
+[1.383 public]
+- Fixed CAS metadata editor failing to load component data due to payload mismatches.
+
+[1.382 public]
+- Added a Sims 4 Studio-style CAS categories, age, gender, occult, and outfit tag editor.
+
+[1.381 public]
+- Added an interface font size slider and quick presets in the settings modal.
+
+[1.380 public]
+- Added interface zoom scaling settings, presets, and keyboard shortcuts in the preferences modal.
+
+[1.379 public]
+- Added automatic Mods folder change detection to refresh the directory tree without manual reloading.
+
+[1.378 public]
+- Fixed Tattoo Studio default category mapping to lower back tattoo and corrected makeup IDs.
+
+[1.377 public]
+- Translated the Merge Pack badge in High-Poly Scanner and replaced native file error alerts.
+
+[1.376 public]
+- Translated Game Configurations presets and High-Poly Scanner summary pills into English.
+
+[1.375 public]
+- Optimized server and worker logs by resetting on startup, capping sizes, and skipping routine 404s.
+
+[1.374 public]
+- Fixed gray placeholder thumbnails in High-Poly Scanner by prioritizing actual thumbnails over raw textures.
+
+[1.373 public]
+- Fixed Merge Pack modal layering, High-Poly table sync on deletion, and context menu reopening.
+
+[1.372 public]
+- Fixed High-Poly sub-mod deletion confirmation wrapping, modal closing, and protection against duplicate deletions.
+
+[1.371 public]
+- Added a dark-themed in-app error modal replacing native alerts with locked-file error detection.
+
+[1.370 public]
+- Added locked file and running game detection for mod file operations.
+- Added localized error dialogs and batch failure reports for locked files.
+
+[1.369 public]
+- Fixed malformed DBPF header and name encoding in Tattoo Studio packages.
+
+[1.368 public]
+- Fixed Tattoo Studio CAS Part byte alignment and duplicate shadow textures.
+
+[1.367 public]
+- Added real-time The Sims 4 process detection and game version titlebar widget.
+- Added emerald running status indicator with file-lock warning tooltips.
+
+[1.366 public]
+- Added a close button with exit confirmation to Tattoo Studio header.
+- Fixed duplicate lightbulb icon in Tattoo Studio 2D controls hint.
+
+[1.365 public]
+- Added Game Configurations and High-Poly Finder shortcuts to Settings Tools tab.
+- Updated High-Poly Mesh Finder naming to High-Poly Mods Finder across the UI.
+- Fixed Tattoo Studio export error alerts and save cancellation handling.
+
+[1.364 public]
+- Fixed selected mod highlighting inside Merge Pack modal in light theme.
+- Updated default 3D viewport background colors to adapt automatically per theme.
+
+[1.363 public]
+- Fixed High-Poly Finder modal maximize button and polygon reference guide layout.
+
+[1.362 public]
+- Fixed global loading overlay appearing behind High-Poly Finder and Merge modals.
+
+[1.361 public]
+- Fixed 3D viewport background color switching when using the light theme.
+
+[1.360 public]
+- Fixed Game Configurations modal light theme readability and sticky layout alignment.
+
+[1.359 public]
+- Fixed Tattoo Studio package save dialog failing in packaged production builds.
+
+[1.358 public]
+- Fixed false error alerts on save cancellation and missing Tattoo alert translations.
+
+[1.357 public]
+- Fixed Tray household cache crash and added background thumbnail pre-caching.
+- Optimized Tray thumbnail JPEG encoding speed during initial generation.
+
+[1.356 public]
+- Updated Tray household and Sim thumbnails to cache as compact JPEGs.
+
+[1.355 public]
+- Fixed white backgrounds and halo outlines on Tray household and Sim portraits.
+
+[1.354 public]
+- Fixed Tray cache bug that wiped cached lots on every startup.
+- Optimized startup indexing with folder timestamps, fast save counting, and deferred indexing.
+
+[1.353 public]
+- Updated High-Poly Finder mesh thumbnails to 58x58 pixels with compact cell padding.
+
+[1.352 public]
+- Updated High-Poly Finder table with larger 44px thumbnails and improved line spacing.
+
+[1.351 public]
+- Updated High-Poly Finder to scan only on demand with sticky headers.
+- Fixed High-Poly Finder counters, pagination text, and compacted table layout spacing.
+
+[1.350 public]
+- Added High-Poly Mesh Finder with fast scanning, severity tiers, and sorting.
+- Added interactive polygon guide, threshold filters, and context menu actions.
+
+[1.349 public]
+- Fixed active tab highlighting when opening Game Configurations from main menu.
+
+[1.348 public]
+- Fixed cache cleanup failing to clear and shrink the metadata database.
+
+[1.347 public]
+- Optimized startup to skip background mod indexing when folders are unchanged.
+
+[1.346 public]
+- Fixed Game Configurations modal close button styling and light theme support.
+
+[1.345 public]
+- Added The Sims 4 Game Configurations manager for Plumbob and camera settings.
+- Added presets, raw INI editor, automatic backups, and update reset detection.
+
+[1.344 public]
+- Optimized mod indexing with subfolder timestamp caching to skip unchanged directories.
+
+[1.343 public]
+- Updated all Tray thumbnail caches to standardized compact JPEG files.
+
+[1.342 public]
+- Fixed titlebar background activity indicator getting stuck on lazy-loaded thumbnails.
+
+[1.341 public]
+- Fixed Merge Pack modal opening automatically during folder navigation or keyboard browsing.
+
+[1.340 public]
+- Added live HTTP request, game index, and background task tracking to activity monitor.
+
+[1.339 public]
+- Added interactive titlebar background activity indicator with live workload popover.
+
+[1.338 public]
+- Fixed runtime errors during initial mod selection and concurrent texture loading.
+
+[1.337 public]
+- Fixed runtime reference error when rendering mod grid cards.
+
+[1.336 public]
+- Fixed merged package 3D loading during grid refreshes and keyboard navigation.
+
+[1.335 public]
+- Fixed skin tone seams between clothing meshes and the 3D mannequin.
+
+[1.334 public]
+- Fixed transparent hands and necks on clothing using nude skin underlays.
+
+[1.333 public]
+- Fixed clothing items erroneously displaying mannequin skin or becoming transparent on launch.
+
+[1.332 public]
+- Fixed startup script crash that blocked UI listeners and viewport controls.
+
+[1.331 public]
+- Fixed 3D preview failing to load items immediately after application launch.
+
+[1.330 public]
+- Fixed update modal external links opening duplicate browser tabs simultaneously.
+
+[1.329 public]
+- Fixed Merge Pack initial clothing rendering and swatch switching transparency issues.
+
+[1.328 public]
+- Fixed Merge Pack initial submod rendering blank due to preload request conflicts.
+
+[1.327 public]
+- Optimized cold loading of large Merge Packs and prevented duplicate parsing races.
+
+[1.326 public]
+- Fixed Merge Pack Viewer occasionally showing an info card instead of 3D preview.
+
+[1.325 public]
+- Fixed tattoos, makeup, and skin overlays being misclassified as 3D meshes.
+
+[1.324 public]
+- Updated Merge Pack action label and fixed info card hiding the 3D mannequin.
+
+[1.323 public]
+- Updated Merge Pack Viewer modal to prevent accidental closing on backdrop clicks.
+
+[1.322 public]
+- Updated update dialog with branded Patreon, Boosty, and GitHub download links.
+
+[1.321 public]
+- Improved standalone save backup support and 3D overview cards for tuning/pose mods.
+
+[1.320 public]
+- Updated the mod checker menu item and settings button name to Mod Diagnostics.
+
+[1.319 public]
+- Fixed a reference error when opening script, translation, tuning, pose, or merge packages.
+
+[1.318 public]
+- Updated the merge pack preload button label and moved it to the header left.
+- Added elapsed preload duration tracking and persistent cached state across modal reopenings.
+
+[1.317 public]
+- Fixed a duplicate checkmark icon in the merge pack cached status button.
+- Improved merge pack opening to auto-detect when all submods are already cached.
+
+[1.316 public]
+- Fixed merge pack preloading to populate in-memory mesh, texture, and deformer caches.
+- Improved cache capacity dynamically so switching submods in large packs is instantaneous.
+
+[1.315 public]
+- Added a merge pack preload button with tooltip and real-time progress bar.
+- Added streaming backend pre-extraction for thumbnails, meshes, and textures with full localization.
+
+[1.314 public]
+- Added an optional safety backup checkbox in the texture deletion confirmation dialog.
+- Added pre-deletion backup save cards with badges, timestamps, inspection, and deletion support.
+
+[1.313 public]
+- Updated the custom textures toolbar to remain sticky with backdrop blur while scrolling.
+- Updated the custom textures view mode button icon to a magnifying glass.
+
+[1.312 public]
+- Added single and batch deletion for custom textures and photos inside save files.
+- Added a View/Edit mode toggle, selection controls, and automatic pre-deletion save backups.
+
+[1.311 public]
+- Added a Mod Diagnostics quick action button to the 3D viewport toolbar.
+- Updated the mod card context menu label to Mod Diagnostics.
+
+[1.310 public]
+- Added Google Search and Mod Diagnostics actions to the mod card context menu.
+- Removed eye icons from diagnostics warning buttons and updated merged pack menu labels.
+
+[1.309 public]
+- Added direct 3D or package preview when clicking thumbnails in Mod Diagnostics.
+- Improved the deletion confirmation modal with an animated spinning gear and progress banner.
+
+[1.308 public]
+- Fixed the Mod Diagnostics right-click context menu failing to appear behind modal overlays.
+
+[1.307 public]
+- Fixed a runtime error when deleting mods from the Mod Diagnostics table.
+
+[1.306 public]
+- Fixed the non-responsive delete button in the Mod Diagnostics confirmation modal.
+- Updated the backup checkbox default and added missing-folder fallback confirmation and submod indexing.
+
+[1.305 public]
+- Fixed clothing meshes and the mannequin disappearing when switching gender in the 3D viewport.
+
+[1.304 public]
+- Fixed missing pelvis and groin geometry when previewing child tops on the mannequin.
+
+[1.303 public]
+- Improved 3D viewport responsiveness by hiding the loading overlay immediately after geometry loads.
+
+[1.302 public]
+- Fixed a 25% loading stall and naming errors when parsing large merge packs.
+- Optimized manifest lookups and added smooth streaming progress updates during pack loading.
+
+[1.301 public]
+- Fixed a missing resource key import causing errors during package inspection.
+
+[1.300 public]
+- Fixed 3D mesh items in merge packs being mislabeled as texture badges.
+
+[1.299 public]
+- Fixed JSON serialization errors caused by Python sets in merge pack manifests.
+
+[1.298 public]
+- Fixed a startup initialization order error when opening the 3D viewer.
+
+[1.297 public]
+- Added a real-time progress bar, stage details, and cancel button for merge pack loading.
+
+[1.296 public]
+- Fixed the 3D viewport texture status getting stuck loading on overlay CAS items.
+- Improved modal z-index stacking and Escape key handling for nested dialogs.
+
+[1.295 public]
+- Fixed the 3D viewport texture status getting stuck loading on overlay CAS items.
+
+[1.294 public]
+- Optimized cached 3D texture loading with instant header parsing and direct static routing.
+- Improved startup responsiveness by yielding background JIT compilation and normalizing Windows cache keys.
+
+[1.293 public]
+- Fixed slot attribute errors and subpackage mapping failures in 3D preview and merge packs.
+
+[1.292 public]
+- Optimized startup and merge pack loading by prioritizing user actions over background indexing.
+- Optimized manifest mapping, texture caching, and active package RAM pinning to reduce latency.
+
+[1.291 public]
+- Fixed Mod Diagnostics showing a loading banner unnecessarily when switching tabs after reopening.
+
+[1.290 public]
+- Added full light and dark theme integration for the startup splash screen.
+- Updated the startup splash screen display duration to six seconds.
+
+[1.289 public]
+- Fixed a race condition leaving Mod Diagnostics stuck on the loading results screen.
+- Optimized cached snapshot restoration to eliminate redundant package re-scans on modal open.
+
+[1.288 public]
+- Fixed Mod Diagnostics loading screen disappearing prematurely when switching tabs during data retrieval.
+
+[1.287 public]
+- Fixed preset and furniture version variants being falsely flagged as duplicate mods.
+- Improved duplicate detection to ignore placeholder service entries and prune false cached duplicates.
+
+[1.286 public]
+- Updated Mod Diagnostics hero counter and overview tab labels for clarity.
+- Added a CAS and Build/Buy type filter to the Mod Diagnostics Duplicates tab.
+
+[1.285 public]
+- Updated merged mod size displays and sorting to prioritize individual submod sizes.
+
+[1.284 public]
+- Added side-by-side table rows and badges for duplicates inside the same merge pack.
+- Improved submod deletion to selectively remove targeted duplicate copies by index.
+
+[1.283 public]
+- Added a thumbnail preview column with lightbox inspection to the Mod Diagnostics table.
+- Added individual submod file size calculation and display for merged packages.
+
+[1.282 public]
+- Fixed duplicate mods with translated prefixes, variation tags, and collab names being misclassified.
+
+[1.281 public]
+- Fixed identical mods with quality or fix suffixes being misclassified as ID collisions.
+- Updated cached diagnostics migration and unified partner labels across merged submods.
+
+[1.280 public]
+- Fixed empty bottom space in the Mod Diagnostics guidelines modal by pinning the footer.
+
+[1.279 public]
+- Fixed object ID conflicts in merge packs not displaying specific submod names.
+
+[1.278 public]
+- Fixed merged submods with underscore or spacing differences being misclassified as ID conflicts.
+
+[1.277 public]
+- Updated the Mod Diagnostics guidelines modal height for better readability.
+
+[1.276 public]
+- Updated the All Issues tab to exclude ID conflicts and script collisions from deletion.
+
+[1.275 public]
+- Updated the Mod Diagnostics delete confirmation modal width to a compact layout.
+
+[1.274 public]
+- Added a bilingual educational warning gate and sticky banner to the Scripts tab.
+
+[1.273 public]
+- Updated the Mod Diagnostics delete confirmation modal to double width for better legibility.
+
+[1.272 public]
+- Added a bilingual educational warning gate before listing items in ID Conflicts.
+
+[1.271 public]
+- Added bulk deletion warnings and confirmation checks when both original and duplicate are selected.
+
+[1.270 public]
+- Added 'Search mod on Google' option to the Mod Diagnostics context menu.
+
+[1.269 public]
+- Updated 'Search Mesh' button in Mod Diagnostics to search using human-readable mod titles.
+
+[1.268 public]
+- Updated Mod Diagnostics partner badges and cards to distinguish conflicting files from duplicates.
+
+[1.267 public]
+- Fixed false positive intra-pack submod duplicates in Mod Diagnostics by checking resource key overlap.
+
+[1.266 public]
+- Fixed duplicate mods being misclassified as ID conflicts by normalizing creator name formatting.
+
+[1.265 public]
+- Fixed About tab update check button styling, hover animation, and Light Theme contrast.
+
+[1.264 public]
+- Fixed Light Theme text contrast and card styling in Mod Diagnostics help and badges.
+
+[1.263 public]
+- Fixed STBL translation editor and dialogs to support all dynamic and Light themes.
+
+[1.262 public]
+- Added dedicated Updates tab in Settings showing build info and latest GitHub release.
+- Added live in-modal update check with loading and up-to-date status states.
+
+[1.261 public]
+- Added automatic GitHub Releases update checker with modal notifications and one-click installer support.
+- Added pulsing header update badge and startup suppression option that resets on updates.
+
+[1.260 public]
+- Added localthumbcache deletion option to main menu with file details in confirmation modal.
+- Added Mod Diagnostics launch card to the Settings Tools tab.
+
+[1.259 public]
+- Fixed top-left logo dropdown menu alignment to open directly beneath the logo.
+
+[1.258 public]
+- Added interactive top-left logo hover animation that opens the main dropdown menu on click.
+
+[1.257 public]
+- Fixed Mod Diagnostics duplicate sub-filter counts and synchronized whitelist filtering across sub-filters.
+
+[1.256 public]
+- Updated default Mod Diagnostics garbage filter preset to include zip, rar, and 7z archives.
+
+[1.255 public]
+- Added archive file sub-filter checkbox and Default reset button to Garbage/Archives tab.
+
+[1.254 public]
+- Updated Garbage/Archives tab to combine image formats including GIF into one unified filter.
+
+[1.253 public]
+- Added multi-selection support for batch whitelisting and restoring mods via Mod Diagnostics context menu.
+
+[1.252 public]
+- Fixed Merge Pack preview in Mod Diagnostics to show immediate loading and prevent races.
+
+[1.251 public]
+- Added 'Open in Sims 4 Studio' context menu action for standalone Mod Diagnostics packages.
+
+[1.250 public]
+- Updated Missing Textures badge and tooltip formatting in Mod Diagnostics.
+
+[1.249 public]
+- Fixed Mod Diagnostics falsely generating standalone duplicate rows for submods inside different Merge-packs.
+
+[1.248 public]
+- Fixed cross-Merge-pack duplicate submod detection and eliminated false ID conflicts between duplicate copies.
+
+[1.247 public]
+- Fixed false Missing Mesh alerts on 2D body layer and accessory texture overlays.
+
+[1.246 public]
+- Fixed false Missing Mesh alerts on meshless overlays and cross-pack recolor companion items.
+
+[1.245 public]
+- Fixed false Missing Mesh alerts by checking all LODs across Mods and game files.
+
+[1.244 public]
+- Fixed Mod Diagnostics deletion to immediately refresh table rows and clean partner references.
+
+[1.243 public]
+- Added integrated Pose Pack and STBL translation viewers to the Mod Diagnostics context menu.
+
+[1.242 public]
+- Added context menu and 3D or Merge preview for duplicate and conflicting partner badges.
+
+[1.241 public]
+- Added 'Select all' and 'Deselect all' buttons to the Mod Diagnostics Clutter/Archives sub-filter.
+
+[1.240 public]
+- Improved Mod Diagnostics duplicate clustering and added synchronized hover highlighting across partner rows.
+
+[1.239 public]
+- Added custom themed confirmation modal for clearing the Mod Diagnostics whitelist.
+
+[1.238 public]
+- Improved Mod Diagnostics table layout to cleanly truncate names and right-align defect badges.
+
+[1.237 public]
+- Updated Whitelist tab label and added an interactive usage guide when empty.
+
+[1.236 public]
+- Updated Mod Diagnostics guidelines modal width and clarified missing mesh and texture descriptions.
+
+[1.235 public]
+- Added configuration file protection, safe backup folder selection, and Whitelist management in Mod Diagnostics.
+
+[1.234 public]
+- Added informational guidelines modal explaining Mod Diagnostics warning types with startup suppression option.
+
+[1.233 public]
+- Fixed Mod Diagnostics duplicate counters to count unique duplicated mod groups instead of copies.
+
+[1.232 public]
+- Fixed harmless console abort error logs when quickly switching 3D viewport meshes.
+
+[1.231 public]
+- Added adjacent grouping, cluster-aware sorting, and visual brackets for duplicate pairs in Mod Diagnostics.
+
+[1.230 public]
+- Fixed ReferenceError in 3D viewport when inspecting scripts, merge packs, STBL, XML, or poses.
+
+[1.229 public]
+- Fixed scoping error when opening Mod Diagnostics and loading cached scan results.
+
+[1.228 public]
+- Added standalone duplicate table rows and direct partner deletion buttons inside issue cards.
+
+[1.227 public]
+- Fixed accidental deletion of entire Merge-packs when removing duplicate submods.
+
+[1.226 public]
+- Added granular deletion of duplicate submods inside Merge-packs without deleting the whole pack.
+
+[1.225 public]
+- Updated 'Keep this file (delete duplicate)' action to use custom multi-target confirmation modal.
+
+[1.224 public]
+- Added extension filter checkboxes with smart defaults and counts to Clutter/Archives tab.
+
+[1.223 public]
+- Added custom styled delete confirmation modal with item exclusion and summary counters.
+
+[1.222 public]
+- Added persistent scan duration indicator next to the last scan date in Mod Diagnostics.
+
+[1.221 public]
+- Optimized Merge-pack mesh and texture validation in Mod Diagnostics for 70x faster scanning.
+
+[1.220 public]
+- Added sub-filter toolbar with live counts for Duplicates and ID Conflicts tabs.
+
+[1.219 public]
+- Added real-time checked and remaining file counts to Mod Diagnostics scan progress indicators.
+- Improved scan progress continuity when loading cached packages before mesh and texture validation.
+
+[1.218 public]
+- Fixed false missing mesh warnings by resolving assets across mods, merges, and game packs.
+- Excluded 2D texture overlays like tattoos and makeup from missing mesh checks.
+
+[1.217 public]
+- Renamed Mod Diagnostics issue column and replaced technical keys with localized problem categories.
+- Updated issue column sorting to order rows alphabetically by localized category name.
+
+[1.216 public]
+- Added animated loading screen in Mod Diagnostics while fetching cached scan results.
+- Fixed empty placeholder and language switching overwriting the last scan date subtitle.
+
+[1.215 public]
+- Fixed a 30-second startup freeze by removing a redundant blocking cache load.
+- Eliminated the white launch flash by showing the window after dark splash initialization.
+
+[1.214 public]
+- Fixed startup connection errors with asynchronous cache loading and persistent server retry polling.
+- Fixed the "Open Folder" context menu routing error in Mod Diagnostics.
+
+[1.213 public]
+- Added total and missing texture variant counts to Mod Diagnostics missing texture badges.
+- Added automatic backfilling of texture totals for previously cached scan results.
+
+[1.212 public]
+- Added "View Merge Pack" context menu action with automatic submod highlighting in diagnostics.
+- Fixed 3D preview and Merge Pack modals failing to open above Mod Diagnostics.
+
+[1.211 public]
+- Fixed a crash in Mod Diagnostics texture checks when loading cached package metadata.
+- Merged non-Sims 4 packages into the Clutter category with a dedicated badge.
+
+[1.210 public]
+- Fixed Mod Diagnostics losing scan history across restarts by synchronizing databases and local cache.
+
+[1.209 public]
+- Updated Mod Diagnostics header subtitle to display the last scan timestamp or never status.
+
+[1.208 public]
+- Updated the Mod Diagnostics header timestamp label to clearly show date and time.
+
+[1.207 public]
+- Added persistent SQLite storage for Mod Diagnostics results and header last scan timestamp display.
+
+[1.206 public]
+- Replaced the Mod Diagnostics table actions column with a row right-click context menu.
+
+[1.205 public]
+- Fixed stop button icon alignment and real-time merged package counting during Mod Diagnostics scans.
+
+[1.204 public]
+- Added background preloading of cached diagnostics results and restored the last checked timestamp pill.
+
+[1.203 public]
+- Removed redundant row hint text and duplicate partner pills in Mod Diagnostics tables.
+
+[1.202 public]
+- Fixed Mod Diagnostics tab switching resetting results to the empty initial screen.
+
+[1.201 public]
+- Fixed SQLite persistence errors for Mod Diagnostics scans and added a last checked badge.
+
+[1.200 public]
+- Added an animated scanning hero screen and permanent centered file summary in Mod Diagnostics.
+
+[1.199 public]
+- Fixed a runtime crash caused by an uninitialized merged package counter during diagnostics.
+
+[1.198 public]
+- Fixed a script diagnostics runtime crash and reduced false positive module collision alerts.
+
+[1.197 public]
+- Added Mod Diagnostics scan persistence and an initial launch screen with summary counters.
+- Refocused script diagnostics exclusively on detecting conflicting Python modules across script mods.
+
+[1.196 public]
+- Added SQLite caching, multi-threaded parsing, and fast edge hashing to accelerate Mod Diagnostics.
+- Added detectors for non-Sims 4 files, outdated script bytecode, clutter, and XML conflicts.
+- Added diagnostics table pagination, new category tabs, 3D preview buttons, and mesh search.
+
+[1.195 public]
+- Updated Mod Diagnostics counters and filter badges to count mod units instead of resources.
+
+[1.194 public]
+- Grouped object ID conflicts by mod with expandable instance lists and partner labels.
+
+[1.193 public]
+- Grouped Mod Diagnostics table rows by mod with expandable accordions showing individual defects.
+
+[1.192 public]
+- Fixed Mod Diagnostics modal failing to open due to broken HTML modal nesting.
+
+[1.191 public]
+- Fixed the top-right header dropdown menu appearing behind view mode toggle buttons.
+
+[1.190 public]
+- Raised header dropdown menu layering above viewports and streamlined the Mod Diagnostics button.
+
+[1.189 public]
+- Added Mod Diagnostics modal to detect duplicates, ID conflicts, missing assets, and corrupt files.
+- Added full Merge Pack inspection, submod removal, file toggling, and report export tools.
+
+[1.188 public]
+- Optimized installer build size by pruning unused runtime libraries, codecs, and Electron locales.
+
+[1.187 public]
+- Fixed slow texture loading and white meshes by restoring native image codecs and JIT.
+
+[1.186 public]
+- Fixed packaged build startup crashes caused by missing image, compression, and SQLite libraries.
+
+[1.185 public]
+- Fixed save backup notifications displaying an undefined path after creating a backup.
+
+[1.183 - 1.184 public]
+- Optimized packaged build size by removing redundant math and server libraries while keeping compatibility.
+
+[1.182 public]
+- Added clickable Boosty, Patreon, Tumblr, and GitHub social links to Settings modal footer.
+
+[1.181 public]
+- Updated duplicate badges and localized tooltip labels in the Saves Used Mods list.
+
+[1.180 public]
+- Added visual grouping, partner badges, and synchronized hover highlights for duplicate save mods.
+
+[1.179 public]
+- Added "View Duplicate" context action to inspect save mod duplicates in 3D or Merge Viewer.
+
+[1.178 public]
+- Added multi-level duplicate target resolution and localized reason tooltips in Saves Used Mods.
+
+[1.177 public]
+- Fixed Build/Buy custom content detection in Saves Viewer by scanning full lot object records.
+
+[1.176 public]
+- Added "View Duplicate" context menu option in Saves Viewer for standalone and merged duplicates.
+
+[1.175 public]
+- Added comprehensive Saves Used Mods tracking across all households and lots with expandable lists.
+- Added CAS and Build/Buy type filters and expanded search across Sims, households, and lots.
+
+[1.174 public]
+- Added persistent SQLite caching and manual refresh for faster Saves Viewer loading.
+
+[1.173 public]
+- Updated household status badges and filter labels in Saves Viewer for clarity.
+
+[1.172 public]
+- Fixed duplicate version count text in Saves Viewer with unified localized pluralization.
+
+[1.171 public]
+- Renamed the Save Viewer "Used CC" section and metrics to "Used Mods".
+
+[1.170 public]
+- Updated Save Viewer member card badges and headers from "CC" to "CAS" for clarity.
+
+[1.169 public]
+- Fixed a runtime error when formatting storage sizes in the Save Version History tab.
+
+[1.168 public]
+- Redesigned the Save Version History tab with a timeline, summary banner, and quick actions.
+- Moved the Version History tab to the bottom of the Save modal sidebar.
+
+[1.167 public]
+- Fixed false-positive duplicate CC flags between distinct merged packs in Save Details.
+- Improved file-stem duplicate matching and merge-pack inclusion tooltips for Used CC.
+
+[1.166 public]
+- Fixed Actions column clipping in the Save Details Used CC table.
+- Updated the Save Details Used CC table to stretch dynamically when maximizing the modal.
+
+[1.165 public]
+- Fixed horizontal overflow in the Save Used CC table by truncating long filenames.
+
+[1.164 public]
+- Added the full CC context menu and live deletion sync to Save Details.
+- Fixed phantom missing mods, table overflow, thumbnail spacing, and Escape key handling.
+
+[1.163 public]
+- Fixed a runtime error when rendering world lots in the Save Details modal.
+
+[1.162 public]
+- Fixed a type crash when opening Save Details caused by numeric metadata values.
+
+[1.161 public]
+- Added embedded lot preview thumbnails with disk caching in Save Worlds and Lots.
+- Added expandable lot detail cards with enlarged zoomable previews, descriptions, and metadata.
+
+[1.160 public]
+- Redesigned Save Worlds and Lots as an expandable accordion with structured lot tables.
+- Added search, category filters, sorting, and accurate lot metadata extraction for save worlds.
+
+[1.159 public]
+- Redesigned Save Worlds and Lots with glassmorphic cards, search, filters, and sorting.
+- Improved world categorization, Sixam naming, career sub-world labels, and household linking.
+
+[1.158 public]
+- Added the orbiting logo loader and occult or pet badges in Save Details.
+- Fixed duplicated Sim count numbers in Save household headers and list pills.
+
+[1.157 public]
+- Redesigned Save All Households as an expandable accordion with member tables and bulk toggles.
+- Added species and occult type detection for Sims and pets in saves.
+
+[1.156 public]
+- Redesigned Save All Households with location badges, member chips, filtering, and sorting.
+- Fixed household funds, played status flags, gender icons, and lot location mapping.
+
+[1.155 public]
+- Fixed household member resolution in Save Details to exclude visitors and deceased Sims.
+
+[1.154 public]
+- Fixed Save Used CC duplicate detection and filtering to check only installed files.
+
+[1.153 public]
+- Added a right-click context menu for save cards with open, export, and delete actions.
+- Added a Custom Textures tab to inspect and export in-game save photos and canvases.
+- Added Used CC status filtering and fixed Save modal sizing and table overflow.
+
+[1.152 public]
+- Fixed stale unmasked JPEG thumbnails in Saves Gallery by enforcing transparent PNG caching.
+
+[1.151 public]
+- Fixed Saves Gallery column stretching and clamped the card scale popover within the viewport.
+
+[1.150 public]
+- Updated Saves Gallery cards with transparent backgrounds to match Tray Household card proportions.
+
+[1.149 public]
+- Updated Save Details with an enlarged zoomable preview, metadata grid, and Tray-parity CC table.
+- Fixed duplicate sidebar icons and refined save card version badge sizing.
+
+[1.148 public]
+- Fixed save thumbnail alpha masking to render crisp transparent silhouettes without white halos.
+
+[1.147 public]
+- Fixed Saves Gallery layout and thumbnail aspect ratios for clean landscape save previews.
+
+[1.146 public]
+- Fixed Saves Gallery rendering so all save slots display instead of only the first.
+
+[1.145 public]
+- Fixed Saves Gallery card titles and thumbnail loading across all view modes.
+
+[1.144 public]
+- Added a complete Saves Viewer and Manager with gallery views, backups, and folder settings.
+- Added the Save Details modal with Overview, Used CC, Households, Version History, and Worlds.
+
+[1.143 public]
+- Fixed thumbnail spacing next to CC mod titles in Tray viewer tables.
+
+[1.142 public]
+- Fixed light theme contrast, occult form switchers, trait pills, and badges in Tray Households.
+
+[1.141 public]
+- Added a Check All action to Edit Mode and Merge Viewer context menus.
+- Fixed light theme styling and contrast across Tray Household and Lot modals.
+
+[1.140 public]
+- Fixed backend packaging and NumPy CPU compatibility on systems without modern AVX support.
+
+[1.139 public]
+- Fixed Shift-click range deselection and range shrinking in Edit Mode and Merge Viewer.
+
+[1.138 public]
+- Added Shift-click and keyboard range selection in Edit Mode and Merge Viewer.
+
+[1.137 public]
+- Fixed antivirus false positives by removing synthetic keystrokes, PowerShell dialogs, and missing version info.
+
+[1.136 public]
+- Fixed 3D Sim preview hair scalp underlayer clipping to prevent neck texture bleeding.
+
+[1.135 public]
+- Fixed 3D Sim mannequin head and neck seams using spatial vertex normal welding.
+- Fixed dark skin tone accuracy with slider shifts and balanced 3D viewer lighting.
+
+[1.134 public]
+- Updated the Lot modal loading text to say Loading lot data.
+
+[1.132 public]
+- Updated Household and Lot modal loading states with the animated orbiting logo loader.
+
+[1.131 public]
+- Added delete actions with detailed file confirmation dialogs inside Household and Lot modals.
+
+[1.130 public]
+- Fixed Windows Explorer multi-file selection and foreground focus for Tray items.
+
+[1.129 public]
+- Fixed Open Location for Tray Lots and enabled selecting all related Tray files.
+
+[1.128 public]
+- Updated the Tray Lots price filter to hide empty price tiers.
+
+[1.127 public]
+- Added bulk ZIP saving with optional mods for selected Tray Lots and Households.
+
+[1.126 public]
+- Added a detailed bulk deletion confirmation modal for Tray Households and Lots.
+- Updated Lot modal header button sizing and fixed the lot save toast localization.
+
+[1.125 public]
+- Updated the Tray Lots price filter to use explicit price intervals with live counts.
+
+[1.124 public]
+- Added a modded or vanilla filter dropdown with live counts to Tray toolbars.
+
+[1.123 public]
+- Added a price tier filter dropdown with live counts to the Tray Lots toolbar.
+
+[1.122 public]
+- Updated the 3D preview dock to hide in Tray views and restore in Mods.
+
+[1.121 public]
+- Added a spinning, pulsing program logo animation to the folder loading indicator.
+
+[1.119 public]
+- Removed package-only actions from Tray multi-selection, context menus, and bulk deletion.
+
+[1.115 public]
+- Fixed object floor level detection and 64-bit catalog GUID extraction for 3D lots.
+- Improved 3D lot visuals with authentic floorplans and fixed CC mesh extraction.
+
+[1.105 public]
+- Improved blueprint object transform extraction and Build/Buy CC metadata matching for lot objects.
+- Added bilingual localization for floor buttons, dollhouse wall toggles, and lot tooltips.
+
+[1.104 public]
+- Fixed lot CC context menu and view button mislabeling standalone mods as merge packs.
+- Fixed merge viewer z-index stacking and auto-closed child viewers when closing the lot modal.
+
+[1.103 public]
+- Fixed server crash and cache failure caused by non-serializable sets in lot CC data.
+
+[1.102 public]
+- Added sub-mod breakdown, badges, and search filtering for merge packs in Tray lots.
+- Added bidirectional duplicate and conflict detection between standalone packages and merge pack contents.
+
+[1.101 public]
+- Fixed phantom disabled file duplicates in lot CC lists by verifying disk existence.
+- Synchronized package rename and delete operations with cached Build/Buy index entries.
+
+[1.100 public]
+- Fixed missing custom content detection in Tray lots by scanning nested blueprint definitions.
+- Optimized duplicate lookup using the cached file index, drastically reducing lot loading time.
+
+[1.099 public]
+- Added interactive localized DLC pack tooltips to the Tray lot overview panel.
+- Added sorting by required DLC count to the Tray lot grid selector.
+
+[1.098 public]
+- Fixed false basement labels on exterior lot perspective images and corrected floor numbering.
+
+[1.097 public]
+- Fixed WebGL memory leaks when switching outfits in the Household 3D viewer.
+- Optimized texture cache eviction and composite canvas resolution to reduce GPU memory usage.
+
+[1.096 public]
+- Fixed HTML nesting and z-index stacking so zoomed Sim portraits appear above modals.
+
+[1.095 public]
+- Updated lot modal gallery to replace low-resolution thumbnails with high-resolution exterior overview photos.
+
+[1.094 public]
+- Fixed unparsed count placeholders in Tray lot CC subtab labels and status badges.
+
+[1.093 public]
+- Added persistent sorting by creation date to Tray lot and room grids.
+- Added creation date display to Tray lot card hover tooltips.
+
+[1.092 public]
+- Fixed missing CC detection on lots exported without the modded metadata flag.
+
+[1.091 public]
+- Fixed empty lot CC lists by indexing installed Build/Buy packages and blueprint objects.
+- Added double-click support on installed lot CC rows to open their containing folder.
+
+[1.090 public]
+- Updated lot modal gallery order and localized labels for exterior, overview, basement, and floors.
+
+[1.089 public]
+- Added household member count filter dropdown to the Tray Households view.
+
+[1.088 public]
+- Fixed Tray room cards displaying Lot badges and compacted top-right card badge sizing.
+
+[1.087 public]
+- Moved Tray card author badges above the bottom info overlay with glassmorphic styling.
+
+[1.086 public]
+- Added click-to-copy interactive hashtag badges with spacing cleanup in Tray lot descriptions.
+
+[1.085 public]
+- Updated lot modal gallery to prioritize Floor 1 and sort floor plans naturally.
+
+[1.084 public]
+- Fixed Tray lot save dropdown menu remaining expanded when opening the modal.
+
+[1.083 public]
+- Redesigned the Tray lot modal with header tabs and a three-column overview layout.
+
+[1.082 public]
+- Fixed Tray image server errors past 60 cards and accelerated directory lookups.
+
+[1.081 public]
+- Fixed a JavaScript reference error in folder loading caused by leftover polling variables.
+
+[1.080 public]
+- Fixed infinite Tray grid re-rendering, scroll jumping, and main-thread freezing during navigation.
+
+[1.079 public]
+- Fixed Tray image loading stalls by accelerating decryption and streaming images directly.
+
+[1.078 public]
+- Added truncated creator names with hover tooltips above Tray household and lot titles.
+
+[1.077 public]
+- Pinned Tray Households and Lots sections to the bottom of the left sidebar.
+
+[1.076 public]
+- Added instant sidebar visibility, background thumbnail pre-caching, and HTTP caching for Tray lots.
+
+[1.075 public]
+- Fixed local and global search across Tray Households and Lots, including creator names.
+
+[1.074 public]
+- Added lot size and venue type filter dropdowns to the Tray Lots view.
+
+[1.073 public]
+- Fixed missing bedroom and bathroom counts on lot cards and improved blueprint parsing.
+
+[1.072 public]
+- Fixed Tray lot and room card thumbnail previews and refined top-right badge styling.
+
+[1.071 public]
+- Added Tray Lots and Rooms viewer with 3D diorama, CC audit, and DLC breakdown.
+- Added Tray lot export to ZIP, trash deletion, and cached instant loading.
+
+[1.070 public]
+- Added top spacing to Household modal header buttons when maximized for titlebar clearance.
+
+[1.069 public]
+- Scaled down Household modal header toolbar buttons for a more compact layout.
+
+[1.068 public]
+- Redesigned Household modal header buttons with enlarged icons and removed text labels.
+- Added click-to-copy support for household titles and Sim names with toast feedback.
+
+[1.067 public]
+- Added Save As export buttons for pose thumbnails and pack covers in edit mode.
+
+[1.066 public]
+- Updated pose thumbnail saving to encode DST1 textures for Sims 4 Studio compatibility.
+
+[1.065 public]
+- Fixed edited pose and pack thumbnails failing to persist due to stale caches.
+
+[1.064 public]
+- Added inline editing for pose pack title, description, and custom cover image.
+
+[1.063 public]
+- Fixed server startup crash caused by a duplicate pose save route declaration.
+
+[1.062 public]
+- Added pose details editor with live preview upload and bilingual localization.
+
+[1.061 public]
+- Fixed missing flesh rendering on multi-material tail and accessory meshes in 3D previews.
+
+[1.060 public]
+- Fixed body scars being hidden underneath face details and skinblends in 3D previews.
+
+[1.059 public]
+- Fixed layer ordering between skin overlays, body scars, and tattoos in 3D previews.
+- Added Russian slot localizations for body scar and tattoo CAS categories.
+
+[1.058 public]
+- Fixed stacked body presets distorting Sim proportions by enforcing single-choice selection.
+
+[1.057 public]
+- Fixed nude body replacement meshes rendering white due to corrupted fallback textures.
+
+[1.056 public]
+- Fixed detached glasses in 3D previews by binding eyewear to head bones.
+- Improved fallback skin discovery for placeholder CC textures in the 3D viewer.
+
+[1.055 public]
+- Fixed glasses and sunglasses floating above the nose bridge in the household 3D preview.
+- Excluded accessories, hair, and eyelashes from body shape deformations and eyewear slider overboosting.
+
+[1.054 public]
+- Removed duplicate variable declarations causing script parsing syntax errors.
+
+[1.053 public]
+- Fixed startup initialization errors by hoisting 3D viewer and application state variables.
+
+[1.052 public]
+- Fixed body scars rendering order to layer above skins and below tattoos in 3D preview.
+
+[1.051 public]
+- Fixed eyewear positioning on 3D mannequins by excluding accessories from body deformations and slider overboosting.
+- Refined eyewear material depth sorting to prevent transparency artifacts on opaque frames.
+
+[1.050 public]
+- Fixed startup folder navigation errors by hoisting abort controller state initialization.
+
+[1.049 public]
+- Restored the 3-second startup splash screen with status updates and dynamic version display.
+- Fixed Tray household cards leaking into mod folders during rapid navigation.
+
+[1.048 public]
+- Improved 3D skin tone blending with proportional highlight clamping, boosted saturation, and natural cheek warmth.
+- Restored balanced studio lighting levels for richer contrast in the household 3D viewer.
+
+[1.047 public]
+- Fixed skin tone highlight blowout and calibrated 3D studio lighting for vivid, natural skin.
+- Unified default skin blend strength to 100% across all mannequin texture compositors.
+
+[1.046 public]
+- Fixed startup cached folder rendering errors by hoisting view mode state variables.
+
+[1.045 public]
+- Added a localized manual refresh button to reload household data and 3D previews on demand.
+
+[1.044 public]
+- Fixed household mod table column overflow by locking column widths and truncating long names.
+
+[1.043 public]
+- Fixed missing textures and aborted outfits on cold loads by extending timeouts and adding retries.
+
+[1.042 public]
+- Added persistent tree and folder caching for instant startup rendering with background revalidation.
+- Fixed startup synchronous cache rendering errors by hoisting folder expansion state.
+
+[1.041 public]
+- Updated household overview rows to display file paths inline beside file size for compact layout.
+
+[1.040 public]
+- Updated household overview duplicates tab to sort by ID with color-coded orange duplicate groups.
+- Removed the redundant bottom file path bar from the duplicates tab.
+
+[1.039 public]
+- Added in-memory caching and startup prewarming for instant Tray household folder rendering.
+- Added automatic background Tray folder watching with live grid synchronization and stale cache pruning.
+
+[1.038 public]
+- Fixed 3D eyelashes displaying opaque backing by excluding them from skin compositing and tinting.
+- Configured eyelash materials with proper transparency and depth sorting to prevent eye z-fighting.
+
+[1.037 public]
+- Fixed base game and DLC outfit items appearing unequipped when selecting a household character.
+
+[1.036 public]
+- Added inline duplicate mod file paths and an interactive bottom path bar in household overview.
+
+[1.035 public]
+- Fixed mannequin height shrinking when toggling presets or sliders by restricting scaling to thickness.
+- Fixed unchecking all sliders and presets to cleanly restore the mannequin bind pose.
+
+[1.034 public]
+- Fixed preset and slider rows showing generic slot labels instead of actual mod names.
+
+[1.033 public]
+- Fixed merged package sub-mods showing only the first package thumbnail in household lists.
+
+[1.032 public]
+- Fixed facial sliders producing no visible change on 3D mannequins by updating head mesh morphing.
+
+[1.031 public]
+- Fixed eyelash and hair accessory category conflicts that mistakenly unequipped pants or hairstyles.
+- Added automatic inheritance of hair, makeup, and skin details across Sim outfits.
+- Fixed the 3D loading progress bar completing before outfit textures finished applying.
+
+[1.030 public]
+- Fixed the 3D outfit loading progress bar freezing and loading overlays getting stuck.
+- Optimized package loading and asset lookup to speed up character and outfit switching.
+
+[1.029 public]
+- Added watchdog timeouts and state fallbacks to prevent stalled outfit or deformer queues.
+
+[1.028 public]
+- Added clothing morph UV support and magnified facial deltas for visible 3D presets and sliders.
+
+[1.027 public]
+- Fixed texture cross-origin loading errors and hanging loading spinners during 3D character preview.
+
+[1.026 public]
+- Fixed facial and body presets being locked as anatomical meshes so all modifiers toggle cleanly.
+
+[1.025 public]
+- Fixed CC clothing mesh parsing and linked deformer discovery for 3D character previews.
+- Increased facial slider preview visibility and prevented nude-named CC clothing from being blocked.
+
+[1.024 public]
+- Enabled EA body morphs, clothing morph UVs, and magnified facial deltas in 3D previews.
+
+[1.023 public]
+- Fixed the unequip-all button to also clear presets, sliders, and game modifiers.
+- Improved subtle slider visibility and clothing morph deformation along mannequin body contours.
+
+[1.022 public]
+- Added automatic Tray cache invalidation when changing Mods or Tray folder paths.
+
+[1.021 public]
+- Fixed cross-drive folder scanning errors and optimized deformer link scanning against CPU hangs.
+- Batched concurrent preset and slider requests during 3D character loading.
+
+[1.020 public]
+- Fixed facial and body preset deformations by resolving linked morphs and updating skeleton matrices.
+- Restricted body morphs to body meshes and moderated physique scaling with custom presets.
+
+[1.019 public]
+- Added background colors, transparency, custom borders, and PNG frame customization for 3D preview screenshots.
+
+[1.018 public]
+- Updated preview capture UI with side-by-side comparison and replacement controls for existing mod thumbnails.
+
+[1.017 public]
+- Updated settings path selection to save changes automatically without requiring a manual save button.
+
+[1.016 public]
+- Updated mod grid cards to refresh thumbnails immediately after embedding a new preview image.
+
+[1.015 public]
+- Fixed Build/Buy object thumbnail embedding with native JNG alpha format and adaptive dimensions.
+
+[1.014 public]
+- Fixed package index corruption and restricted object thumbnail embedding to the primary swatch.
+
+[1.013 public]
+- Added 3D preview screenshot capture with PNG export and direct package thumbnail embedding.
+
+[1.012 public]
+- Updated the default 3D skin tone blend slider intensity from 135% to 100%.
+
+[1.011 public]
+- Adjusted the household ZIP export mod list height to prevent outer modal scrolling.
+
+[1.010 public]
+- Increased the household ZIP export modal height for better visibility across screen resolutions.
+
+[1.009 public]
+- Enlarged the household ZIP export modal width, list height, and progress path display.
+
+[1.008 public]
+- Fixed collapsed folder lists and preserved folder expansion state in household ZIP export.
+
+[1.007 public]
+- Added folder-grouped mod selection and selective sub-mod extraction from merged packages in ZIP export.
+- Added loading safeguards and bilingual localization for household export options.
+
+[1.006 public]
+- Added deep mesh and texture dependency discovery for household ZIP export packages.
+- Added standardized export filenames, real-time progress bar with timers, and localized texture badges.
+
+[1.005 public]
+- Updated household ZIP exports to keep folder structure and include scripts, meshes, configs, and skins.
+- Added category badges, relative folder indicators, and translations in the household export modal.
+
+[1.004 public]
+- Updated 3D mannequins to apply Sim skin tones independently of the CC skin toggle.
+- Fixed an async race condition causing light skin flashes when loading 3D mannequins.
+
+[1.003 public]
+- Fixed dark and swarthy Sims rendering with light skin on 3D mannequins.
+
+[1.002 public]
+- Fixed standalone installer crash by bundling missing NumPy, MKL, OpenMP, and MSVC runtime libraries.
+
+[1.001 public]
+- Optimized tray household scanning and grid rendering with faster directory traversal and chunked loading.
+- Added persistent and in-memory household caching for near-instant modal reopening.
+- Optimized 3D outfit equipping with parallel loading and asset caching for instant category switching.
+
+[1.000 beta]
+- Fixed live English and Russian translation for the Tray households folder in sidebar and header.
+
+[0.999 beta]
+- Updated the Sim CC table to show package filenames with icons and path tooltips.
+
+[0.998 beta]
+- Fixed a stylesheet syntax error restoring proper Household modal layout and 3D viewport sizing.
+
+[0.997 beta]
+- Added animated loading spinners across the Household modal overview, sidebar list, and subtitle.
+
+[0.996 beta]
+- Updated the default 3D Skin Tone blend slider and reset value to 135%.
+- Fixed unreadable light text in the Household 3D studio lighting dropdown menu.
+
+[0.995 beta]
+- Fixed merge pack deletion resetting selection to the top instead of the neighboring mod.
+- Added spinning deletion indicators and localized feedback on merge pack rows during removal.
+
+[0.994 beta]
+- Fixed 3D mannequins disappearing after deleting merge pack sub-mods from the Household modal.
+- Added proper merge modal cleanup, state reset, and backend cache invalidation on deletion.
+
+[0.993 beta]
+- Fixed incomplete English translations and live language switching in the household deletion confirmation dialog.
+
+[0.992 beta]
+- Added a Tools tab in Settings to inspect and delete the game's thumbnail cache.
+
+[0.991 beta]
+- Updated the Russian required packs heading and widened the Household DLC panel by 30%.
+
+[0.990 beta]
+- Fixed base game and DLC pet anatomy parts equipping as duplicate 3D meshes.
+- Improved pet CC table labels for anatomical parts while preserving wearable pet accessories.
+
+[0.989 beta]
+- Fixed pet 3D mannequins showing flat gray textures instead of their in-game coat colors.
+- Improved pet coat color tinting across rig switches while preserving eye and nose colors.
+
+[0.988 beta]
+- Fixed pet accessories like hats, collars, and outfits unequipping each other on 3D mannequins.
+- Added pet coat color extraction and tinting support for animal 3D mannequins.
+
+[0.987 beta]
+- Removed an invalid unreleased GP15 placeholder badge from the required household packs list.
+
+[0.986 beta]
+- Added official high-resolution pack icons and styled badges across the Household DLC overview panel.
+
+[0.985 beta]
+- Fixed Vampire Sim Dark Forms incorrectly appearing as Werewolf Beast Forms in household previews.
+
+[0.984 beta]
+- Fixed grayscale CC skins washing out or bleaching darker Sim tones on 3D mannequins.
+
+[0.983 beta]
+- Fixed equipping tights or socks unequipping full-body outfits and bottoms on 3D mannequins.
+
+[0.982 beta]
+- Fixed bracelets misclassifying as tops and unequipping upper clothing on 3D mannequins.
+
+[0.981 beta]
+- Fixed base game and DLC bracelets, body hair, and facial hair not auto-equipping in 3D.
+- Updated blank overlay textures to return transparent placeholders, preventing errors and keeping items active.
+
+[0.980 beta]
+- Fixed smeared edges on extracted game cache thumbnails by applying embedded transparency masks.
+
+[0.979 beta]
+- Added fallback thumbnail loading from the game's local thumbnail cache for mods lacking previews.
+
+[0.978 beta]
+- Fixed official base game and DLC clothing failing to render or toggle on 3D mannequins.
+
+[0.977 beta]
+- Updated Sim CC tables to hide official game presets and sliders while keeping 3D morphs.
+
+[0.976 beta]
+- Added missing hooves to horse mannequins and missing paws to kittens, puppies, and foxes.
+
+[0.975 beta]
+- Fixed animal species mapping so horses, small dogs, dogs, cats, and foxes load correctly.
+
+[0.974 beta]
+- Fixed custom ear mods rendering transparent by restoring underlying skin tone compositing.
+
+[0.973 beta]
+- Fixed custom wings rendering white or untextured with proper double-sided transparency and shaders.
+
+[0.972 beta]
+- Fixed opening a household folder to select and highlight all associated Tray files simultaneously.
+
+[0.971 beta]
+- Fixed Sim skin tone names and hover tooltips ignoring the selected English UI language.
+
+[0.970 beta]
+- Updated the skin tone blend slider range up to 200% for richer tanning effects.
+
+[0.969 beta]
+- Added a real-time skin tone intensity slider with live percentage display and double-click reset.
+
+[0.968 beta]
+- Fixed washed-out mannequin skin tones by calibrating luminance blending and balancing 3D lighting.
+
+[0.967 beta]
+- Added a maximize and restore toggle with saved state to the Household modal header.
+
+[0.966 beta]
+- Fixed Unequip All clearing facial morphs and Equip All applying incorrect outfit parts.
+
+[0.965 beta]
+- Fixed nude mannequin limbs clipping through clothes by hiding covered base body parts.
+
+[0.964 beta]
+- Fixed glossy hair reflections and see-through clothing artifacts on 3D mannequins.
+
+[0.963 beta]
+- Updated Sim items tables to hide official base game presets while keeping 3D morphs.
+
+[0.962 beta]
+- Fixed multiple facial and body presets overriding each other on the same Sim.
+
+[0.961 beta]
+- Fixed CC presets and sliders inside merged packages failing to deform 3D mannequins.
+
+[0.960 beta]
+- Added official game preset and slider detection with fast caching and localized labels.
+- Fixed facial and ear morph deformation, real-time toggling, and lighting normal updates in 3D.
+
+[0.959 beta]
+- Updated the STBL editor with a byte-ordered language dropdown showing locale tags and counts.
+
+[0.958 beta]
+- Fixed shifted STBL language byte mappings to match official Sims 4 Studio locales.
+
+[0.957 beta]
+- Updated the All Outfits button label, enlarged category icons, and removed a duplicate icon.
+
+[0.956 beta]
+- Fixed a script error that prevented the Sim CC table from appearing.
+
+[0.955 beta]
+- Fixed undefined variable error when rendering household overview custom content table.
+- Fixed household folder action to highlight all related household files in Explorer.
+
+[0.954 beta]
+- Fixed mod deletion dialog not opening from household viewer context menus.
+- Improved table row matching and UI refresh after deleting mods in household viewer.
+
+[0.953 beta]
+- Fixed CAS outfit category mapping so all outfit slots match in-game categories.
+- Added English and Russian translations for bathing, Batuu, and small business outfits.
+
+[0.952 beta]
+- Filtered DATA traits from Sim outfit tables and adjusted filter counters accurately.
+- Fixed custom trait package detection with SQLite indexing and updated official EA traits.
+
+[0.951 beta]
+- Fixed reference errors when triggering household save and delete actions from modal.
+
+[0.950 beta]
+- Fixed household modal save dropdown, path copying, and opening household location in Explorer.
+
+[0.949 beta]
+- Fixed native save file dialog focus and default directory when saving households.
+- Added cancellation feedback notifications for canceled household save dialogs.
+
+[0.948 beta]
+- Fixed quick save dropdown options and modal save dialog behavior in household header.
+- Added multi-file Explorer selection for household files via Open in Folder button.
+
+[0.947 beta]
+- Added centered 3D outfit loading progress bar and doubled household portrait zoom size.
+- Added quick save dropdown, duplicate detection, and context menus to household overview.
+
+[0.946 beta]
+- Added household context menu with Explorer reveal, ZIP export, and Recycle Bin deletion.
+- Added selective mod bundling dialog for saving households with custom content.
+
+[0.945 beta]
+- Fixed skin compositing for custom skin meshes, ears, and horns in 3D previews.
+
+[0.944 beta]
+- Added occult dual-form support with dedicated outfits, custom content, and 3D switching.
+- Added themed occult form switcher bar and full bilingual localization.
+
+[0.943 beta]
+- Fixed startup failures by skipping blocked or restricted network ports automatically.
+
+[0.942 beta]
+- Adjusted default household 3D camera distance and enforced canonical CAS outfit ordering.
+- Fixed hair, eyebrows, beards, and makeup from being washed out by skin blending.
+
+[0.941 beta]
+- Fixed 3D texture loading for custom content referencing external sibling or parent packages.
+- Improved CAS skin overlay categorization and added texture loading retries.
+
+[0.940 beta]
+- Added official EA facial presets, sliders, and body physique scaling to 3D previews.
+- Added dedicated full-resolution zoom modal for household cover images and matte hair shading.
+
+[0.939 beta]
+- Fixed household modal header displaying raw template text instead of member count.
+
+[0.938 beta]
+- Fixed body hair textures being tinted by skin tone blending in 3D preview.
+
+[0.937 beta]
+- Fixed small grayscale facial overlays rendering unblended instead of matching Sim skin tones.
+
+[0.936 beta]
+- Updated Sim item labels and enlarged custom content preview thumbnails in household viewer.
+
+[0.935 beta]
+- Fixed 3D texture loading across split packages in the same directory.
+- Improved back skin detail detection with automatic rear camera positioning in 3D preview.
+
+[0.934 beta]
+- Fixed gender compatibility and region detection for presets and sliders in 3D viewer.
+
+[0.933 beta]
+- Fixed multiple sliders and presets disabling each other or failing on male Sims.
+- Optimized batch deformer application and preserved sliders across outfit switches.
+
+[0.932 beta]
+- Fixed body and facial preset deformations for merged packages in 3D viewer.
+- Added sub-mod name display for presets and sliders inside merged packages.
+
+[0.931 beta]
+- Fixed severe mannequin body distortion by preserving morph UVs and vertex ID maps.
+- Enforced gender filtering, single body preset exclusivity, and full preset weights.
+
+[0.930 beta]
+- Added direct sub-mod focusing, highlighting, and swatch matching when opening merged packages.
+
+[0.929 beta]
+- Streamlined Sim header traits layout, doubled portrait thumbnails, and added 2x image zoom.
+
+[0.928 beta]
+- Refined trait and aspiration badges, moved walkstyles to header, and simplified Russian names.
+
+[0.927 beta]
+- Added automatic occult type detection with styled badges in household character views.
+
+[0.926 beta]
+- Added localized Sim trait and aspiration decoding with categorized badges and descriptions.
+
+[0.925 beta]
+- Fixed runtime error when switching Sims or outfits in household 3D preview.
+
+[0.924 beta]
+- Fixed empty household modals caused by cross-drive paths and trailing URL slashes.
+
+[0.923 beta]
+- Fixed household parser crashes that caused certain families to display zero Sims.
+
+[0.922 beta]
+- Fixed infinite loading on household cards using SQLite deformer caching and path fixes.
+
+[0.921 beta]
+- Added in-game preset and slider extraction with 3D mannequin deformation and toggles.
+- Fixed infant nude anatomical parts rendering as opaque white torso meshes.
+
+[0.920 beta]
+- Fixed infant mannequin clipping through clothes by splitting body meshes and fullbody hiding.
+
+[0.919 beta]
+- Added instant request cancellation when rapidly switching Sims or outfits in 3D preview.
+
+[0.918 beta]
+- Fixed hair shading, fine strand transparency, scalp roots, and skull clipping in 3D preview.
+
+[0.917 beta]
+- Added sub-mod name display, search, and sorting for merged packages in Sim tables.
+
+[0.916 beta]
+- Added cancelable loading overlay and improved Escape key handling for 3D mod previews.
+
+[0.915 beta]
+- Fixed 3D texture layering order so skin overlays render beneath makeup and eyebrows.
+
+[0.914 beta]
+- Added folder reveal, path copy, and ID copy actions to Sim context menu.
+- Fixed duplicate context menu icons and errors when launching 3D or merge previews.
+
+[0.913 beta]
+- Added right-click context menu for Sim items with 3D view, export, and deletion.
+
+[0.912 beta]
+- Fixed translucent eyes, teeth, and hair rendering artifacts in household 3D preview.
+
+[0.911 beta]
+- Updated Tray folders to sort newest households first while preserving Mods folder sorting.
+
+[0.910 beta]
+- Fixed facial and body hair displacing head hair and added everyday hair fallback.
+
+[0.909 beta]
+- Fixed alpha hair transparency, hair skin-tinting, table column sorting, and outfit-scoped equipping.
+
+[0.908 beta]
+- Fixed distorted infant mannequin body textures when equipping texture-only skin overlays.
+
+[0.907 beta]
+- Added column sorting to household custom content tables and defaulted to Everyday 1.
+- Fixed inverted body textures and skin tone compositing on infant mannequins.
+
+[0.906 beta]
+- Fixed blank Sim details view and missing 3D preview when selecting household members.
+
+[0.905 beta]
+- Added Sim skin tone detection, database, and sidebar swatches in Household Tray Viewer.
+- Added real-time Skin Tone Blending toggle for grayscale CC and mannequin skin.
+
+[0.904 beta]
+- Fixed Base Game and DLC clothing misclassification in Household 3D viewer.
+- Fixed mannequin UV seams and underwear bleeding through overlying 3D clothing.
+
+[0.903 beta]
+- Fixed semi-transparent clothing artifacts and depth sorting in Household 3D viewer.
+- Added layered clothing render order and locked wear toggles for base body parts.
+
+[0.902 beta]
+- Fixed distorted head artifacts on 3D mannequin for Base Game head parts.
+
+[0.901 beta]
+- Added Base Game and DLC CAS item detection with status badges in Households.
+- Added fast 3D mannequin support and official thumbnails for Base Game and DLC.
+
+[0.900 beta]
+- Improved Household Overview packs panel with compact layout and glassmorphic tooltips.
+- Added aggregated Household Custom Content table with status filters and instant search.
+
+[0.899 beta]
+- Updated Household Overview layout with side-by-side color-coded DLC badges and hover titles.
+- Updated modal header subtitle with household funds and member count.
+
+[0.898 beta]
+- Fixed blank 3D mannequin viewport in Household modal caused by missing lighting presets.
+
+[0.897 beta]
+- Fixed empty Sim CC list when all custom content items are missing locally.
+- Fixed 3D mannequin disappearance, double-sided clothing rendering, and settings popover.
+
+[0.896 beta]
+- Fixed empty Sim CC list by defaulting to all outfits on selection.
+- Fixed 3D mannequin visibility and settings menu positioning in Household preview.
+
+[0.895 beta]
+- Added 3D rig preview support for all Sim ages and animal species.
+- Added full camera presets, lighting modes, and viewport controls to Household 3D preview.
+
+[0.894 beta]
+- Fixed missing Sim skin under 3D clothing by compositing skin beneath textures.
+
+[0.893 beta]
+- Fixed infinite folder loading hang by optimizing startup Tray household counting.
+
+[0.892 beta]
+- Added Sims 4 Tray households folder integration with fast SQLite caching.
+- Fixed binary header parsing to restore Sim extraction across game saves.
+
+[0.891 beta]
+- Fixed 3D mannequin body clipping when equipping transparent skin overlays and tattoos.
+
+[0.890 beta]
+- Fixed clothing and skin overlay rendering on 3D mannequin in Household Modal.
+
+[0.889 beta]
+- Fixed 3D mannequin base body hiding and skeletal binding for CC clothing.
+- Improved Household Viewer to auto-select outfits containing installed custom content.
+
+[0.888 beta]
+- Added draggable sidebar and 3D preview splitters with saved widths in Household Viewer.
+- Refactored Sim details layout with full-height 3D preview and scrollable CC table.
+
+[0.887 beta]
+- Updated Household Viewer layout by removing duplicate outfit bars and table columns.
+
+[0.886 beta]
+- Added primary outfit selector bar and clickable outfit badges in Household Viewer.
+- Fixed outfit filtering, 64-bit part matching, and pet outfit controls.
+
+[0.885 beta]
+- Fixed CC equip toggle mismatches and white untextured meshes on 3D mannequin.
+
+[0.884 beta]
+- Updated Household CC table to show slot types cleanly without duplicate file sizes.
+
+[0.883 beta]
+- Updated Household CC table by removing redundant file column and adding outfit dropdowns.
+
+[0.882 beta]
+- Updated Household CC switches to ON/OFF indicators and highlighted active outfit rows.
+
+[0.881 beta]
+- Improved Household Modal layout with larger viewport dimensions and swapped Sim columns.
+
+[0.880 beta]
+- Added CAS outfit category and preset selector to Household 3D mannequin panel.
+- Fixed 3D clothing z-fighting, skeletal binding, and multi-submesh rendering.
+
+[0.879 beta]
+- Fixed semi-transparent mannequin glitches and synced CC equip buttons in Household Viewer.
+
+[0.878 beta]
+- Added interactive 3D mannequin dress-up and viewport controls to Household Viewer.
+
+[0.877 beta]
+- Fixed blurred halo edges on household cover art and Sim portraits using alpha masks.
+
+[0.876 beta]
+- Fixed localization of Sim gender, age, species, traits, and slot labels in Household Viewer.
+
+[0.875 beta]
+- Added high-resolution image zoom modal for Sim portraits and household covers.
+
+[0.874 beta]
+- Added Sims 4 Tray household parsing, decrypted gallery thumbnails, and CAS matching.
+- Added full-screen Household Viewer modal with overview, DLC badges, and Sim CC inspection.
+
+[0.873 beta]
+- Fixed Merge Pack modal opening automatically during folder navigation or mod deletion.
+
+[0.872 beta]
+- Fixed mod grid jumping to top and losing selection after deleting items.
+
+[0.871 beta]
+- Added official Tumblr page link with localized tooltip to About settings tab.
+
+[0.870 beta]
+- Fixed mannequin body parts failing to hide under binary 3D clothing meshes.
+
+[0.869 beta]
+- Fixed tights, leggings, and overlay mods rendering as empty space without meshes.
+
+[0.868 beta]
+- Fixed mannequin hips and legs poking through pants, tights, and leggings.
+
+[0.867 beta]
+- Added Boosty, Patreon, and GitHub links to About settings tab.
+
+[0.866 beta]
+- Fixed invisible lower body for tights, leggings, socks, and dummy-mesh overlays.
+
+[0.865 beta]
+- Updated default NSIS installation path to avoid nested product folders.
+
+[0.864 beta]
+- Fixed bloated installer size by removing duplicate backend executable from packages.
+
+[0.863 beta]
+- Fixed stretched arms and spikes on posed male mannequins wearing top clothing.
+
+[0.862 beta]
+- Updated application branding and installer product names to Sims 4 Viewer.
+
+[0.861 beta]
+- Updated backend server executable name and embedded application icon for Task Manager.
+
+[0.860 beta]
+- Fixed child mannequin torso and arms disappearing when viewing pants or shorts.
+
+[0.859 beta]
+- Fixed mannequin lower body failing to hide under bottom and full-body clothing.
+
+[0.858 beta]
+- Fixed posed mannequin spike distortions by mapping CC bones and ignoring IK helpers.
+- Fixed missing limbs and culled sheer fabrics under clothing items.
+
+[0.857 beta]
+- Fixed clothing meshes misaligning with posed mannequins by restoring limb bone translations.
+
+[0.856 beta]
+- Fixed mannequin distortion when posing by restoring bind poses and restricting root translations.
+- Updated build scripts and cache busting for packaged releases.
+
+[0.855 beta]
+- Fixed toddler mannequin proportions and height mismatch using official full-scale rig geometry.
+
+[0.854 beta]
+- Fixed toddler mannequin rig parts with authentic diaper geometry and waistline seam alignment.
+
+[0.853 beta]
+- Fixed toddler and child mannequin body parts clipping through clothing and full-body outfits.
+- Added broader clothing category detection and cache-busting for rig manifest loading.
+
+[0.852 beta]
+- Added custom 3D background color picker and scene lighting intensity slider with localization.
+- Added background color and lighting intensity support to Tattoo Studio.
+
+[0.851 beta]
+- Fixed orphaned untextured clothing meshes remaining visible after closing merged packages.
+- Fixed race conditions and cross-item shadow map bleeding during asynchronous texture loading.
+
+[0.850 beta]
+- Fixed male mannequin failing to switch to the anatomical nude mesh.
+- Updated mannequin caching and texture embedding for reliable clothed and nude mode switching.
+
+[0.849 beta]
+- Added Mannequin settings tab with clothed and nude mode switching.
+- Added custom local skin texture loaders with live preview and bilingual localization.
+
+[0.848 beta]
+- Fixed 3D camera auto-targeting for earrings, facial piercings, glasses, makeup, and eyebrows.
+
+[0.847 beta]
+- Fixed mannequin body parts disappearing when previewing bracelet and wrist accessories.
+- Improved automatic 3D camera preset targeting for bracelet and wrist accessories.
+
+[0.846 beta]
+- Fixed wall, floor, and Build/Buy sub-packages displaying incorrect mesh badges in merged packs.
+
+[0.845 beta]
+- Added unified automatic UV shift and resolution scaling for normal and specular maps.
+
+[0.844 beta]
+- Fixed specular and gloss map misalignment caused by diffuse texture dimension mismatches.
+- Added specular map alignment dropdown options in the 3D viewport settings popover.
+
+[0.843 beta]
+- Fixed missing metadata and empty swatches for cloned objects and multi-swatch mesh overrides.
+
+[0.842 beta]
+- Fixed cross-submod part pollution and metadata mismatches in large merged packages.
+
+[0.841 beta]
+- Fixed mesh, thumbnail, swatch, and metadata mismatches across merged Build/Buy and object packages.
+
+[0.840 beta]
+- Fixed splash screen freeze on startup and updated fallback version strings.
+
+[0.839 beta]
+- Fixed mannequin briefly flashing when loading object and Build/Buy items in merged packages.
+
+[0.838 beta]
+- Updated default camera perspective for Build/Buy floor mods to an angled downward view.
+
+[0.837 beta]
+- Fixed missing color swatch picker and metadata badges in standalone 3D previews.
+
+[0.836 beta]
+- Fixed initial top-down camera framing for floor mods regardless of free-camera settings.
+- Added bilingual translations for floor, wall, and object body type labels.
+
+[0.835 beta]
+- Updated default 3D camera to top-down view for floor mods and improved top preset framing.
+
+[0.834 beta]
+- Fixed 3D preview rendering, multi-height wall panels, and material extraction for wallpapers and floors.
+- Improved 3D camera angles and framing presets for floor tiles and wallpapers.
+
+[0.833 beta]
+- Fixed mannequin body parts clipping through clothing while preserving natural skin on exposed areas.
+
+[0.832 beta]
+- Fixed 3D preview rendering for Build/Buy wallpapers, walls, and floors by adjusting alpha thresholds.
+
+[0.831 beta]
+- Fixed splash screen loading hang caused by a JavaScript syntax error.
+
+[0.830 beta]
+- Fixed transparent lace, sheer fabrics, and discoloration artifacts on dresses and clothing.
+- Fixed CAS mannequin briefly flashing when switching to object or Build/Buy mods.
+
+[0.829 beta]
+- Fixed rendering of semi-transparent fabrics, lace, and sheer materials in clothing mods.
+
+[0.828 beta]
+- Fixed empty gaps on exposed arms, necks, and legs of clothing meshes.
+
+[0.827 beta]
+- Fixed body clipping through clothing and kept clothing visible when hiding the mannequin.
+- Removed disruptive camera jump when toggling mannequin visibility.
+
+[0.826 beta]
+- Fixed black polygon artifacts and flickering on clothing cutouts, open jackets, and fringe edges.
+
+[0.825 beta]
+- Fixed texture flickering, dark normal map patches, and lighting glitches in 3D clothing.
+- Added duplicate triangle removal and normal normalization for custom clothing meshes.
+
+[0.824 beta]
+- Fixed noisy shutdown and startup console error output in development mode.
+
+[0.823 beta]
+- Fixed 3D menu button not opening its dropdown and improved left-toolbar popover positioning.
+
+[0.822 beta]
+- Fixed posed accessories disappearing on close zoom by adjusting culling and near clipping plane.
+
+[0.821 beta]
+- Updated default 3D shadow and ambient occlusion intensity to 300%.
+
+[0.820 beta]
+- Fixed pet mannequin display for dogs, cats, foxes, and horses in merged packages.
+
+[0.819 beta]
+- Added persistent pose retention when switching mods, submods, presets, and sliders.
+
+[0.818 beta]
+- Updated UV texture overlay button visibility to appear only for texture-only mods.
+
+[0.817 beta]
+- Fixed 3D viewport popovers clipping off-screen and added scroll bounds and higher layering.
+
+[0.816 beta]
+- Added natural numerical sorting and scrollbars to mannequin pose selection dropdowns.
+
+[0.815 beta]
+- Updated 3D viewport to strictly hide the mannequin when viewing object and Build/Buy mods.
+
+[0.814 beta]
+- Updated 3D toolbar to hide pose, mannequin, and gender controls for object mods.
+
+[0.813 beta]
+- Fixed pose dropdown and mannequin toggle availability when switching from object mods.
+
+[0.812 beta]
+- Fixed shader skinning compilation and persistent active pose state across clothing switches.
+
+[0.811 beta]
+- Fixed clothing mesh skinning and pose deformation across complex outfits, dresses, and accessories.
+
+[0.810 beta]
+- Fixed clothing skinning and bone extraction for multi-submesh and morphed CAS outfits.
+
+[0.809 beta]
+- Added CAS clothing mesh rigging and skinning so outfits deform smoothly with mannequin poses.
+
+[0.808 beta]
+- Added animated startup splash screen with background initialization and bilingual loading statuses.
+
+[0.807 beta]
+- Fixed titlebar version display briefly showing an outdated fallback version on startup.
+
+[0.806 beta]
+- Added Sims 4 game folder selection and chained game resource indexing to the indexing modal.
+- Added progress metrics and bilingual localization for combined mod and game scanning.
+
+[0.805 beta]
+- Fixed Save and export folder picker not opening in packaged Windows installer builds.
+
+[0.804 beta]
+- Fixed decoding of uncompressed and large DDS pose cover and icon thumbnails.
+
+[0.803 beta]
+- Fixed legacy Sims 4 Studio pose pack parsing, counters, and gallery display.
+
+[0.802 beta]
+- Fixed severe thumbnail and 3D mesh loading delays in packaged installer builds.
+
+[0.801 beta]
+- Fixed diffuse texture maps incorrectly appearing as CAS part card thumbnails.
+- Separated pose icon resolution from CAS thumbnails with clean plumbob fallback.
+
+[0.800 beta]
+- Added cache schema versioning to automatically invalidate outdated pose preview metadata after updates.
+- Updated cache clearing to wipe SQLite metadata caches alongside disk files.
+
+[0.799 beta]
+- Fixed missing pose mod thumbnails inside merged Sims 4 Studio packages.
+
+[0.798 beta]
+- Fixed pose mod detection and preview galleries across merged packages.
+- Improved concurrent package caching to prevent redundant re-parsing during parallel requests.
+
+[0.797 beta]
+- Fixed missing pose preview images in merged packages within packaged installer builds.
+
+[0.796 beta]
+- Fixed stale texture caching causing distorted textures on adjacent mods after deletion.
+
+[0.795 beta]
+- Fixed texture distortion and incorrect mesh reuse when deleting or switching merged sub-mods.
+
+[0.794 beta]
+- Fixed merged package loading failing when serializing sub-mod thumbnail keys.
+
+[0.793 beta]
+- Fixed hanging deletion when removing sub-mods from merged packages on Windows.
+
+[0.792 beta]
+- Fixed preview thumbnail display in mod cards and the 3D preview image panel.
+
+[0.791 beta]
+- Fixed swatch preview image loading and thumbnail correlation in the 3D preview.
+
+[0.790 beta]
+- Fixed swatch card color rendering and hover tooltips in the 3D preview.
+
+[0.789 beta]
+- Fixed mesh and texture distortion after deleting mods from merged packages via cache invalidation.
+- Fixed swatch card fallbacks and scoped merged sub-mod preview thumbnails accurately.
+
+[0.788 public]
+- Fixed infinite mesh loading and freezes when rapidly scrolling through merged packages.
+- Added thread-safe caching, worker timeouts, and cleaner loading spinner state handling.
+
+[0.787 public]
+- Updated CAS pose cards to show English trait names and localized placeholder labels.
+
+[0.786 public]
+- Added CAS Poses mod detection, bilingual trait localization, and dedicated pose filtering.
+- Added CAS Pose card badges, placeholder icons, and detailed clip metadata panel.
+
+[0.785 beta]
+- Fixed duplicate count placeholder appearing in merged package viewer list headers.
+
+[0.784 beta]
+- Fixed missing hair scalp underlay by compositing hair textures onto the mannequin head.
+
+[0.783 beta]
+- Optimized 3D mesh loading for texture-only recolors and external mesh items in merged packages.
+
+[0.782 beta]
+- Fixed search result cards showing zero file size and generic placeholder icons.
+
+[0.781 beta]
+- Fixed 3D viewport preview thumbnails disappearing or freezing when browsing merged package items.
+
+[0.780 beta]
+- Fixed installer and portable build filenames to include explicit beta or public suffixes.
+
+[0.779 beta]
+- Fixed Shift straight-line drawing in Tattoo Studio to commit clean permanent vector paths.
+
+[0.778 beta]
+- Improved Shift-click straight-line drawing in Tattoo Studio to chain point-to-point segments.
+
+[0.777 beta]
+- Fixed Shift straight-line drawing in the Tattoo Studio 2D canvas.
+
+[0.776 beta]
+- Added expandable keyboard and mouse controls hint banner in Tattoo Studio.
+
+[0.775 beta]
+- Enabled Tattoo Studio and bulk package merging in the Public edition.
+- Restricted 3D poses, custom pose import, and ground grid to Beta edition.
+
+[0.774 beta]
+- Fixed Tattoo Studio 2D canvas accidentally drawing dots while panning with mouse or Ctrl.
+
+[0.773 beta]
+- Fixed country flag picker popover not closing after selection in Language Constructor.
+
+[0.772 beta]
+- Replaced native browser delete confirmation with a custom glassmorphic modal in Settings.
+
+[0.771 beta]
+- Added author metadata field and searchable country flag picker to Language Constructor.
+- Locked application branding prefix in Language Constructor table title editing.
+
+[0.770 beta]
+- Updated English language identifier across selectors, cards, and Language Constructor to EN.
+
+[0.769 beta]
+- Fixed 3D mesh wireframe toggle for multi-material meshes and Build/Buy objects.
+
+[0.768 beta]
+- Added persistent 3D ground coordinate grid and fixed transform menu naming duplication.
+
+[0.767 beta]
+- Updated 3D viewport toolbar to wrap controls onto multiple rows on narrow screens.
+
+[0.766 beta]
+- Fixed merged package card selection in Edit Mode to toggle without opening viewer.
+- Fixed 3D viewport top toolbar height jumping and vertical alignment.
+
+[0.765 beta]
+- Fixed Tattoo Studio modal automatically opening on application startup.
+
+[0.764 beta]
+- Added Public and Beta edition system with feature gating and automated build scripts.
+- Added localized edition badges to the header, titlebar, and About settings tab.
+
+[0.763 beta]
+- Added lossless PNG texture export in the Texture Maps modal.
+
+[0.762 beta]
+- Fixed custom pose import modal appearing behind the Tattoo Studio workspace.
+
+[0.761 beta]
+- Added custom pose import modal with Blender export script generator and folder shortcut.
+- Fixed unclosed layout tag preventing Tattoo Studio and related modals from opening.
+
+[0.760 beta]
+- Added full STBL translation viewer and editor with multi-language tabs, search, and comparison.
+- Added inline string editing, missing key import, language cloning, and safe package saving.
+- Fixed STBL pagination freezes, locale codes, merged sub-mod filtering, and 64-bit ID saving.
+
+[0.759 beta]
+- Fixed 3D podium mesh visibility desynchronizing with its menu toggle on startup.
+
+[0.758 beta]
+- Added folder context menu, collapse-all tree button, and tabbed Settings with About section.
+- Added pose selection and pose-aware baking to Tattoo Studio 3D projection.
+- Fixed composite mesh UV mapping, high-detail mesh priority, and repeating texture wrapping.
+
+[0.757 beta]
+- Added transparency shader support for glass windows, showcases, and mirrors.
+- Fixed composite mesh scaling in CAS rooms and optimized STBL localization parsing.
+
+[0.756 beta]
+- Added Tattoo Studio with 3D projection, swatch generation, and package mod export.
+- Added smooth pulsing animation to the application icon.
+
+[0.750 beta]
+- Added Three.js 3D mod viewer with fast search, category filtering, and tag filtering.
+- Added merged package inspection and multi-level caching for textures and 3D meshes.
