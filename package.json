@@ -1,0 +1,82 @@
+{
+  "name": "zs_sims4_viewer",
+  "version": "1.625.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:server": "node scripts/build-server.js",
+    "build": "npm run build:server && electron-builder build --win"
+  },
+  "build": {
+    "appId": "com.zs.sims4viewer",
+    "productName": "Sims 4 Viewer",
+    "electronVersion": "41.7.1",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-public-portable.${ext}",
+      "icon": "public/favicon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sims 4 Viewer",
+      "include": "build/installer.nsh",
+      "artifactName": "${productName} Setup ${version}-public.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-public-portable.${ext}"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "SIMS4VIEWERZS.exe",
+      "ts4/**/*",
+      "public/**/*"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "SIMS4VIEWERZS.exe",
+      "ts4/**/*",
+      "public/**/*",
+      "!public/**/*.bak",
+      "!public/rig/_src/**",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "ru"
+    ]
+  },
+  "keywords": [],
+  "author": "ZS",
+  "license": "ISC",
+  "description": "Sims 4 Viewer",
+  "devDependencies": {
+    "electron": "41.7.1",
+    "electron-builder": "^26.15.3"
+  },
+  "dependencies": {
+    "font-list": "^2.1.0"
+  }
+}
