@@ -1,0 +1,361 @@
+{
+  "source": "CmarNYC-Tools/TS4CASTools",
+  "license": "GPL-3.0",
+  "rigs": [
+    {
+      "id": "yf",
+      "label": "Р’Р·СЂРѕСЃР»Р°СЏ Р¶РµРЅС‰РёРЅР°",
+      "species": "Human",
+      "ages": [
+        "Teen",
+        "YoungAdult",
+        "Adult",
+        "Elder"
+      ],
+      "gender": "Female",
+      "skin": "rig/skin/HumanSkinFemale.png",
+      "parts": {
+        "Head": "rig/mesh/yf_head.json",
+        "Shoes": "rig/mesh/yf_shoes.json",
+        "Body": "rig/mesh/yf_body.json",
+        "Bottom": "rig/mesh/yf_bottom.json"
+      }
+    },
+    {
+      "id": "ym",
+      "label": "Р’Р·СЂРѕСЃР»С‹Р№ РјСѓР¶С‡РёРЅР°",
+      "species": "Human",
+      "ages": [
+        "Teen",
+        "YoungAdult",
+        "Adult",
+        "Elder"
+      ],
+      "gender": "Male",
+      "skin": "rig/skin/HumanSkinMale.png",
+      "parts": {
+        "Head": "rig/mesh/ym_head.json",
+        "Shoes": "rig/mesh/ym_shoes.json",
+        "Body": "rig/mesh/ym_body.json",
+        "Bottom": "rig/mesh/ym_bottom.json"
+      }
+    },
+    {
+      "id": "cu",
+      "label": "Ребёнок",
+      "species": "Human",
+      "ages": [
+        "Child"
+      ],
+      "gender": null,
+      "skin": "rig/skin/ChildSkin.png",
+      "parts": {
+        "Head": "rig/mesh/cu_head.json",
+        "Top": "rig/mesh/cu_top.json",
+        "Bottom": "rig/mesh/cu_bottom.json",
+        "Shoes": "rig/mesh/cu_shoes.json"
+      }
+    },
+    {
+      "id": "pu",
+      "label": "РўРѕРґРґР»РµСЂ",
+      "species": "Human",
+      "ages": [
+        "Toddler"
+      ],
+      "gender": null,
+      "skin": "rig/skin/ToddlerSkin.png",
+      "parts": {
+        "Head": "rig/mesh/pu_head.json",
+        "Top": "rig/mesh/pu_top.json",
+        "Bottom": "rig/mesh/pu_bottom.json",
+        "Shoes": "rig/mesh/pu_shoes.json"
+      }
+    },
+    {
+      "id": "iu",
+      "label": "РњР»Р°РґРµРЅРµС†",
+      "species": "Human",
+      "ages": [
+        "Baby",
+        "Infant"
+      ],
+      "gender": null,
+      "skin": "rig/skin/ToddlerSkin.png",
+      "parts": {
+        "Head": "rig/mesh/iu_head.json",
+        "Top": "rig/mesh/iu_top.json",
+        "Bottom": "rig/mesh/iu_bottom.json",
+        "Shoes": "rig/mesh/iu_shoes.json"
+      }
+    },
+    {
+      "id": "ac",
+      "label": "РљРѕС‚",
+      "species": "Cat",
+      "ages": [
+        "Adult"
+      ],
+      "gender": null,
+      "skin": "rig/skin/CatSkin.png",
+      "parts": {
+        "Body": "rig/mesh/ac_body.json",
+        "Head": "rig/mesh/ac_head.json",
+        "EarsUp": "rig/mesh/ac_earsup.json",
+        "Tail": "rig/mesh/ac_tail.json",
+        "Shoes": "rig/mesh/ac_shoes.json"
+      },
+      "skeleton": "rig/skeleton/ac.json",
+      "variants": {
+        "0x00000000000284e0": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/ac_earsup.json"
+        },
+        "0x00000000000284c7": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/ac_earsdown_flop.json"
+        },
+        "0x0000000000024b61": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ac_tail.json"
+        },
+        "0x0000000000024b65": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ac_tailstub.json"
+        }
+      }
+    },
+    {
+      "id": "cc",
+      "label": "РљРѕС‚С‘РЅРѕРє",
+      "species": "Cat",
+      "ages": [
+        "Child"
+      ],
+      "gender": null,
+      "skin": "rig/skin/CatSkin.png",
+      "parts": {
+        "Body": "rig/mesh/cc_body.json",
+        "Head": "rig/mesh/cc_head.json",
+        "EarsUp": "rig/mesh/cc_earsup.json",
+        "Tail": "rig/mesh/cc_tail.json",
+        "Shoes": "rig/mesh/cc_shoes.json"
+      },
+      "skeleton": "rig/skeleton/cc.json",
+      "variants": {
+        "0x00000000000284f5": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/cc_earsup.json"
+        },
+        "0x00000000000284f4": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/cc_earsdown_flop.json"
+        },
+        "0x0000000000028102": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cc_tail.json"
+        },
+        "0x0000000000028103": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cc_tailstub.json"
+        }
+      }
+    },
+    {
+      "id": "ad",
+      "label": "РЎРѕР±Р°РєР°",
+      "species": "Dog",
+      "ages": [
+        "Adult"
+      ],
+      "gender": null,
+      "skin": "rig/skin/DogSkin.png",
+      "parts": {
+        "Body": "rig/mesh/ad_body.json",
+        "Head": "rig/mesh/ad_head.json",
+        "EarsUp": "rig/mesh/ad_earsup.json",
+        "Tail": "rig/mesh/ad_tail.json",
+        "Shoes": "rig/mesh/ad_shoes.json"
+      },
+      "skeleton": "rig/skeleton/ad.json",
+      "variants": {
+        "0x000000000001a9ac": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/ad_earsup.json"
+        },
+        "0x000000000001a9ae": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/ad_earsdown.json"
+        },
+        "0x000000000001b33b": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ad_tail.json"
+        },
+        "0x0000000000022f76": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ad_taillong_saber.json"
+        },
+        "0x000000000001b33c": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ad_tailring.json"
+        },
+        "0x000000000001b33d": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ad_tailscrew.json"
+        },
+        "0x000000000001b33e": {
+          "part": "Tail",
+          "mesh": "rig/mesh/ad_tailstub.json"
+        }
+      }
+    },
+    {
+      "id": "cd",
+      "label": "Р©РµРЅРѕРє",
+      "species": "Dog",
+      "ages": [
+        "Child"
+      ],
+      "gender": null,
+      "skin": "rig/skin/DogSkin.png",
+      "parts": {
+        "Body": "rig/mesh/cd_body.json",
+        "Head": "rig/mesh/cd_head.json",
+        "EarsUp": "rig/mesh/cd_earsup.json",
+        "Tail": "rig/mesh/cd_tail.json",
+        "Shoes": "rig/mesh/cd_shoes.json"
+      },
+      "skeleton": "rig/skeleton/cd.json",
+      "variants": {
+        "0x000000000002695a": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/cd_earsup.json"
+        },
+        "0x0000000000026958": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/cd_earsdown.json"
+        },
+        "0x0000000000026973": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cd_tail.json"
+        },
+        "0x000000000002697a": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cd_taillong_saber.json"
+        },
+        "0x000000000002697b": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cd_tailring.json"
+        },
+        "0x000000000002697c": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cd_tailscrew.json"
+        },
+        "0x000000000002697d": {
+          "part": "Tail",
+          "mesh": "rig/mesh/cd_tailstub.json"
+        }
+      }
+    },
+    {
+      "id": "al",
+      "label": "РњР°Р»Р°СЏ СЃРѕР±Р°РєР°",
+      "species": "LittleDog",
+      "ages": [
+        "Adult"
+      ],
+      "gender": null,
+      "skin": "rig/skin/DogSkin.png",
+      "parts": {
+        "Body": "rig/mesh/al_body.json",
+        "Head": "rig/mesh/al_head.json",
+        "EarsUp": "rig/mesh/al_earsup.json",
+        "Tail": "rig/mesh/al_tail.json",
+        "Shoes": "rig/mesh/al_shoes.json"
+      },
+      "skeleton": "rig/skeleton/al.json",
+      "variants": {
+        "0x000000000002456d": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/al_earsup.json"
+        },
+        "0x000000000002456c": {
+          "part": "EarsUp",
+          "mesh": "rig/mesh/al_earsdown.json"
+        },
+        "0x0000000000024573": {
+          "part": "Tail",
+          "mesh": "rig/mesh/al_tail.json"
+        },
+        "0x0000000000024574": {
+          "part": "Tail",
+          "mesh": "rig/mesh/al_taillong_saber.json"
+        },
+        "0x0000000000024575": {
+          "part": "Tail",
+          "mesh": "rig/mesh/al_tailring.json"
+        },
+        "0x0000000000024576": {
+          "part": "Tail",
+          "mesh": "rig/mesh/al_tailscrew.json"
+        },
+        "0x0000000000024577": {
+          "part": "Tail",
+          "mesh": "rig/mesh/al_tailstub.json"
+        }
+      }
+    },
+    {
+      "id": "ax",
+      "label": "Р›РёСЃР°",
+      "species": "Fox",
+      "ages": [
+        "Adult"
+      ],
+      "gender": null,
+      "skin": "rig/skin/FoxSkin.png",
+      "parts": {
+        "Body": "rig/mesh/ax_body.json",
+        "Head": "rig/mesh/ax_head.json",
+        "EarsUp": "rig/mesh/ax_earsup.json",
+        "Tail": "rig/mesh/ax_tail.json",
+        "Shoes": "rig/mesh/ax_shoes.json"
+      },
+      "skeleton": "rig/skeleton/ax.json"
+    },
+    {
+      "id": "ah",
+      "label": "Р›РѕС€Р°РґСЊ",
+      "species": "Horse",
+      "ages": [
+        "Adult"
+      ],
+      "gender": null,
+      "skin": "rig/skin/HorseSkin.png",
+      "parts": {
+        "Head": "rig/mesh/ah_head.json",
+        "Tail": "rig/mesh/ah_tail.json",
+        "Body": "rig/mesh/ah_body.json",
+        "Shoes": "rig/mesh/ah_shoes.json"
+      },
+      "skeleton": "rig/skeleton/ah.json"
+    },
+    {
+      "id": "ch",
+      "label": "Р–РµСЂРµР±С‘РЅРѕРє",
+      "species": "Horse",
+      "ages": [
+        "Child"
+      ],
+      "gender": null,
+      "skin": "rig/skin/HorseSkin.png",
+      "parts": {
+        "Head": "rig/mesh/ch_head.json",
+        "Tail": "rig/mesh/ch_tail.json",
+        "Body": "rig/mesh/ch_body.json",
+        "Shoes": "rig/mesh/ch_shoes.json"
+      },
+      "skeleton": "rig/skeleton/ch.json"
+    }
+  ]
+}
