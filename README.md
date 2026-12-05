@@ -251,6 +251,23 @@
 
     <img width="1917" height="1026" alt="23" src="https://github.com/user-attachments/assets/2906b45d-5893-4657-941c-5a09eb0ec027" />
 
+17. 🧊 Export Your Sim to Blender
+
+    <img width="870" height="820" alt="28" src="https://github.com/user-attachments/assets/ecdb03fc-35e7-4863-9417-80ecdf199bbc" />
+    
+    • Export Formats: GLB (glTF 2.0 — rig, weights, welded normals, and HQ PNG textures in 1 file for Blender 3.6–5.x), glTF + textures/ (separate .gltf, .bin, and PNG maps), and static OBJ + MTL.
+
+    • Geometry & Morphs: extracts LOD0 outfit meshes (clothing, hair, footwear, accessories), applies face/body presets, CAS sliders, and bone proportions (BGEO, DMAP, Rest Pose baking), welds neck/body seams with smooth normals, and supports separate category meshes or Single Solid merge with transparent layer isolation and hidden body retention.
+
+    • Armature Rigging: simplified posing rig (~56 bones: body, fingers, eyes), ultra-simple body rig (~23 bones), and full Sims 4 game rig (including WickedWhims anatomical bones when present).
+
+    • HQ Textures & PBR: lossless PNG compositing in 1024×2048, 2048×4096, or original resolution up to 4096×4096, toggleable appearance layers (skin tone, skin overlays, makeup/brows/eyes, tattoos/scars, body hair), Normal, Roughness (converted from Specular without plastic shine), Emission maps, plus optional raw_layers/ export.
+
+    • setup_blender.py Auto-Setup Script: imports the exported character into Blender, configures Alpha Hashed / Dithered transparency on hair, eyelashes, wings, and glass, adds skin Subsurface Scattering (SSS), cleans glTF Icosphere bone shapes, and organizes Body / Hands / Face bone collections with Auto IK.
+
+    <img width="1807" height="940" alt="27" src="https://github.com/user-attachments/assets/b51a54d4-e261-47aa-b14d-fa5b3c4cb5c9" />
+
+
 💡Standalone Operation: The Sims 4 is not required to view standalone .package files, but needed for live Mods folder integration.
 
 -----
