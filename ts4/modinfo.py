@@ -257,8 +257,147 @@ def _mesh_cache_name(pkg_path, cache_key):
     except OSError:
         mtime = 0
     norm_p = os.path.normcase(os.path.abspath(pkg_path)) if pkg_path else ''
-    raw = 'v4|%s|%s|%s' % (norm_p, mtime, repr(cache_key))
+    raw = 'v8|%s|%s|%s' % (norm_p, mtime, repr(cache_key))
     return hashlib.md5(raw.encode('utf-8')).hexdigest()[:24] + '.zsm'
+
+
+def _write_zsm_file(cache_file, header, positions, normals, uvs, indices, skin_indices=None, skin_weights=None, uv2s=None):
+    """Writes a ZSM1 binary mesh cache file atomically."""
+    import uuid, json, struct, array
+    has_skin = bool(skin_indices and skin_weights and len(skin_indices) == (len(positions) // 3) * 4)
+    has_uv2 = bool(uv2s and len(uv2s) == (len(positions) // 3) * 2)
+    header['hasSkinning'] = has_skin
+    header['hasUv2'] = has_uv2
+
+    json_bytes = json.dumps(header, separators=(',', ':')).encode('utf-8')
+    padding = (4 - (len(json_bytes) % 4)) % 4
+    json_bytes += b' ' * padding
+    json_len = len(json_bytes)
+    tmp = cache_file + '.' + uuid.uuid4().hex
+    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+    with open(tmp, 'wb') as f:
+        f.write(b'ZSM1')
+        f.write(struct.pack('<I', json_len))
+        f.write(json_bytes)
+        f.write(array.array('f', positions).tobytes())
+        f.write(array.array('f', normals).tobytes())
+        f.write(array.array('f', uvs).tobytes())
+        if has_uv2:
+            f.write(array.array('f', uv2s).tobytes())
+        f.write(array.array('I', indices).tobytes())
+        if has_skin:
+            f.write(array.array('H', skin_indices).tobytes())
+            f.write(array.array('f', skin_weights).tobytes())
+    os.replace(tmp, cache_file)
+
+
+def _write_geom_group_zsm(cache_file, chosen, merged, meta_extra=None):
+    """Builds common ZSM1 metadata header for merged CAS/GEOM submeshes and writes cache_file."""
+    has_skin = bool(getattr(merged, 'skin_indices', None)) and bool(getattr(merged, 'skin_weights', None))
+    bone_names = list(getattr(merged, 'bone_names', []) or []) if has_skin else []
+    if has_skin and not bone_names:
+        from .deformers import STANDARD_SIMS4_BONES
+        bone_names = list(STANDARD_SIMS4_BONES)
+
+    groups = []
+    materials = []
+    current_start = 0
+    for idx, (_k, geom) in enumerate(chosen):
+        count = len(geom.indices)
+        if count > 0:
+            is_glass = (geom.shader_name in ('SimGlass', 'SimWings'))
+            is_wings = (geom.shader_name == 'SimWings')
+            is_skin = (geom.shader_name == 'SimSkin')
+            groups.append({
+                'start': current_start,
+                'count': count,
+                'materialIndex': len(materials)
+            })
+            materials.append({
+                'name': f'material_{idx}_{geom.shader_name}',
+                'shader': geom.shader_name,
+                'transparent': is_glass or is_wings,
+                'isGlass': is_glass,
+                'isWings': is_wings,
+                'isSkin': is_skin,
+                'opacity': 1.0,
+                'has_uvs': bool(geom.uvs)
+            })
+            current_start += count
+
+    has_uv2 = bool(getattr(merged, 'has_uv2', False) and getattr(merged, 'uv2s', None) and len(merged.uv2s) == merged.vertex_count * 2)
+    header = {
+        'vertexCount': merged.vertex_count,
+        'faceCount': merged.face_count,
+        'bounds': merged.bounds,
+        'shader': merged.shader_name,
+        'hasSkinning': has_skin,
+        'hasUv2': has_uv2,
+        'boneNames': bone_names,
+        'groups': groups,
+        'materials': materials
+    }
+    vids = getattr(merged, 'vertex_ids', None)
+    if vids is not None and len(vids) == merged.vertex_count and merged.vertex_count <= 2500:
+        header['vertexIds'] = [int(v) for v in vids]
+    if meta_extra:
+        header.update(meta_extra)
+    _write_zsm_file(
+        cache_file, header, merged.positions, merged.normals, merged.uvs, merged.indices,
+        getattr(merged, 'skin_indices', None), getattr(merged, 'skin_weights', None),
+        getattr(merged, 'uv2s', None) if has_uv2 else None,
+    )
+    return cache_file
+
+
+def geom_mesh_zsm(full_path, geom_inst, lod=0):
+    """Extracts a direct T_GEOM override by instance ID (selecting LOD by vertex count/size) to ZSM1."""
+    if not full_path or not os.path.isfile(full_path):
+        return None
+    g_int = int(geom_inst)
+    lod_int = max(0, int(lod or 0))
+    cache_key = ('direct_geom', g_int, lod_int)
+    cache_file = os.path.join(MESH_CACHE_DIR, _mesh_cache_name(full_path, cache_key))
+    if os.path.exists(cache_file):
+        return cache_file
+
+    pkg = open_package(full_path)
+    if not pkg:
+        return None
+    matches = [e for e in pkg.entries if e.key.type == enums.T_GEOM and e.key.instance == g_int]
+    if not matches:
+        return None
+
+    parsed_lods = []
+    for e in matches:
+        try:
+            raw = pkg.read_key(e.key)
+            gms = rcol.geoms_from_resource(raw)
+            if not gms:
+                continue
+            vc_total = sum(int(getattr(g, 'vertex_count', 0) or (len(g.positions) // 3)) for g in gms)
+            parsed_lods.append((vc_total, len(raw), e.key, gms))
+        except Exception:
+            continue
+    if not parsed_lods:
+        return None
+
+    parsed_lods.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    idx = min(lod_int, len(parsed_lods) - 1)
+    _vc, _sz, key, gms = parsed_lods[idx]
+    merged = rcol.merge_geoms(gms)
+    if merged is None or not merged.positions:
+        return None
+
+    chosen = [(key, g) for g in gms]
+    return _write_geom_group_zsm(cache_file, chosen, merged, meta_extra={
+        'partIndex': 0,
+        'lod': idx,
+        'lodLevels': list(range(len(parsed_lods))),
+        'meshSource': 'package',
+        'submeshCount': len(chosen),
+        'variantCount': len(parsed_lods),
+    })
 
 
 from collections import OrderedDict
@@ -353,9 +492,10 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
     if key is None:
         return None
     name = _cache_name(pkg, key, role, max_dim=max_dim)
-    if name in _RAM_TEXTURE_CACHE:
-        _RAM_TEXTURE_CACHE.move_to_end(name)
-        return _RAM_TEXTURE_CACHE[name]
+    with _RAM_LOCK:
+        if name in _RAM_TEXTURE_CACHE:
+            _RAM_TEXTURE_CACHE.move_to_end(name)
+            return _RAM_TEXTURE_CACHE[name]
 
     path = os.path.join(CACHE_DIR, name)
     if os.path.isfile(path):
@@ -364,20 +504,25 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
             if size > 0:
                 w, h = _fast_image_dimensions(path)
                 res = {'file': name, 'width': w, 'height': h, 'size_bytes': size}
-                _RAM_TEXTURE_CACHE[name] = res
-                if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
-                    _RAM_TEXTURE_CACHE.popitem(last=False)
+                with _RAM_LOCK:
+                    _RAM_TEXTURE_CACHE[name] = res
+                    _RAM_TEXTURE_CACHE.move_to_end(name)
+                    if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                        _RAM_TEXTURE_CACHE.popitem(last=False)
                 # Если файл умеренного размера, сразу затягиваем в RAM-кэш байт
-                if size < 4 * 1024 * 1024 and name not in _RAM_BYTES_CACHE:
-                    try:
-                        with open(path, 'rb') as f:
-                            b_data = f.read()
-                        with _RAM_LOCK:
-                            _RAM_BYTES_CACHE[name] = b_data
-                            if len(_RAM_BYTES_CACHE) > _MAX_RAM_BYTES_COUNT:
-                                _RAM_BYTES_CACHE.popitem(last=False)
-                    except Exception:
-                        pass
+                if size < 4 * 1024 * 1024:
+                    with _RAM_LOCK:
+                        need_read = name not in _RAM_BYTES_CACHE
+                    if need_read:
+                        try:
+                            with open(path, 'rb') as f:
+                                b_data = f.read()
+                            with _RAM_LOCK:
+                                _RAM_BYTES_CACHE[name] = b_data
+                                if len(_RAM_BYTES_CACHE) > _MAX_RAM_BYTES_COUNT:
+                                    _RAM_BYTES_CACHE.popitem(last=False)
+                        except Exception:
+                            pass
                 return res
         except Exception:
             pass
@@ -394,17 +539,22 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
             my_evt = evt
 
     if my_evt is None:
-        evt.wait(timeout=8.0)
-        if name in _RAM_TEXTURE_CACHE:
-            _RAM_TEXTURE_CACHE.move_to_end(name)
-            return _RAM_TEXTURE_CACHE[name]
+        evt.wait(timeout=20.0)
+        with _RAM_LOCK:
+            if name in _RAM_TEXTURE_CACHE:
+                _RAM_TEXTURE_CACHE.move_to_end(name)
+                return _RAM_TEXTURE_CACHE[name]
         if os.path.isfile(path):
             try:
                 size = os.path.getsize(path)
                 if size > 0:
                     w, h = _fast_image_dimensions(path)
                     res = {'file': name, 'width': w, 'height': h, 'size_bytes': size}
-                    _RAM_TEXTURE_CACHE[name] = res
+                    with _RAM_LOCK:
+                        _RAM_TEXTURE_CACHE[name] = res
+                        _RAM_TEXTURE_CACHE.move_to_end(name)
+                        if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                            _RAM_TEXTURE_CACHE.popitem(last=False)
                     return res
             except Exception:
                 pass
@@ -452,16 +602,16 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
             # КРИТИЧНО: сразу отдаем в RAM-кэш байт до записи на диск, чтобы HTTP-поток
             # мог мгновенно отдать текстуру клиенту без задержек дискового ввода-вывода!
             if encoded_bytes:
+                size = len(encoded_bytes)
+                res_obj = {'file': name, 'width': img.width, 'height': img.height, 'size_bytes': size}
                 with _RAM_LOCK:
                     _RAM_BYTES_CACHE[name] = encoded_bytes
                     if len(_RAM_BYTES_CACHE) > _MAX_RAM_BYTES_COUNT:
                         _RAM_BYTES_CACHE.popitem(last=False)
-
-                size = len(encoded_bytes)
-                res_obj = {'file': name, 'width': img.width, 'height': img.height, 'size_bytes': size}
-                _RAM_TEXTURE_CACHE[name] = res_obj
-                if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
-                    _RAM_TEXTURE_CACHE.popitem(last=False)
+                    _RAM_TEXTURE_CACHE[name] = res_obj
+                    _RAM_TEXTURE_CACHE.move_to_end(name)
+                    if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                        _RAM_TEXTURE_CACHE.popitem(last=False)
 
                 tmp = path + '.' + uuid.uuid4().hex
                 try:
@@ -494,9 +644,11 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
         size = len(encoded_bytes) if encoded_bytes else (os.path.getsize(path) if (os.path.exists(path) and os.path.getsize(path) > 0) else 0)
         res = {'file': name, 'width': img.width, 'height': img.height, 'size_bytes': size}
         
-        _RAM_TEXTURE_CACHE[name] = res
-        if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
-            _RAM_TEXTURE_CACHE.popitem(last=False)
+        with _RAM_LOCK:
+            _RAM_TEXTURE_CACHE[name] = res
+            _RAM_TEXTURE_CACHE.move_to_end(name)
+            if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                _RAM_TEXTURE_CACHE.popitem(last=False)
         return res
     finally:
         if my_evt is not None:
@@ -3045,31 +3197,7 @@ class PackageInfo(object):
         }
         
     def _write_zsm(self, cache_file, header, positions, normals, uvs, indices, skin_indices=None, skin_weights=None, uv2s=None):
-        import uuid, json, struct, array, os
-        has_skin = bool(skin_indices and skin_weights and len(skin_indices) == (len(positions) // 3) * 4)
-        has_uv2 = bool(uv2s and len(uv2s) == (len(positions) // 3) * 2)
-        header['hasSkinning'] = has_skin
-        header['hasUv2'] = has_uv2
-
-        json_bytes = json.dumps(header, separators=(',', ':')).encode('utf-8')
-        padding = (4 - (len(json_bytes) % 4)) % 4
-        json_bytes += b' ' * padding
-        json_len = len(json_bytes)
-        tmp = cache_file + '.' + uuid.uuid4().hex
-        with open(tmp, 'wb') as f:
-            f.write(b'ZSM1')
-            f.write(struct.pack('<I', json_len))
-            f.write(json_bytes)
-            f.write(array.array('f', positions).tobytes())
-            f.write(array.array('f', normals).tobytes())
-            f.write(array.array('f', uvs).tobytes())
-            if has_uv2:
-                f.write(array.array('f', uv2s).tobytes())
-            f.write(array.array('I', indices).tobytes())
-            if has_skin:
-                f.write(array.array('H', skin_indices).tobytes())
-                f.write(array.array('f', skin_weights).tobytes())
-        os.replace(tmp, cache_file)
+        _write_zsm_file(cache_file, header, positions, normals, uvs, indices, skin_indices=skin_indices, skin_weights=skin_weights, uv2s=uv2s)
 
     def mesh_json(self, part_index=0, lod=0, check_aborted=None):
         """Геометрия части. Возвращает None если меш внешний или отсутствует."""
@@ -3192,7 +3320,10 @@ class PackageInfo(object):
         target = min(available, key=lambda m: abs(m['level'] - lod))
         
         keys_tuple = tuple(k.as_tuple() for k in target['keys'])
-        cache_key = ('cas', keys_tuple)
+        cp = info.part
+        part_bt = int(getattr(cp, 'body_type', 0) or 0)
+        part_cm = int(getattr(cp, 'composition_method', 0) or 0)
+        cache_key = ('cas', keys_tuple, part_bt, part_cm)
         cache_file = os.path.join(MESH_CACHE_DIR, _mesh_cache_name(self.pkg.path, cache_key))
         if os.path.exists(cache_file):
             return cache_file
@@ -3211,58 +3342,28 @@ class PackageInfo(object):
         merged = rcol.merge_geoms([geom for _key, geom in chosen])
         if merged is None or not merged.positions:
             return None
-        has_skin = bool(getattr(merged, 'skin_indices', None)) and bool(getattr(merged, 'skin_weights', None))
-        bone_names = getattr(merged, 'bone_names', []) if has_skin else []
-        if has_skin and not bone_names:
-            from .deformers import STANDARD_SIMS4_BONES
-            bone_names = list(STANDARD_SIMS4_BONES)
-
-        groups = []
-        materials = []
-        current_start = 0
-        for idx, (_k, geom) in enumerate(chosen):
-            count = len(geom.indices)
-            if count > 0:
-                is_glass = (geom.shader_name in ('SimGlass', 'SimWings'))
-                is_wings = (geom.shader_name == 'SimWings')
-                groups.append({
-                    'start': current_start,
-                    'count': count,
-                    'materialIndex': len(materials)
-                })
-                materials.append({
-                    'name': f'material_{idx}_{geom.shader_name}',
-                    'shader': geom.shader_name,
-                    'transparent': is_glass or is_wings,
-                    'isGlass': is_glass,
-                    'isWings': is_wings,
-                    'opacity': 1.0,
-                    'has_uvs': bool(geom.uvs)
-                })
-                current_start += count
-
-        has_uv2 = bool(getattr(merged, 'has_uv2', False) and getattr(merged, 'uv2s', None) and len(merged.uv2s) == merged.vertex_count * 2)
-        header = {
+        return _write_geom_group_zsm(cache_file, chosen, merged, meta_extra={
             'partIndex': part_index,
             'lod': target['level'],
             'lodLevels': levels,
             'meshSource': source,
             'submeshCount': len(chosen),
             'variantCount': len(entries),
-            'vertexCount': merged.vertex_count,
-            'faceCount': merged.face_count,
-            'bounds': merged.bounds,
-            'shader': merged.shader_name,
-            'hasSkinning': has_skin,
-            'hasUv2': has_uv2,
-            'boneNames': bone_names,
-            'groups': groups,
-            'materials': materials
-        }
-        self._write_zsm(cache_file, header, merged.positions, merged.normals, merged.uvs, merged.indices,
-                        getattr(merged, 'skin_indices', None), getattr(merged, 'skin_weights', None),
-                        getattr(merged, 'uv2s', None) if has_uv2 else None)
-        return cache_file
+            'part': {
+                'name': getattr(cp, 'name', '') or '',
+                'bodyType': part_bt,
+                'bodyTypeName': getattr(cp, 'body_type_name', '') or '',
+                'compositionMethod': part_cm,
+                'sortLayer': int(getattr(cp, 'sort_layer', 0) or 0),
+                'ages': list(getattr(cp, 'ages', None) or []),
+                'gender': getattr(cp, 'gender', None),
+                'species': getattr(cp, 'species_name', None) or 'Human',
+                'tagList': [
+                    f"{tag_dict.TAG_CATEGORIES.get(c, str(c))}: {tag_dict.TAGS.get(v, str(v)).replace(tag_dict.TAG_CATEGORIES.get(c, str(c)) + '_', '')}"
+                    for c, v in (getattr(cp, 'tags', None) or ())
+                ][:32],
+            },
+        })
 
 
 _ACTIVE_PACKAGE_LOCK = threading.Lock()
@@ -3426,6 +3527,36 @@ def invalidate_package_cache(path, rel_path=''):
         geom_keys_to_del = [k for k in list(_GEOM_MAT_CACHE.keys()) if k[0] == norm_path]
         for k in geom_keys_to_del:
             _GEOM_MAT_CACHE.pop(k, None)
+
+
+def clear_runtime_caches():
+    """Clears in-memory package, summary, directory-index, and GEOM material caches."""
+    global _ACTIVE_PACKAGE_PATH, _ACTIVE_PACKAGE_MTIME, _ACTIVE_PACKAGE_INFO
+    with _ACTIVE_PACKAGE_LOCK:
+        _ACTIVE_PACKAGE_PATH = None
+        _ACTIVE_PACKAGE_MTIME = 0.0
+        _ACTIVE_PACKAGE_INFO = None
+
+    try:
+        from .dbpf import CACHE
+        with CACHE._lock:
+            CACHE._items.clear()
+    except Exception:
+        pass
+
+    INFO_CACHE.clear()
+    SUMMARY_CACHE.clear()
+
+    with _DIR_INDEX_LOCK:
+        _DIR_RESOURCE_INDEX.clear()
+        _SIBLING_PKG_CACHE.clear()
+
+    with _RAM_LOCK:
+        _RAM_TEXTURE_CACHE.clear()
+        _RAM_BYTES_CACHE.clear()
+
+    with _GEOM_MAT_LOCK:
+        _GEOM_MAT_CACHE.clear()
 
 
 class ScriptModInfo:

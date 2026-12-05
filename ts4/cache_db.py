@@ -1517,27 +1517,18 @@ def sync_bb_file_renamed(old_rel, new_rel, new_full=None):
 
         with _write_lock:
             with conn:
-                try:
-                    conn.execute(
-                        "UPDATE bb_index SET rel_path = ? WHERE rel_path = ? OR rel_path = ?;",
-                        (new_norm, old_norm, old_rel)
-                    )
-                except Exception:
-                    pass
-                try:
-                    conn.execute(
-                        "UPDATE bb_scanned_files SET rel_path = ? WHERE rel_path = ? OR rel_path = ?;",
-                        (new_norm, old_norm, old_rel)
-                    )
-                except Exception:
-                    pass
-                try:
-                    conn.execute(
-                        "UPDATE bb_merge_manifests SET rel_path = ? WHERE rel_path = ? OR rel_path = ?;",
-                        (new_norm, old_norm, old_rel)
-                    )
-                except Exception:
-                    pass
+                for tbl in ('bb_index', 'bb_scanned_files', 'bb_merge_manifests', 'casp_index', 'casp_scanned_files', 'deformer_index', 'deformer_scanned_files', 'trait_index', 'trait_scanned_files'):
+                    try:
+                        conn.execute(
+                            f"UPDATE OR IGNORE {tbl} SET rel_path = ? WHERE rel_path = ? OR rel_path = ?;",
+                            (new_norm, old_norm, old_rel)
+                        )
+                        conn.execute(
+                            f"DELETE FROM {tbl} WHERE rel_path = ? OR rel_path = ?;",
+                            (old_norm, old_rel)
+                        )
+                    except Exception:
+                        pass
                 try:
                     conn.execute(
                         "UPDATE thumb_lookup SET lookup_key = replace(lookup_key, ?, ?) WHERE lookup_key LIKE ? OR lookup_key LIKE ?;",
@@ -1610,6 +1601,10 @@ def sync_bb_file_renamed(old_rel, new_rel, new_full=None):
                 for d in {old_dir, new_dir}:
                     conn.execute("DELETE FROM dir_scan_meta WHERE dir_rel = ?;", (d,))
 
+                try:
+                    conn.execute("DELETE FROM household_full_cache;")
+                except Exception:
+                    pass
                 conn.execute("DELETE FROM lot_full_cache;")
 
         with _ram_summaries_lock:
@@ -1639,21 +1634,116 @@ def sync_bb_file_renamed(old_rel, new_rel, new_full=None):
         pass
 
 
-def sync_bb_file_deleted(rel_path):
-    """Удаление записей удаленного файла из bb_index, bb_scanned_files и bb_merge_manifests."""
-    if not rel_path:
+def sync_mod_files_changed(deleted_rels=None, modified_rels=None, deleted_prefixes=None):
+    """Удаление/сброс записей удалённых, изменённых файлов и папок во всех индексных и Tray-таблицах."""
+    del_list = [r for r in (deleted_rels or ()) if r]
+    mod_list = [r for r in (modified_rels or ()) if r]
+    pref_list = [p for p in (deleted_prefixes or ()) if p]
+    all_rels = set(del_list) | set(mod_list)
+    if not all_rels and not pref_list:
         return
-    r_norm = rel_path.replace('\\', '/')
+
+    norm_pairs = set()
+    rel_dirs = set()
+    for r in all_rels:
+        r_slash = str(r).replace('\\', '/')
+        r_bslash = str(r).replace('/', '\\')
+        norm_pairs.add(r_slash)
+        norm_pairs.add(r_bslash)
+        norm_pairs.add(str(r))
+        rel_dirs.add(os.path.dirname(r_slash))
+
+    pref_pairs = []
+    for p in pref_list:
+        p_slash = str(p).replace('\\', '/').rstrip('/')
+        p_bslash = str(p).replace('/', '\\').rstrip('\\')
+        if p_slash:
+            pref_pairs.append((p_slash, p_bslash))
+
+    tables = (
+        'casp_index',
+        'casp_scanned_files',
+        'deformer_index',
+        'deformer_scanned_files',
+        'trait_index',
+        'trait_scanned_files',
+        'bb_index',
+        'bb_scanned_files',
+        'bb_merge_manifests',
+        'mod_summaries',
+        'package_details',
+    )
+
     conn = get_connection()
     try:
         with _write_lock:
             with conn:
-                conn.execute("DELETE FROM bb_index WHERE rel_path = ? OR rel_path = ?;", (r_norm, rel_path))
-                conn.execute("DELETE FROM bb_scanned_files WHERE rel_path = ? OR rel_path = ?;", (r_norm, rel_path))
-                conn.execute("DELETE FROM bb_merge_manifests WHERE rel_path = ? OR rel_path = ?;", (r_norm, rel_path))
-                conn.execute("DELETE FROM lot_full_cache;")
+                if norm_pairs:
+                    pair_list = list(norm_pairs)
+                    for idx in range(0, len(pair_list), 400):
+                        ch = pair_list[idx:idx + 400]
+                        ph = ','.join('?' for _ in ch)
+                        for tbl in tables:
+                            try:
+                                conn.execute(f"DELETE FROM {tbl} WHERE rel_path IN ({ph});", ch)
+                            except Exception:
+                                pass
+                for p_slash, p_bslash in pref_pairs:
+                    like_slash = p_slash + '/%'
+                    like_bslash = p_bslash + '\\%'
+                    for tbl in tables:
+                        try:
+                            conn.execute(
+                                f"DELETE FROM {tbl} WHERE rel_path = ? OR rel_path = ? OR rel_path LIKE ? OR rel_path LIKE ?;",
+                                (p_slash, p_bslash, like_slash, like_bslash)
+                            )
+                        except Exception:
+                            pass
+                for d in rel_dirs:
+                    try:
+                        conn.execute("DELETE FROM dir_scan_meta WHERE dir_rel = ?;", (d,))
+                    except Exception:
+                        pass
+                for cache_tbl in ('household_full_cache', 'lot_full_cache'):
+                    try:
+                        conn.execute(f"DELETE FROM {cache_tbl};")
+                    except Exception:
+                        pass
+
+        with _ram_summaries_lock:
+            if _ram_summaries_loaded:
+                for np_key in norm_pairs:
+                    _ram_summaries_by_rel.pop(np_key, None)
+                if pref_pairs:
+                    to_del = [
+                        k for k in _ram_summaries_by_rel
+                        if any(k == ps or k == pb or k.startswith(ps + '/') or k.startswith(pb + '\\') for ps, pb in pref_pairs)
+                    ]
+                    for k in to_del:
+                        _ram_summaries_by_rel.pop(k, None)
+
+        try:
+            from . import modinfo
+            summary_keys_to_del = [
+                k for k in list(modinfo.SUMMARY_CACHE.keys())
+                if k[3] in norm_pairs or any(
+                    str(k[3]).startswith(ps + '/') or str(k[3]).startswith(pb + '\\') or k[3] == ps or k[3] == pb
+                    for ps, pb in pref_pairs
+                )
+            ]
+            for k in summary_keys_to_del:
+                modinfo.SUMMARY_CACHE.pop(k, None)
+        except Exception:
+            pass
     except Exception:
         pass
+
+
+def sync_bb_file_deleted(rel_path):
+    """Удаление записей удаленного файла из индексных и Tray-кэшей."""
+    if not rel_path:
+        return
+    sync_mod_files_changed(deleted_rels=[rel_path])
 
 
 # --- Операции с кэшем сохранений (Saves Full Cache) ---

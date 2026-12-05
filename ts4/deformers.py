@@ -57,6 +57,13 @@ KNOWN_BONES = [
     "b__L_Mid0__", "b__L_Mid1__", "b__L_Mid2__",
     "b__R_Ring0__", "b__R_Ring1__", "b__R_Ring2__",
     "b__R_Pinky0__", "b__R_Pinky1__", "b__R_Pinky2__",
+    # WickedWhims default anatomy & genitalia bones
+    "b__Penis_Base", "b__Penis_Base01", "b__Penis_Mid", "b__Penis_Mid01", "b__Penis_Tip",
+    "b__Penis_Testicles", "b__Penis_L_Testicle", "b__Penis_R_Testicle",
+    "b__R_Butt__", "b__L_Butt__",
+    "b__Anus", "b__R_Anus__", "b__L_Anus__", "b__Up_Anus", "b__Low_Anus",
+    "b__Up_Vagina__", "b__Low_Vagina__",
+    "b__Tounge__1", "b__Tounge__2", "b__Tounge__3",
 ]
 
 BONE_HASH_MAP = {}

@@ -132,6 +132,21 @@ def configure_paths(game_dir=None, mods_dir=None):
                 _TONE_TEX_PNG_CACHE.clear()
 
 
+def invalidate_mod_caches():
+    """Resets in-memory Mod TONE index and texture caches so updated Mods are rescanned."""
+    global _MOD_TONE_INDEX, _MOD_TONE_DIR, _MOD_TONE_FILES, _MOD_TONE_SCANNED_RELS
+    global _MOD_TONE_STAGE1_DONE, _MOD_TONE_FULL_DONE
+    with _LOCK:
+        _MOD_TONE_INDEX = {}
+        _MOD_TONE_DIR = None
+        _MOD_TONE_FILES = {}
+        _MOD_TONE_SCANNED_RELS = set()
+        _MOD_TONE_STAGE1_DONE = False
+        _MOD_TONE_FULL_DONE = False
+        _TONE_PARSED_CACHE.clear()
+        _TONE_TEX_PNG_CACHE.clear()
+
+
 def _iter_client_packages(game_dir, include_all_builds=False):
     """Yields EA client .package paths ordered so Delta overrides Full."""
     if not game_dir or not os.path.isdir(game_dir):

@@ -9,6 +9,9 @@ import json
 import os
 import shutil
 import stat
+import struct
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -16,13 +19,41 @@ import zipfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from ts4.paths import CACHE_ROOT, CACHE_THUMB_DIR, USER_DATA_DIR
+from ts4.paths import BASE_DIR, CACHE_ROOT, CACHE_THUMB_DIR, USER_DATA_DIR
 
 CUSTOM_MEDIA_FOLDERS_FILE = os.path.join(USER_DATA_DIR, 'media_custom_folders.json')
 _custom_folders_lock = threading.Lock()
 
 IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'}
 VIDEO_EXTS = {'.avi', '.mp4', '.webm', '.mov', '.mkv', '.wmv', '.m4v'}
+BROWSER_NATIVE_VIDEO_EXTS = {'.mp4', '.webm', '.m4v'}
+
+_FFMPEG_CHECKED = False
+_FFMPEG_PATH: Optional[str] = None
+
+
+def find_ffmpeg() -> Optional[str]:
+    """Finds ffmpeg executable in PATH, app root, or common Windows paths (cached)."""
+    global _FFMPEG_CHECKED, _FFMPEG_PATH
+    if _FFMPEG_CHECKED:
+        return _FFMPEG_PATH
+    candidates = []
+    w = shutil.which('ffmpeg')
+    if w:
+        candidates.append(w)
+    exe_name = 'ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg'
+    candidates.append(os.path.join(BASE_DIR, exe_name))
+    if sys.platform == 'win32':
+        candidates.extend([
+            r'C:\Windows\ffmpeg.exe',
+            r'C:\ffmpeg\bin\ffmpeg.exe',
+        ])
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            _FFMPEG_PATH = os.path.normpath(cand)
+            break
+    _FFMPEG_CHECKED = True
+    return _FFMPEG_PATH
 
 # Known localized folder names in The Sims 4 across all supported languages
 SCREENSHOT_FOLDER_NAMES = [
@@ -506,13 +537,53 @@ def write_media_meta(file_path: str, description: str, tags: Any) -> Tuple[bool,
 
 def _compute_file_md5(file_path: str) -> str:
     h = hashlib.md5()
-    with open(file_path, 'rb') as f:
-        while True:
-            chunk = f.read(1024 * 1024)
-            if not chunk:
-                break
-            h.update(chunk)
+    file_size = os.path.getsize(file_path)
+    if file_size <= 32 * 1024 * 1024:
+        with open(file_path, 'rb') as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                if not chunk:
+                    break
+                h.update(chunk)
+    else:
+        # Fast deterministic fingerprint for huge multi-GB recordings (header + middle + tail)
+        sample = 2 * 1024 * 1024
+        h.update(struct.pack('<Q', file_size))
+        with open(file_path, 'rb') as f:
+            h.update(f.read(sample))
+            f.seek(max(0, (file_size // 2) - (sample // 2)))
+            h.update(f.read(sample))
+            f.seek(max(0, file_size - sample))
+            h.update(f.read(sample))
     return h.hexdigest()
+
+
+def read_video_meta(file_path: str) -> Dict[str, Any]:
+    """Reads basic dimensions (width/height) from AVI video headers."""
+    result: Dict[str, Any] = {'description': '', 'tags': [], 'width': 0, 'height': 0}
+    if not file_path or not os.path.isfile(file_path):
+        return result
+    if os.path.splitext(file_path)[1].lower() != '.avi':
+        return result
+    try:
+        with open(file_path, 'rb') as f:
+            hdr = f.read(65536)
+        if len(hdr) < 64 or hdr[:4] != b'RIFF' or hdr[8:12] != b'AVI ':
+            return result
+        vids_idx = hdr.find(b'vids')
+        if vids_idx == -1:
+            return result
+        strf_idx = hdr.find(b'strf', vids_idx)
+        if strf_idx == -1 or strf_idx + 40 > len(hdr):
+            return result
+        _bi_size, bi_w, bi_h = struct.unpack_from('<Iii', hdr, strf_idx + 8)
+        w, h = abs(int(bi_w)), abs(int(bi_h))
+        if 1 <= w <= 8192 and 1 <= h <= 8192:
+            result['width'] = w
+            result['height'] = h
+    except Exception:
+        pass
+    return result
 
 
 def _resolve_bucket_root(media_dirs: Dict[str, str], bucket: str) -> str:
@@ -593,7 +664,7 @@ def scan_media(media_dirs: Dict[str, str]) -> List[Dict[str, Any]]:
 
                 cached = meta_cache.get(rel_path)
                 if not cached or cached.get('mtime') != mtime or cached.get('size') != size:
-                    info = read_media_meta(full_path) if not is_video else {'description': '', 'tags': [], 'width': 0, 'height': 0}
+                    info = read_video_meta(full_path) if is_video else read_media_meta(full_path)
                     try:
                         md5_hex = _compute_file_md5(full_path)
                     except Exception:
@@ -609,6 +680,13 @@ def scan_media(media_dirs: Dict[str, str]) -> List[Dict[str, Any]]:
                     }
                     meta_cache[rel_path] = cached
                     cache_dirty = True
+                elif is_video and ext_low == '.avi' and not cached.get('width'):
+                    vinfo = read_video_meta(full_path)
+                    if vinfo.get('width'):
+                        cached['width'] = vinfo['width']
+                        cached['height'] = vinfo['height']
+                        meta_cache[rel_path] = cached
+                        cache_dirty = True
 
                 created_dt = datetime.fromtimestamp(mtime).strftime('%Y-%m-%d %H:%M')
                 items.append({
@@ -621,6 +699,8 @@ def scan_media(media_dirs: Dict[str, str]) -> List[Dict[str, Any]]:
                     'isMedia': True,
                     'isVideo': is_video,
                     'isImage': not is_video,
+                    'needsTranscode': bool(is_video and ext_low not in BROWSER_NATIVE_VIDEO_EXTS),
+                    'canTranscode': bool(is_video and find_ffmpeg()),
                     'sourceFolder': bucket,
                     'sourceLabel': source_label,
                     'size': size,
@@ -675,8 +755,112 @@ def count_media_items(media_dirs: Dict[str, str]) -> int:
     return total
 
 
+def _extract_avi_uncompressed_frame(full_path: str):
+    """Extracts a visible frame directly from an uncompressed BI_RGB AVI (Sims 4 default recording) using Python + Pillow."""
+    try:
+        from PIL import Image, ImageStat
+    except Exception:
+        return None
+    try:
+        file_size = os.path.getsize(full_path)
+        with open(full_path, 'rb') as f:
+            hdr = f.read(65536)
+            if len(hdr) < 64 or hdr[:4] != b'RIFF' or hdr[8:12] != b'AVI ':
+                return None
+            vids_idx = hdr.find(b'vids')
+            if vids_idx == -1:
+                return None
+            strf_idx = hdr.find(b'strf', vids_idx)
+            if strf_idx == -1 or strf_idx + 40 > len(hdr):
+                return None
+            _bi_size, bi_w, bi_h, _planes, bi_bpp, bi_comp, _bi_img = struct.unpack_from('<IiiHHII', hdr, strf_idx + 8)
+            if bi_comp != 0 or bi_bpp not in (24, 32):
+                return None
+            w, h = abs(int(bi_w)), abs(int(bi_h))
+            if not (1 <= w <= 8192 and 1 <= h <= 8192):
+                return None
+            stride = ((w * (bi_bpp // 8)) + 3) & ~3
+            expected_bytes = stride * h
+            movi_idx = hdr.find(b'movi')
+            if movi_idx == -1:
+                return None
+
+            pos = movi_idx + 4
+            first_img = None
+            video_frames_seen = 0
+            chunks_seen = 0
+            orient = -1 if bi_h > 0 else 1
+            raw_mode = 'BGR' if bi_bpp == 24 else 'BGRA'
+
+            while pos + 8 <= file_size and chunks_seen < 90 and video_frames_seen < 15:
+                f.seek(pos)
+                ch_hdr = f.read(8)
+                if len(ch_hdr) < 8:
+                    break
+                cid = ch_hdr[:4]
+                csz = struct.unpack_from('<I', ch_hdr, 4)[0]
+                if cid == b'LIST':
+                    list_type = f.read(4)
+                    if list_type == b'rec ':
+                        pos += 12
+                    else:
+                        pos += 8 + csz + (csz & 1)
+                    chunks_seen += 1
+                    continue
+                if cid == b'idx1':
+                    break
+                if cid in (b'00dc', b'00db', b'01dc', b'01db') and csz >= expected_bytes:
+                    frame_bytes = f.read(expected_bytes)
+                    if len(frame_bytes) == expected_bytes:
+                        img = Image.frombytes(
+                            'RGBA' if bi_bpp == 32 else 'RGB',
+                            (w, h),
+                            frame_bytes,
+                            'raw',
+                            raw_mode,
+                            stride,
+                            orient,
+                        ).convert('RGB')
+                        if first_img is None:
+                            first_img = img
+                        video_frames_seen += 1
+                        luma = ImageStat.Stat(img.resize((64, 36))).mean
+                        if (sum(luma[:3]) / 3.0) >= 10.0:
+                            return img
+                pos += 8 + csz + (csz & 1)
+                chunks_seen += 1
+            return first_img
+    except Exception:
+        return None
+
+
+def _extract_ffmpeg_thumb(full_path: str, tmp_jpg: str, max_size: int) -> bool:
+    """Extracts a scaled JPEG frame using FFmpeg if available."""
+    ff = find_ffmpeg()
+    if not ff:
+        return False
+    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' and hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+    for seek in ('0.5', '0'):
+        try:
+            cmd = [
+                ff, '-hide_banner', '-loglevel', 'error',
+                '-ss', seek,
+                '-i', full_path,
+                '-vframes', '1',
+                '-vf', f'scale={max_size}:{max_size}:force_original_aspect_ratio=decrease',
+                '-q:v', '3',
+                '-y', tmp_jpg,
+            ]
+            res = subprocess.run(cmd, capture_output=True, timeout=12, creationflags=creationflags)
+            if res.returncode == 0 and os.path.isfile(tmp_jpg) and os.path.getsize(tmp_jpg) > 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def get_media_thumbnail(full_path: str, max_size: int = 420) -> Optional[str]:
-    """Returns path to cached JPEG thumbnail for image (or video if cv2 is available)."""
+    """Returns path to cached JPEG thumbnail for image or video (AVI DIB parser, ffmpeg, or cv2)."""
     if not full_path or not os.path.isfile(full_path):
         return None
     try:
@@ -691,7 +875,7 @@ def get_media_thumbnail(full_path: str, max_size: int = 420) -> Optional[str]:
 
     _, ext = os.path.splitext(full_path)
     ext_low = ext.lower()
-    tmp_jpg = f"{cache_jpg}.tmp_{os.getpid()}"
+    tmp_jpg = f"{cache_jpg}.tmp_{os.getpid()}.jpg"
 
     try:
         from PIL import Image, ImageOps
@@ -714,7 +898,19 @@ def get_media_thumbnail(full_path: str, max_size: int = 420) -> Optional[str]:
             return cache_jpg
 
         if ext_low in VIDEO_EXTS:
-            # Best-effort first frame extraction if OpenCV is installed
+            if ext_low == '.avi':
+                avi_img = _extract_avi_uncompressed_frame(full_path)
+                if avi_img is not None:
+                    avi_img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+                    avi_img.save(tmp_jpg, 'JPEG', quality=85, optimize=True)
+                    os.replace(tmp_jpg, cache_jpg)
+                    return cache_jpg
+
+            if _extract_ffmpeg_thumb(full_path, tmp_jpg, max_size):
+                os.replace(tmp_jpg, cache_jpg)
+                return cache_jpg
+
+            # Best-effort fallback if OpenCV is installed
             try:
                 import cv2  # type: ignore
                 cap = cv2.VideoCapture(full_path)
@@ -913,6 +1109,96 @@ def convert_media_image(
             'replaced': bool(replace_original),
         }
     except Exception as e:
+        return {'success': False, 'error': str(e)}
+
+
+def convert_media_video_to_mp4(
+    media_dirs: Dict[str, str],
+    rel_path: str,
+    crf: int = 22,
+    replace_original: bool = False,
+) -> Dict[str, Any]:
+    """Transcodes a video file (e.g. Sims 4 .avi) into web-compatible MP4 (H.264 + AAC) via FFmpeg."""
+    ff = find_ffmpeg()
+    if not ff:
+        return {'success': False, 'errorCode': 'ffmpeg_missing', 'error': 'FFmpeg не найден в системе'}
+
+    abs_path, bucket, _ = resolve_media_relpath(media_dirs, rel_path)
+    if not abs_path or not os.path.isfile(abs_path):
+        return {'success': False, 'error': 'Файл не найден'}
+
+    base_no_ext, old_ext = os.path.splitext(abs_path)
+    ext = '.mp4'
+    if old_ext.lower() == ext and not replace_original:
+        dest_path = f"{base_no_ext}_converted{ext}"
+    else:
+        dest_path = f"{base_no_ext}{ext}"
+
+    if not replace_original and os.path.exists(dest_path):
+        idx = 2
+        while os.path.exists(f"{base_no_ext}_{idx}{ext}"):
+            idx += 1
+        dest_path = f"{base_no_ext}_{idx}{ext}"
+
+    crf_val = max(18, min(30, int(crf)))
+    tmp_out = f"{dest_path}.tmp_{os.getpid()}.mp4"
+    try:
+        orig_size = os.path.getsize(abs_path)
+        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' and hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+        cmd = [
+            ff, '-hide_banner', '-loglevel', 'error',
+            '-i', abs_path,
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(crf_val),
+            '-pix_fmt', 'yuv420p',
+            '-movflags', '+faststart',
+            '-c:a', 'aac', '-b:a', '160k',
+            '-y', tmp_out,
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600, creationflags=creationflags)
+        if res.returncode != 0 or not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) <= 0:
+            if os.path.exists(tmp_out):
+                try:
+                    os.remove(tmp_out)
+                except Exception:
+                    pass
+            err_msg = (res.stderr or '').strip() or f'FFmpeg exited with code {res.returncode}'
+            return {'success': False, 'error': err_msg}
+
+        os.replace(tmp_out, dest_path)
+
+        if replace_original and os.path.abspath(dest_path).lower() != os.path.abspath(abs_path).lower():
+            try:
+                os.chmod(abs_path, stat.S_IWRITE)
+            except Exception:
+                pass
+            os.remove(abs_path)
+            cache = _load_meta_cache()
+            with _META_CACHE_LOCK:
+                cache.pop(rel_path, None)
+            _save_meta_cache()
+
+        new_size = os.path.getsize(dest_path)
+        root_dir = _resolve_bucket_root(media_dirs, bucket) or os.path.dirname(dest_path)
+        new_sub = os.path.relpath(dest_path, root_dir).replace('\\', '/')
+        return {
+            'success': True,
+            'oldRelPath': rel_path,
+            'newRelPath': f"__media__/{bucket}/{new_sub}",
+            'oldName': os.path.basename(abs_path),
+            'newName': os.path.basename(dest_path),
+            'fullPath': dest_path,
+            'newPath': dest_path,
+            'format': 'mp4',
+            'oldSize': orig_size,
+            'newSize': new_size,
+            'replaced': bool(replace_original),
+        }
+    except Exception as e:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except Exception:
+                pass
         return {'success': False, 'error': str(e)}
 
 

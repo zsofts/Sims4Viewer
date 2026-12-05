@@ -239,6 +239,35 @@ class ResourceIndex(object):
         exact = candidates[candidates['group'] == np.uint32(int(key.group) & 0xFFFFFFFF)]
         return exact[0] if len(exact) else candidates[0]
 
+    def find_all(self, key):
+        """Все записи по ключу (сначала точное совпадение группы, затем остальные с тем же instance)."""
+        lo, hi = self._range_for_type(key.type)
+        if lo >= hi:
+            return []
+        block = self.table[lo:hi]
+        insts = block['instance']
+        key_inst = np.uint64(int(key.instance) & 0xFFFFFFFFFFFFFFFF)
+        left = int(np.searchsorted(insts, key_inst, side='left'))
+        right = int(np.searchsorted(insts, key_inst, side='right'))
+        if left >= right:
+            return []
+        candidates = block[left:right]
+        target_group = np.uint32(int(key.group) & 0xFFFFFFFF)
+        exact_mask = (candidates['group'] == target_group)
+        rows = []
+        seen_pkgs = set()
+        for row in candidates[exact_mask]:
+            p_idx = int(row['pkg'])
+            if p_idx not in seen_pkgs:
+                seen_pkgs.add(p_idx)
+                rows.append(row)
+        for row in candidates[~exact_mask]:
+            p_idx = int(row['pkg'])
+            if p_idx not in seen_pkgs:
+                seen_pkgs.add(p_idx)
+                rows.append(row)
+        return rows
+
     def has(self, key):
         return self.find(key) is not None
 
@@ -277,13 +306,29 @@ class ResourceIndex(object):
         row = self.find(key)
         if row is None:
             return None
+        pkg_path = self.package_path(row['pkg'])
+        memsize = int(row['memsize'])
+        compression = int(row['compression'])
+        out = None
         try:
-            with open(self.package_path(row['pkg']), 'rb') as f:
+            with open(pkg_path, 'rb') as f:
                 f.seek(int(row['offset']))
                 raw = f.read(int(row['filesize']))
-        except OSError:
+            out = decompress(raw, memsize, compression)
+        except Exception:
+            out = None
+        # Self-heal if cached offset/size in index became stale after a patch or mod edit
+        if out is None or len(out) == 0 or (compression != 0 and memsize > 0 and len(out) != memsize):
+            try:
+                pkg = open_package(pkg_path)
+                if pkg is not None:
+                    entry = pkg.get_entry(key)
+                    if entry is not None:
+                        return pkg.read(entry)
+            except Exception:
+                return None
             return None
-        return decompress(raw, int(row['memsize']), int(row['compression']))
+        return out
 
     def source_package(self, key):
         """Имя пакета, откуда взят ресурс, для отчёта в интерфейс."""

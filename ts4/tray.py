@@ -47,6 +47,15 @@ _TRAY_BB_TYPES = frozenset((
     0xC0DB5AE7, 0x319E4F1D, 0xD5F0F921, 0xB4F762C9, 0x01661233,
 ))
 
+_HEAD_CASP_TO_GEOM = {
+    0x0000000000001B41: 0x3E68F8B6F44DA2AA,  # yfHead
+    0x000000000000229C: 0xC7B7131033261079,  # ymHead
+    0x0000000000006CA8: 0x9953316D1243AED3,  # cuHead
+    0x00000000000206C9: 0xD3D82C46D3C42F2E,  # puHead
+    0x0000000000045580: 0xF55D11CEB36BB8A1,  # iuHead
+}
+_CANON_HEAD_GEOM_INSTANCES = frozenset(_HEAD_CASP_TO_GEOM.values())
+
 
 def _ensure_tray_index_tables(conn):
     with cache_db._write_lock:
@@ -65,6 +74,24 @@ def _ensure_tray_index_tables(conn):
             conn.execute("CREATE INDEX IF NOT EXISTS idx_casp_rel ON casp_index(rel_path);")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS casp_scanned_files (
+                    rel_path TEXT PRIMARY KEY,
+                    mtime REAL
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_index (
+                    instance_hex TEXT,
+                    rel_path TEXT,
+                    file_size INTEGER,
+                    mtime REAL,
+                    sub_name TEXT,
+                    PRIMARY KEY (instance_hex, rel_path)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_hex ON geom_override_index(instance_hex);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_rel ON geom_override_index(rel_path);")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_scanned_files (
                     rel_path TEXT PRIMARY KEY,
                     mtime REAL
                 );
@@ -138,14 +165,33 @@ def _ensure_tray_index_tables(conn):
                     sub_names_json TEXT
                 );
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_index (
+                    instance_hex TEXT,
+                    rel_path TEXT,
+                    file_size INTEGER,
+                    mtime REAL,
+                    sub_name TEXT,
+                    PRIMARY KEY (instance_hex, rel_path)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_hex ON geom_override_index(instance_hex);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_rel ON geom_override_index(rel_path);")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_scanned_files (
+                    rel_path TEXT PRIMARY KEY,
+                    mtime REAL
+                );
+            """)
 
 
 def _scan_pkg_for_tray_indexes(task):
-    full_p, rel, f_mtime, need_casp, need_def, need_trait, need_bb = task
+    full_p, rel, f_mtime, need_casp, need_def, need_trait, need_bb, need_geom = task
     rows_casp = []
     rows_def = []
     rows_trait = []
     rows_bb = []
+    rows_geom = []
     manifest_row = None
 
     try:
@@ -158,12 +204,14 @@ def _scan_pkg_for_tray_indexes(task):
         has_def = need_def and any(t in _TRAY_DEFORMER_TYPES for t in t_counts)
         has_trait = need_trait and any(t in _TRAY_TRAIT_TYPES for t in t_counts)
         has_bb = need_bb and any(t in _TRAY_BB_TYPES for t in t_counts)
+        has_geom = need_geom and (enums.T_GEOM in t_counts)
 
         pkg_merge_casp = {}
         pkg_merge_def = {}
+        pkg_merge_geom = {}
         sub_names_list = None
 
-        if (has_casp or has_def or need_bb) and (MANIFEST_TYPE in t_counts):
+        if (has_casp or has_def or need_bb or has_geom) and (MANIFEST_TYPE in t_counts):
             m_entries = pkg.by_type(MANIFEST_TYPE)
             if m_entries:
                 try:
@@ -196,6 +244,8 @@ def _scan_pkg_for_tray_indexes(task):
                                 pkg_merge_casp[inst] = s_cl
                             if has_def and rtype in _TRAY_DEFORMER_TYPES:
                                 pkg_merge_def[inst] = (s_cl, sub_is_p, sub_is_s, sub_p_tp)
+                            if has_geom and rtype == enums.T_GEOM and inst in _CANON_HEAD_GEOM_INSTANCES:
+                                pkg_merge_geom[inst] = s_cl
                 except Exception:
                     pass
 
@@ -217,13 +267,18 @@ def _scan_pkg_for_tray_indexes(task):
             elif 'jaw' in fname_lower: p_tp_pkg = 'Jaw Preset'
             elif 'chin' in fname_lower: p_tp_pkg = 'Chin Preset'
 
-        if has_casp or has_def or has_trait or has_bb:
+        if has_casp or has_def or has_trait or has_bb or has_geom:
+            seen_geom_insts = set()
             for entry in pkg.entries:
                 ek = entry.key
                 et = ek.type
                 if has_casp and et == enums.T_CASP:
                     hex_k = f"0x{ek.instance:016x}".lower()
                     rows_casp.append((hex_k, rel, f_size, f_mtime, pkg_merge_casp.get(ek.instance)))
+                if has_geom and et == enums.T_GEOM and ek.instance in _CANON_HEAD_GEOM_INSTANCES and ek.instance not in seen_geom_insts:
+                    seen_geom_insts.add(ek.instance)
+                    hex_k = f"0x{ek.instance:016x}".lower()
+                    rows_geom.append((hex_k, rel, f_size, f_mtime, pkg_merge_geom.get(ek.instance)))
                 if has_bb and et in _TRAY_BB_TYPES and ek.instance:
                     hex_k = f"0x{ek.instance:016x}".lower()
                     rows_bb.append((hex_k, rel, f_size, f_mtime, pkg_merge_casp.get(ek.instance) or pkg_base))
@@ -256,8 +311,8 @@ def _scan_pkg_for_tray_indexes(task):
 
     return (
         rel, f_mtime,
-        need_casp, need_def, need_trait, need_bb,
-        rows_casp, rows_def, rows_trait, rows_bb, manifest_row
+        need_casp, need_def, need_trait, need_bb, need_geom,
+        rows_casp, rows_def, rows_trait, rows_bb, rows_geom, manifest_row
     )
 
 
@@ -289,9 +344,12 @@ def ensure_tray_mods_index(mods_dir, extra_dirs=None, progress_callback=None, pc
         trait_map = {r['rel_path']: r['mtime'] for r in cur.fetchall()}
         cur.execute("SELECT rel_path, mtime FROM bb_scanned_files;")
         bb_map = {r['rel_path']: r['mtime'] for r in cur.fetchall()}
+        cur.execute("SELECT rel_path, mtime FROM geom_override_scanned_files;")
+        geom_map = {r['rel_path']: r['mtime'] for r in cur.fetchall()}
 
         tasks = []
         seen_rels = set()
+        seen_paths = set()
         for scan_root in dirs_to_scan:
             for r_dir, d_names, f_names in os.walk(scan_root):
                 d_names[:] = [
@@ -311,6 +369,8 @@ def ensure_tray_mods_index(mods_dir, extra_dirs=None, progress_callback=None, pc
                     if rel in seen_rels:
                         continue
                     seen_rels.add(rel)
+                    seen_paths.add(rel)
+                    seen_paths.add(clean_norm)
                     try:
                         f_mtime = os.path.getmtime(full_p)
                     except OSError:
@@ -320,73 +380,133 @@ def ensure_tray_mods_index(mods_dir, extra_dirs=None, progress_callback=None, pc
                     n_def = not ((rel in def_map and abs(def_map[rel] - f_mtime) < 1.0) or (clean_norm in def_map and abs(def_map[clean_norm] - f_mtime) < 1.0))
                     n_trait = not ((rel in trait_map and abs(trait_map[rel] - f_mtime) < 1.0) or (clean_norm in trait_map and abs(trait_map[clean_norm] - f_mtime) < 1.0))
                     n_bb = not ((rel in bb_map and abs(bb_map[rel] - f_mtime) < 1.0) or (clean_norm in bb_map and abs(bb_map[clean_norm] - f_mtime) < 1.0))
-                    if n_casp or n_def or n_trait or n_bb:
-                        tasks.append((full_p, rel, f_mtime, n_casp, n_def, n_trait, n_bb))
+                    n_geom = not ((rel in geom_map and abs(geom_map[rel] - f_mtime) < 1.0) or (clean_norm in geom_map and abs(geom_map[clean_norm] - f_mtime) < 1.0))
+                    if n_casp or n_def or n_trait or n_bb or n_geom:
+                        tasks.append((full_p, rel, f_mtime, n_casp, n_def, n_trait, n_bb, n_geom))
+
+        def _collect_stale_rels(scan_map):
+            stale = []
+            for k in scan_map.keys():
+                if k in seen_paths:
+                    continue
+                k_norm = k.replace('\\', '/')
+                if k_norm in seen_paths:
+                    continue
+                cand = k if os.path.isabs(k) else os.path.join(mods_dir, k)
+                if not os.path.isfile(cand):
+                    stale.append(k)
+            return stale
+
+        stale_casp_rels = _collect_stale_rels(casp_map)
+        stale_def_rels = _collect_stale_rels(def_map)
+        stale_trait_rels = _collect_stale_rels(trait_map)
+        stale_bb_rels = _collect_stale_rels(bb_map)
+        stale_geom_rels = _collect_stale_rels(geom_map)
 
         total_tasks = len(tasks)
-        if total_tasks == 0:
+        has_stale = bool(stale_casp_rels or stale_def_rels or stale_trait_rels or stale_bb_rels or stale_geom_rels)
+        if total_tasks == 0 and not has_stale:
             return False
-
-        import time
-        from concurrent.futures import ThreadPoolExecutor
-
-        if progress_callback:
-            try:
-                progress_callback(pct_start, 'indexing_mods', f"0/{total_tasks}")
-            except Exception:
-                pass
 
         all_casp = []
         all_def = []
         all_trait = []
         all_bb = []
+        all_geom = []
         all_manifests = []
         sc_casp = []
         sc_def = []
         sc_trait = []
         sc_bb = []
+        sc_geom = []
+        rescanned_casp_rels = []
         rescanned_def_rels = []
+        rescanned_trait_rels = []
+        rescanned_bb_rels = []
+        rescanned_geom_rels = []
 
-        max_workers = min(8, max(2, os.cpu_count() or 4), total_tasks)
-        done_count = 0
-        last_report = time.monotonic()
+        if total_tasks > 0:
+            import time
+            from concurrent.futures import ThreadPoolExecutor
 
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            for res in pool.map(_scan_pkg_for_tray_indexes, tasks):
-                rel, f_mtime, n_casp, n_def, n_trait, n_bb, rc, rd, rt, rb, mr = res
-                done_count += 1
-                if n_casp:
-                    sc_casp.append((rel, f_mtime))
-                    if rc: all_casp.extend(rc)
-                if n_def:
-                    sc_def.append((rel, f_mtime))
-                    if rel in def_map:
-                        rescanned_def_rels.append(rel)
-                    if rd: all_def.extend(rd)
-                if n_trait:
-                    sc_trait.append((rel, f_mtime))
-                    if rt: all_trait.extend(rt)
-                if n_bb:
-                    sc_bb.append((rel, f_mtime))
-                    if rb: all_bb.extend(rb)
-                    if mr: all_manifests.append(mr)
+            if progress_callback:
+                try:
+                    progress_callback(pct_start, 'indexing_mods', f"0/{total_tasks}")
+                except Exception:
+                    pass
 
-                now = time.monotonic()
-                if progress_callback and (done_count % 60 == 0 or done_count == total_tasks or (now - last_report) >= 0.25):
-                    last_report = now
-                    pct = pct_start + int((done_count / max(1, total_tasks)) * (pct_end - pct_start))
-                    try:
-                        progress_callback(pct, 'indexing_mods', f"{done_count}/{total_tasks}")
-                    except Exception:
-                        pass
+            max_workers = min(8, max(2, os.cpu_count() or 4), total_tasks)
+            done_count = 0
+            last_report = time.monotonic()
+
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                for res in pool.map(_scan_pkg_for_tray_indexes, tasks):
+                    rel, f_mtime, n_casp, n_def, n_trait, n_bb, n_geom, rc, rd, rt, rb, rg, mr = res
+                    clean_rel = os.path.join(mods_dir, rel).replace('\\', '/')
+                    done_count += 1
+                    if n_casp:
+                        sc_casp.append((rel, f_mtime))
+                        if rel in casp_map or clean_rel in casp_map:
+                            rescanned_casp_rels.append(rel)
+                        if rc: all_casp.extend(rc)
+                    if n_def:
+                        sc_def.append((rel, f_mtime))
+                        if rel in def_map or clean_rel in def_map:
+                            rescanned_def_rels.append(rel)
+                        if rd: all_def.extend(rd)
+                    if n_trait:
+                        sc_trait.append((rel, f_mtime))
+                        if rel in trait_map or clean_rel in trait_map:
+                            rescanned_trait_rels.append(rel)
+                        if rt: all_trait.extend(rt)
+                    if n_bb:
+                        sc_bb.append((rel, f_mtime))
+                        if rel in bb_map or clean_rel in bb_map:
+                            rescanned_bb_rels.append(rel)
+                        if rb: all_bb.extend(rb)
+                        if mr: all_manifests.append(mr)
+                    if n_geom:
+                        sc_geom.append((rel, f_mtime))
+                        if rel in geom_map or clean_rel in geom_map:
+                            rescanned_geom_rels.append(rel)
+                        if rg: all_geom.extend(rg)
+
+                    now = time.monotonic()
+                    if progress_callback and (done_count % 60 == 0 or done_count == total_tasks or (now - last_report) >= 0.25):
+                        last_report = now
+                        pct = pct_start + int((done_count / max(1, total_tasks)) * (pct_end - pct_start))
+                        try:
+                            progress_callback(pct, 'indexing_mods', f"{done_count}/{total_tasks}")
+                        except Exception:
+                            pass
+
+        def _delete_rels_batched(table_name, rel_list):
+            if not rel_list:
+                return
+            for idx in range(0, len(rel_list), 500):
+                ch = rel_list[idx:idx + 500]
+                ph = ','.join('?' for _ in ch)
+                conn.execute(f"DELETE FROM {table_name} WHERE rel_path IN ({ph})", ch)
+
+        del_casp_rels = list(set(stale_casp_rels) | set(rescanned_casp_rels))
+        del_def_rels = list(set(stale_def_rels) | set(rescanned_def_rels))
+        del_trait_rels = list(set(stale_trait_rels) | set(rescanned_trait_rels))
+        del_bb_rels = list(set(stale_bb_rels) | set(rescanned_bb_rels))
+        del_geom_rels = list(set(stale_geom_rels) | set(rescanned_geom_rels))
 
         with cache_db._write_lock:
             with conn:
-                if rescanned_def_rels:
-                    for idx in range(0, len(rescanned_def_rels), 500):
-                        ch = rescanned_def_rels[idx:idx + 500]
-                        ph = ','.join('?' for _ in ch)
-                        conn.execute(f"DELETE FROM deformer_index WHERE rel_path IN ({ph})", ch)
+                _delete_rels_batched('casp_index', del_casp_rels)
+                _delete_rels_batched('casp_scanned_files', stale_casp_rels)
+                _delete_rels_batched('deformer_index', del_def_rels)
+                _delete_rels_batched('deformer_scanned_files', stale_def_rels)
+                _delete_rels_batched('trait_index', del_trait_rels)
+                _delete_rels_batched('trait_scanned_files', stale_trait_rels)
+                _delete_rels_batched('bb_index', del_bb_rels)
+                _delete_rels_batched('bb_scanned_files', stale_bb_rels)
+                _delete_rels_batched('bb_merge_manifests', stale_bb_rels)
+                _delete_rels_batched('geom_override_index', del_geom_rels)
+                _delete_rels_batched('geom_override_scanned_files', stale_geom_rels)
                 if all_casp:
                     conn.executemany(
                         "INSERT OR REPLACE INTO casp_index (instance_hex, rel_path, file_size, mtime, sub_name) VALUES (?, ?, ?, ?, ?)",
@@ -420,6 +540,13 @@ def ensure_tray_mods_index(mods_dir, extra_dirs=None, progress_callback=None, pc
                         "INSERT OR REPLACE INTO bb_merge_manifests (rel_path, mtime, sub_names_json) VALUES (?, ?, ?)",
                         all_manifests
                     )
+                if all_geom:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO geom_override_index (instance_hex, rel_path, file_size, mtime, sub_name) VALUES (?, ?, ?, ?, ?)",
+                        all_geom
+                    )
+                if sc_geom:
+                    conn.executemany("INSERT OR REPLACE INTO geom_override_scanned_files (rel_path, mtime) VALUES (?, ?)", sc_geom)
         return True
 
 def _get_dir_file_names(target_dir):
@@ -2577,7 +2704,25 @@ def match_traits_with_mods(sim_traits, mods_dir):
     return matched_by_id
 
 
-def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_gender=None, sim_traits=None):
+_NULL_EA_WING_INSTANCES = frozenset((0x00000000000716b4,))
+
+
+def _is_sim_fairy(sim_occult=None, sim_traits=None):
+    """Returns True if the Sim has Fairy occult status or a trait_occultfairy* trait."""
+    if isinstance(sim_occult, dict):
+        if sim_occult.get('key') == 'fairy':
+            return True
+        if any(isinstance(t, dict) and t.get('key') == 'fairy' for t in (sim_occult.get('types') or ())):
+            return True
+    for tr in (sim_traits or ()):
+        if isinstance(tr, dict):
+            code = str(tr.get('code') or '').lower()
+            if code.startswith('trait_occultfairy'):
+                return True
+    return False
+
+
+def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_gender=None, sim_traits=None, sim_age=None, sim_species=None, sim_occult=None):
     """
     Сопоставляет CAS-детали со скачанными модами (.package) в папке Mods.
     Использует persistent SQLite cache casp_index в metadata.db и gameindex для мгновенного поиска.
@@ -2631,13 +2776,30 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
                     mtime REAL
                 );
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_index (
+                    instance_hex TEXT,
+                    rel_path TEXT,
+                    file_size INTEGER,
+                    mtime REAL,
+                    sub_name TEXT,
+                    PRIMARY KEY (instance_hex, rel_path)
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_hex ON geom_override_index(instance_hex);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_geom_ov_rel ON geom_override_index(rel_path);")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS geom_override_scanned_files (
+                    rel_path TEXT PRIMARY KEY,
+                    mtime REAL
+                );
+            """)
 
     cur = conn.cursor()
     hex_map = {cp['instanceHex'].lower(): cp['instance'] for cp in cas_parts}
     hex_keys = list(hex_map.keys())
     cached_hits = {}
     cached_duplicates = {}
-    stale_casp_insts = []
     stale_rels = set()
 
     if hex_keys:
@@ -2658,18 +2820,17 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
                         if rel not in cached_duplicates[inst_val]:
                             cached_duplicates[inst_val].append(rel)
                 else:
-                    stale_casp_insts.append(row['instance_hex'])
                     if rel:
                         stale_rels.add(rel)
 
-    if stale_casp_insts or stale_rels:
+    if stale_rels:
         try:
             with cache_db._write_lock:
                 with conn:
-                    for s_inst in stale_casp_insts:
-                        conn.execute("DELETE FROM casp_index WHERE instance_hex = ?", (s_inst,))
                     for s_rel in stale_rels:
-                        conn.execute("DELETE FROM casp_scanned_files WHERE rel_path = ?", (s_rel,))
+                        s_norm = s_rel.replace('\\', '/')
+                        conn.execute("DELETE FROM casp_index WHERE rel_path = ? OR rel_path = ?", (s_rel, s_norm))
+                        conn.execute("DELETE FROM casp_scanned_files WHERE rel_path = ? OR rel_path = ?", (s_rel, s_norm))
         except Exception:
             pass
 
@@ -2683,14 +2844,24 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
             idx_mods = gameindex.get('mods')
             if idx_mods:
                 for inst in list(missing_instances):
-                    row = idx_mods.find(ResourceKey(enums.T_CASP, 0, inst))
-                    if row is not None:
+                    rk = ResourceKey(enums.T_CASP, 0, inst)
+                    if hasattr(idx_mods, 'find_all'):
+                        rows = idx_mods.find_all(rk)
+                    else:
+                        r0 = idx_mods.find(rk)
+                        rows = [r0] if r0 is not None else []
+                    for row in rows:
                         rel = idx_mods.packages[int(row['pkg'])]
                         full = os.path.join(idx_mods.root_dir, rel)
                         if os.path.isfile(full):
                             f_size = os.path.getsize(full)
-                            cached_hits[inst] = (rel, f_size, None)
-                            missing_instances.remove(inst)
+                            if inst not in cached_hits:
+                                cached_hits[inst] = (rel, f_size, None)
+                                cached_duplicates[inst] = [rel]
+                            elif rel not in cached_duplicates.get(inst, ()):
+                                cached_duplicates.setdefault(inst, []).append(rel)
+                    if inst in cached_hits:
+                        missing_instances.remove(inst)
         except Exception:
             pass
 
@@ -2730,6 +2901,88 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
     except Exception:
         pass
 
+    # 2.5. Проверяем прямые GEOM-замены головы (например, [WightSpider] No Lashes Default)
+    head_geom_hits = {}
+    head_geom_ranks = {}
+    head_geom_dups = {}
+    if mods_dir and os.path.isdir(mods_dir):
+        def _record_head_geom_candidate(g_inst, rel_p, f_sz, s_name):
+            full_p = os.path.join(mods_dir, rel_p)
+            if not os.path.isfile(full_p):
+                return False
+            dups = head_geom_dups.setdefault(g_inst, [])
+            if rel_p not in dups:
+                dups.append(rel_p)
+            rel_norm = rel_p.replace('\\', '/').lower()
+            rank = (
+                1 if not rel_norm.endswith('.packageoff') else 0,
+                1 if (rel_norm.startswith('overrides/') or '/overrides/' in rel_norm) else 0,
+                rel_norm,
+            )
+            prev_rank = head_geom_ranks.get(g_inst)
+            if prev_rank is None or rank > prev_rank:
+                head_geom_ranks[g_inst] = rank
+                head_geom_hits[g_inst] = (rel_p, f_sz, s_name)
+            return True
+
+        norm_mods_abs = os.path.normcase(os.path.abspath(mods_dir))
+        idx_mods_matched_dir = False
+        try:
+            from ts4 import gameindex
+            from ts4.dbpf import ResourceKey
+            idx_mods = gameindex.get('mods')
+            if idx_mods and getattr(idx_mods, 'root_dir', None) and os.path.normcase(os.path.abspath(idx_mods.root_dir)) == norm_mods_abs:
+                idx_mods_matched_dir = True
+                for g_inst in _CANON_HEAD_GEOM_INSTANCES:
+                    rk_g = ResourceKey(enums.T_GEOM, 0, g_inst)
+                    rows_g = idx_mods.find_all(rk_g) if hasattr(idx_mods, 'find_all') else ([idx_mods.find(rk_g)] if idx_mods.find(rk_g) is not None else [])
+                    for row in rows_g:
+                        if row is None:
+                            continue
+                        rel_g = idx_mods.packages[int(row['pkg'])]
+                        full_g = os.path.join(idx_mods.root_dir, rel_g)
+                        if os.path.isfile(full_g):
+                            _record_head_geom_candidate(g_inst, rel_g, os.path.getsize(full_g), None)
+        except Exception:
+            pass
+
+        head_geom_hexes = [f"0x{g:016x}".lower() for g in _CANON_HEAD_GEOM_INSTANCES]
+        ph_g = ','.join('?' for _ in head_geom_hexes)
+        cur.execute(f"SELECT instance_hex, rel_path, file_size, sub_name FROM geom_override_index WHERE instance_hex IN ({ph_g})", head_geom_hexes)
+        stale_geom_rels = set()
+        for row in cur.fetchall():
+            g_inst = int(row['instance_hex'], 16)
+            rel_g = row['rel_path']
+            s_name_g = row['sub_name'] if ('sub_name' in row.keys() and row['sub_name']) else None
+            if not _record_head_geom_candidate(g_inst, rel_g, row['file_size'], s_name_g) and rel_g:
+                stale_geom_rels.add(rel_g)
+
+        # If this Mods folder hasn't been scanned for geom_override_scanned_files yet (and gameindex didn't cover it), index now
+        need_geom_scan = False
+        if not idx_mods_matched_dir:
+            cur.execute("SELECT rel_path FROM geom_override_scanned_files LIMIT 5")
+            sample_rows = cur.fetchall()
+            if not sample_rows or not any(os.path.isfile(os.path.join(mods_dir, r['rel_path'])) for r in sample_rows if r['rel_path']):
+                need_geom_scan = True
+        if need_geom_scan and ensure_tray_mods_index(mods_dir):
+            cur.execute(f"SELECT instance_hex, rel_path, file_size, sub_name FROM geom_override_index WHERE instance_hex IN ({ph_g})", head_geom_hexes)
+            for row in cur.fetchall():
+                g_inst = int(row['instance_hex'], 16)
+                rel_g = row['rel_path']
+                s_name_g = row['sub_name'] if ('sub_name' in row.keys() and row['sub_name']) else None
+                _record_head_geom_candidate(g_inst, rel_g, row['file_size'], s_name_g)
+
+        if stale_geom_rels:
+            try:
+                with cache_db._write_lock:
+                    with conn:
+                        for s_rel in stale_geom_rels:
+                            s_norm = s_rel.replace('\\', '/')
+                            conn.execute("DELETE FROM geom_override_index WHERE rel_path = ? OR rel_path = ?", (s_rel, s_norm))
+                            conn.execute("DELETE FROM geom_override_scanned_files WHERE rel_path = ? OR rel_path = ?", (s_rel, s_norm))
+            except Exception:
+                pass
+
     # 3. Если остались ненайденные CC (>= 0x100000000), индексируем новые/изменённые моды единым многопоточным проходом
     custom_missing = {inst for inst in missing_instances if inst not in game_hits and inst >= 0x100000000}
     if custom_missing and mods_dir and os.path.isdir(mods_dir):
@@ -2755,91 +3008,97 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
     manifest_cache = {}
     to_update_sub_names = []
 
+    def _resolve_merge_sub(rel_path, target_inst, initial_sub_name=None):
+        sub_name = initial_sub_name
+        sub_idx = None
+        if mods_dir and (not sub_name or '.merge' in rel_path.lower()):
+            if rel_path not in manifest_cache:
+                full_pkg = os.path.join(mods_dir, rel_path)
+                if os.path.isfile(full_pkg):
+                    try:
+                        from ts4.merge import MANIFEST_TYPE, parse_merge_manifest
+                        pkg_m = open_package(full_pkg)
+                        m_entries = pkg_m.by_type(MANIFEST_TYPE)
+                        if m_entries:
+                            m_data = pkg_m.read(m_entries[0])
+                            m_map = {}
+                            for s_num, sub in enumerate(parse_merge_manifest(m_data)):
+                                raw_n = sub.get('name') or ''
+                                cl_n = raw_n[:-8] if raw_n.lower().endswith('.package') else raw_n
+                                for _rtype, _group, i in sub.get('keys', ()):
+                                    m_map[i] = (cl_n, s_num)
+                            manifest_cache[rel_path] = m_map
+                        else:
+                            manifest_cache[rel_path] = None
+                    except Exception:
+                        manifest_cache[rel_path] = None
+                else:
+                    manifest_cache[rel_path] = None
+            pkg_map = manifest_cache.get(rel_path)
+            if pkg_map:
+                entry_val = pkg_map.get(target_inst)
+                if isinstance(entry_val, tuple):
+                    if not sub_name:
+                        sub_name = entry_val[0]
+                    sub_idx = entry_val[1]
+                elif entry_val and not sub_name:
+                    sub_name = entry_val
+        is_merged_pkg = bool(sub_name) or (sub_idx is not None) or (manifest_cache.get(rel_path) is not None) or ('.merge' in rel_path.lower())
+        return sub_name, sub_idx, is_merged_pkg
+
+    def _build_head_geom_mod_entry(casp_inst, casp_hex, slot_en, slot_ru, g_inst):
+        rel_g, f_size_g, sub_name_g = head_geom_hits[g_inst]
+        sub_name_g, sub_idx_g, is_merged_g = _resolve_merge_sub(rel_g, g_inst, sub_name_g)
+        f_name_g = os.path.basename(rel_g)
+        dup_files_g = head_geom_dups.get(g_inst, [rel_g])
+        return {
+            'instance': casp_inst,
+            'instanceHex': casp_hex,
+            'geomInstanceHex': f"0x{g_inst:016x}",
+            'isGeomOverride': True,
+            'isHeadOverride': True,
+            'slotCode': 3,
+            'bodyType': 3,
+            'slotName': slot_en,
+            'slotNameRu': slot_ru,
+            'modName': f_name_g,
+            'subModName': sub_name_g,
+            'subIndex': sub_idx_g,
+            'isMerged': is_merged_g,
+            'relPath': rel_g,
+            'sizeBytes': f_size_g,
+            'sizeFormatted': f"{(f_size_g / (1024 * 1024)):.2f} MB" if f_size_g >= 1024 * 1024 else f"{max(1, f_size_g // 1024)} KB",
+            'status': 'found',
+            'statusLabelRu': 'Установлен',
+            'statusLabelEn': 'Installed',
+            'isCustomContent': True,
+            'isDuplicate': len(dup_files_g) > 1,
+            'duplicateFiles': dup_files_g,
+        }
+
+    sim_is_fairy = _is_sim_fairy(sim_occult=sim_occult, sim_traits=sim_traits)
+    found_head_override = False
     results = []
     for cp in cas_parts:
         inst = cp['instance']
         hit = cached_hits.get(inst)
         slot_code = cp.get('slotCode', 0)
+        if slot_code == 114 and inst < 0x100000000 and not hit:
+            if inst in _NULL_EA_WING_INSTANCES or not sim_is_fairy:
+                continue
         if hit:
             rel_path = hit[0]
             f_size = hit[1]
-            sub_name = hit[2] if len(hit) > 2 else None
-
-            sub_idx = None
-            if not sub_name and mods_dir:
-                if rel_path not in manifest_cache:
-                    full_pkg = os.path.join(mods_dir, rel_path)
-                    if os.path.isfile(full_pkg):
-                        try:
-                            from ts4.dbpf import open_package
-                            from ts4.merge import MANIFEST_TYPE, parse_merge_manifest
-                            pkg_m = open_package(full_pkg)
-                            m_entries = pkg_m.by_type(MANIFEST_TYPE)
-                            if m_entries:
-                                m_data = pkg_m.read(m_entries[0])
-                                m_map = {}
-                                for s_num, sub in enumerate(parse_merge_manifest(m_data)):
-                                    raw_n = sub.get('name') or ''
-                                    cl_n = raw_n[:-8] if raw_n.lower().endswith('.package') else raw_n
-                                    for rtype, group, i in sub.get('keys', ()):
-                                        m_map[i] = (cl_n, s_num)
-                                manifest_cache[rel_path] = m_map
-                            else:
-                                manifest_cache[rel_path] = None
-                        except Exception:
-                            manifest_cache[rel_path] = None
-                    else:
-                        manifest_cache[rel_path] = None
-                
-                pkg_map = manifest_cache.get(rel_path)
-                if pkg_map:
-                    entry_val = pkg_map.get(inst)
-                    if isinstance(entry_val, tuple):
-                        sub_name, sub_idx = entry_val
-                    elif entry_val:
-                        sub_name = entry_val
-                    if sub_name:
-                        to_update_sub_names.append((sub_name, cp['instanceHex'].lower()))
-
-            if sub_idx is None and mods_dir and (sub_name or '.merge' in rel_path.lower()):
-                if rel_path not in manifest_cache:
-                    full_pkg = os.path.join(mods_dir, rel_path)
-                    if os.path.isfile(full_pkg):
-                        try:
-                            from ts4.dbpf import open_package
-                            from ts4.merge import MANIFEST_TYPE, parse_merge_manifest
-                            pkg_m = open_package(full_pkg)
-                            m_entries = pkg_m.by_type(MANIFEST_TYPE)
-                            if m_entries:
-                                m_data = pkg_m.read(m_entries[0])
-                                m_map = {}
-                                for s_num, sub in enumerate(parse_merge_manifest(m_data)):
-                                    raw_n = sub.get('name') or ''
-                                    cl_n = raw_n[:-8] if raw_n.lower().endswith('.package') else raw_n
-                                    for rtype, group, i in sub.get('keys', ()):
-                                        m_map[i] = (cl_n, s_num)
-                                manifest_cache[rel_path] = m_map
-                            else:
-                                manifest_cache[rel_path] = None
-                        except Exception:
-                            manifest_cache[rel_path] = None
-                    else:
-                        manifest_cache[rel_path] = None
-                pkg_map = manifest_cache.get(rel_path)
-                if pkg_map:
-                    entry_val = pkg_map.get(inst)
-                    if isinstance(entry_val, tuple):
-                        if not sub_name:
-                            sub_name = entry_val[0]
-                        sub_idx = entry_val[1]
-                    elif entry_val and not sub_name:
-                        sub_name = entry_val
+            init_sub = hit[2] if len(hit) > 2 else None
+            sub_name, sub_idx, is_merged_pkg = _resolve_merge_sub(rel_path, inst, init_sub)
+            if not init_sub and sub_name:
+                to_update_sub_names.append((sub_name, cp['instanceHex'].lower()))
 
             f_name = os.path.basename(rel_path)
-            is_merged_pkg = bool(sub_name) or (sub_idx is not None) or (manifest_cache.get(rel_path) is not None) or ('.merge' in rel_path.lower())
-
             dup_files = cached_duplicates.get(inst, [rel_path])
             is_dup = len(dup_files) > 1
+            if slot_code == 3:
+                found_head_override = True
 
             results.append({
                 'instance': inst,
@@ -2859,9 +3118,15 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
                 'statusLabelRu': 'Установлен',
                 'statusLabelEn': 'Installed',
                 'isCustomContent': True,
+                'isHeadOverride': bool(slot_code == 3),
                 'isDuplicate': is_dup,
                 'duplicateFiles': dup_files,
             })
+        elif inst in _HEAD_CASP_TO_GEOM and _HEAD_CASP_TO_GEOM[inst] in head_geom_hits:
+            found_head_override = True
+            results.append(_build_head_geom_mod_entry(
+                inst, cp['instanceHex'], cp['slotName'], cp['slotNameRu'], _HEAD_CASP_TO_GEOM[inst]
+            ))
         elif inst in game_hits:
             hit_info = game_hits[inst]
             if isinstance(hit_info, tuple):
@@ -2974,6 +3239,26 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
                     'isDuplicate': False,
                     'duplicateFiles': [],
                 })
+
+    if not found_head_override and head_geom_hits and (not sim_species or str(sim_species).lower() == 'human'):
+        age_l = str(sim_age or 'Adult').lower()
+        gen_l = str(sim_gender or 'Female').lower()
+        if 'infant' in age_l:
+            canon_casp, canon_geom = 0x0000000000045580, 0xF55D11CEB36BB8A1
+        elif 'toddler' in age_l:
+            canon_casp, canon_geom = 0x00000000000206C9, 0xD3D82C46D3C42F2E
+        elif 'child' in age_l:
+            canon_casp, canon_geom = 0x0000000000006CA8, 0x9953316D1243AED3
+        elif 'male' in gen_l and 'female' not in gen_l:
+            canon_casp, canon_geom = 0x000000000000229C, 0xC7B7131033261079
+        else:
+            canon_casp, canon_geom = 0x0000000000001B41, 0x3E68F8B6F44DA2AA
+        if canon_geom in head_geom_hits:
+            head_entry = _build_head_geom_mod_entry(
+                canon_casp, f"0x{canon_casp:016x}", 'Head', 'Голова', canon_geom
+            )
+            head_entry['outfits'] = []
+            results.append(head_entry)
 
     if to_update_sub_names:
         try:
@@ -4267,12 +4552,69 @@ def get_lot_load_progress(path_or_inst):
         return {'percent': 0, 'stage': '', 'detail': ''}
 
 
-def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, skip_cc=False):
+def _is_household_cache_valid(cached_data, mods_dir):
+    """Проверяет, что все найденные моды из household_full_cache все еще существуют и не изменили размер."""
+    if not isinstance(cached_data, dict):
+        return False
+    if not mods_dir or not os.path.isdir(mods_dir):
+        return True
+    seen = {}
+    for sim in (cached_data.get('sims') or ()):
+        if not isinstance(sim, dict):
+            continue
+        mod_lists = [sim.get('appliedMods') or ()]
+        for form in (sim.get('occultForms') or ()):
+            if isinstance(form, dict) and form.get('appliedMods'):
+                mod_lists.append(form.get('appliedMods'))
+        for mlist in mod_lists:
+            for m in mlist:
+                if not isinstance(m, dict) or m.get('status') != 'found':
+                    continue
+                rel = m.get('relPath')
+                if not rel or str(rel).startswith('__game__/'):
+                    continue
+                f_size = m.get('fileSize')
+                prev_sz = seen.get(rel)
+                if prev_sz is None:
+                    seen[rel] = f_size
+    for rel, expected_size in seen.items():
+        full_p = os.path.join(mods_dir, rel)
+        if not os.path.isfile(full_p):
+            return False
+        if isinstance(expected_size, int) and expected_size > 0:
+            try:
+                if os.path.getsize(full_p) != expected_size:
+                    return False
+            except OSError:
+                return False
+    return True
+
+
+def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, skip_cc=False, force_refresh=False):
     """
     Полный сбор всех данных семьи для отдачи в модальное окно.
     Использует персистентный SQLite кэш (household_full_cache) для мгновенного открытия.
     При skip_cc=True пропускает тяжёлое сопоставление CC-модов (Этап 1 быстрой загрузки).
+    При force_refresh=True сбрасывает кэши и заново пересчитывает все моды семьи.
     """
+    if force_refresh:
+        with _DIR_NAMES_LOCK:
+            _DIR_NAMES_CACHE.clear()
+        try:
+            from ts4 import ww_anatomy
+            ww_anatomy.clear_cache()
+        except Exception:
+            pass
+        try:
+            from ts4 import skintones
+            skintones.invalidate_mod_caches()
+        except Exception:
+            pass
+        try:
+            from ts4 import modinfo
+            modinfo.clear_runtime_caches()
+        except Exception:
+            pass
     if mods_dir:
         try:
             from ts4 import skintones
@@ -4314,8 +4656,17 @@ def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, ski
 
     # 1. Проверяем кэш полных данных семьи
     from ts4 import cache_db
-    if effective_inst and tray_mtime > 0:
+    if force_refresh:
+        if effective_inst:
+            try:
+                cache_db.delete_household_full_cache(effective_inst)
+            except Exception:
+                pass
+    elif effective_inst and tray_mtime > 0:
         cached_data = cache_db.get_household_full_cache(effective_inst, tray_mtime, current_mods_dir=mods_dir)
+        if cached_data and not _is_household_cache_valid(cached_data, mods_dir):
+            cache_db.delete_household_full_cache(effective_inst)
+            cached_data = None
         if cached_data:
             def _bump_v4(u):
                 return f"{u}&v=5" if isinstance(u, str) and u.startswith('/api/tray/image?') and 'v=5' not in u else u
@@ -4402,7 +4753,7 @@ def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, ski
                     form['totalItemsCount'] = 0
             return sim
 
-        sim['appliedMods'] = match_sim_cc(sim['casParts'], mods_dir, sim.get('outfits', []), sim_modifiers=sim.get('modifiers', []), sim_gender=sim.get('gender'), sim_traits=sim.get('traits', []))
+        sim['appliedMods'] = match_sim_cc(sim['casParts'], mods_dir, sim.get('outfits', []), sim_modifiers=sim.get('modifiers', []), sim_gender=sim.get('gender'), sim_traits=sim.get('traits', []), sim_age=sim.get('age'), sim_species=sim.get('species'), sim_occult=sim.get('occult'))
         sim['ccCount'] = sum(1 for m in sim['appliedMods'] if m['isCustomContent'] and m['status'] == 'found')
         sim['missingCcCount'] = sum(1 for m in sim['appliedMods'] if m['status'] == 'missing')
         sim['gameItemsCount'] = sum(1 for m in sim['appliedMods'] if m['status'] in ('game_base', 'game_dlc'))
@@ -4418,7 +4769,10 @@ def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, ski
                     sim_outfits=form.get('outfits', []),
                     sim_modifiers=form.get('modifiers', []),
                     sim_gender=sim.get('gender'),
-                    sim_traits=form.get('traits', []) or sim.get('traits', [])
+                    sim_traits=form.get('traits', []) or sim.get('traits', []),
+                    sim_age=form.get('age') or sim.get('age'),
+                    sim_species=form.get('species') or sim.get('species'),
+                    sim_occult=sim.get('occult')
                 )
                 form['ccCount'] = sum(1 for m in form['appliedMods'] if m['isCustomContent'] and m['status'] == 'found')
                 form['missingCcCount'] = sum(1 for m in form['appliedMods'] if m['status'] == 'missing')
@@ -4447,8 +4801,14 @@ def get_household_full_data(household_dir, mods_dir=None, instance_hex=None, ski
             )
             for s in sims
         )
-        if has_custom_ids:
-            ensure_tray_mods_index(mods_dir, progress_callback=_report_progress, pct_start=35, pct_end=70)
+        if force_refresh or has_custom_ids:
+            index_changed = ensure_tray_mods_index(mods_dir, progress_callback=_report_progress, pct_start=35, pct_end=70)
+            if force_refresh and index_changed:
+                try:
+                    from ts4 import gameindex
+                    gameindex.build_async(mods_dir, 'mods')
+                except Exception:
+                    pass
 
     if len(sims) > 1:
         from concurrent.futures import ThreadPoolExecutor

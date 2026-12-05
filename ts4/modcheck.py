@@ -2057,6 +2057,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                                 'resource_type': 'Package',
                                 'dup_group_id': group_id,
                                 'dup_target_file': partner['rel_path'],
+                                'is_exact_md5': True,
                                 'is_primary_clone': (d_idx == 0),
                                 'can_delete_file': True,
                                 'can_disable_file': True,
@@ -2431,6 +2432,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                                 'mtime_formatted': p_item['mtime_formatted'],
                                 'is_merged': True,
                                 'submod_name': sub_name,
+                                'submod_index': sub_idx,
                                 'merge_parent_path': rp,
                                 'title': 'Подмод из пака дублирует отдельный файл',
                                 'details': f'Подмод "{sub_name}" из этого пака уже установлен как отдельный файл: {standalone_partner}',
@@ -2488,6 +2490,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                                 'mtime_formatted': p_item['mtime_formatted'],
                                 'is_merged': True,
                                 'submod_name': sub_name,
+                                'submod_index': sub_idx,
                                 'merge_parent_path': rp,
                                 'title': 'Подмод дублируется в другом Merge-паке',
                                 'details': f'Подмод "{sub_name}" уже включен в другой объединенный пак: {partner_m["rel_path"]}',
@@ -3414,3 +3417,147 @@ def delete_submod_from_merge(mods_dir: str, rel_path: str, submod_name: str, bac
         return {'success': True, 'backed_up': backed_up}
     except Exception as e:
         return {'success': False, 'error': str(e)}
+
+
+def check_backup_disk_space(mods_dir: str, backup_dir: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Calculates unique backup size required on disk and checks free space in backup_dir."""
+    clean_dir = (backup_dir or '').strip()
+    if not clean_dir:
+        return {
+            'success': True,
+            'has_dir': False,
+            'exists': False,
+            'enough': True,
+            'required_bytes': 0,
+            'total_source_bytes': 0,
+            'free_bytes': 0,
+            'total_bytes': 0,
+            'drive': '',
+            'same_drive': False,
+            'files_count': 0,
+            'has_merged_backup': False,
+        }
+
+    abs_backup = os.path.abspath(clean_dir)
+    drive_raw = os.path.splitdrive(abs_backup)[0]
+    drive_label = drive_raw or os.path.splitdrive(clean_dir)[0] or clean_dir
+
+    if not os.path.isdir(abs_backup):
+        return {
+            'success': True,
+            'has_dir': True,
+            'exists': False,
+            'enough': False,
+            'required_bytes': 0,
+            'total_source_bytes': 0,
+            'free_bytes': 0,
+            'total_bytes': 0,
+            'drive': drive_label,
+            'same_drive': False,
+            'files_count': 0,
+            'has_merged_backup': False,
+        }
+
+    try:
+        usage = shutil.disk_usage(abs_backup)
+        free_bytes = int(usage.free)
+        total_bytes = int(usage.total)
+    except Exception as exc:
+        return {
+            'success': False,
+            'has_dir': True,
+            'exists': False,
+            'enough': False,
+            'drive': drive_label,
+            'error': str(exc),
+        }
+
+    same_drive = False
+    if mods_dir and os.path.isdir(mods_dir):
+        try:
+            abs_mods = os.path.abspath(mods_dir)
+            if os.name == 'nt':
+                same_drive = os.path.splitdrive(abs_backup)[0].lower() == os.path.splitdrive(abs_mods)[0].lower()
+            else:
+                same_drive = os.stat(abs_backup).st_dev == os.stat(abs_mods).st_dev
+        except Exception:
+            same_drive = False
+
+    seen_rel: Set[str] = set()
+    required_bytes = 0
+    total_source_bytes = 0
+    files_count = 0
+    has_merged_backup = False
+
+    for item in (items or []):
+        if not isinstance(item, dict):
+            continue
+        rel_path = (item.get('file_path') or '').strip()
+        if not rel_path:
+            continue
+        is_sub = bool(item.get('is_merged') and item.get('submod_name'))
+        if is_sub:
+            has_merged_backup = True
+
+        norm_rel = _norm_rel_path(mods_dir, rel_path) if mods_dir else rel_path.replace('\\', '/').lstrip('/')
+        dedup_key = norm_rel.lower()
+        if dedup_key in seen_rel:
+            continue
+        seen_rel.add(dedup_key)
+
+        src_size = 0
+        if mods_dir:
+            full_path = os.path.normpath(os.path.join(mods_dir, rel_path))
+            if not os.path.isfile(full_path):
+                full_path_alt = os.path.normpath(os.path.join(mods_dir, norm_rel))
+                if os.path.isfile(full_path_alt):
+                    full_path = full_path_alt
+            if os.path.isfile(full_path):
+                try:
+                    src_size = int(os.path.getsize(full_path))
+                except OSError:
+                    src_size = 0
+        if src_size <= 0:
+            try:
+                src_size = max(0, int(item.get('file_size') or 0))
+            except (ValueError, TypeError):
+                src_size = 0
+
+        if src_size <= 0:
+            continue
+
+        files_count += 1
+        total_source_bytes += src_size
+
+        dest_path = os.path.normpath(os.path.join(abs_backup, norm_rel))
+        dest_size = 0
+        if os.path.isfile(dest_path):
+            try:
+                dest_size = int(os.path.getsize(dest_path))
+            except OSError:
+                dest_size = 0
+
+        if is_sub and os.path.exists(dest_path):
+            extra_needed = 0
+        elif dest_size > 0:
+            extra_needed = max(0, src_size - dest_size)
+        else:
+            extra_needed = src_size
+
+        required_bytes += extra_needed
+
+    return {
+        'success': True,
+        'has_dir': True,
+        'exists': True,
+        'enough': free_bytes >= required_bytes,
+        'required_bytes': required_bytes,
+        'total_source_bytes': total_source_bytes,
+        'free_bytes': free_bytes,
+        'total_bytes': total_bytes,
+        'shortfall_bytes': max(0, required_bytes - free_bytes),
+        'drive': drive_label,
+        'same_drive': same_drive,
+        'files_count': files_count,
+        'has_merged_backup': has_merged_backup,
+    }
