@@ -2,6 +2,174 @@
             SIMS 4 VIEWER - CHANGELOG
 =====================================================
 
+[1.674 public]
+- Fixed a JavaScript startup ReferenceError caused by reading rigLoadSeq before initialization.
+
+[1.673 public]
+- Fixed 3D preview and merge viewer showing an adult mannequin behind child, toddler, and infant clothing meshes.
+
+[1.672 public]
+- Added missing English translations for clothing On/Off buttons and tooltips in Sim view.
+
+[1.671 public]
+- Fixed dark-theme styling for Media toolbar buttons and added Russian translation for the add-folder button.
+
+[1.670 public]
+- Improved light-theme styling and contrast for the Create Merge-Pack modal.
+
+[1.669 public]
+- Fixed light-theme background behind plumbob placeholder thumbnails across cards, list rows, and preview panels.
+
+[1.669 public]
+- Fixed light-theme background behind plumbob placeholder thumbnails across cards, list rows, and preview panels.
+
+[1.668 public]
+- Fixed 3D preview rotate buttons, podium toggle, and grid toggle not redrawing immediately until dragging the viewport.
+
+[1.667 public]
+- Fixed light-theme styling for the BuildBuy price input and 3D object metadata panel.
+
+[1.666 public]
+- Fixed light-theme contrast in Merge-pack Add Mods modal, Pose viewer/preview, Media lightbox, and CAS editor notices.
+
+[1.665 public]
+- Updated WickedWhims erect toggle tooltip to explain unequipping bottom clothing.
+
+[1.664 public]
+- Fixed WickedWhims male erect toggle missing in the outfit bar after async anatomy loading.
+
+[1.663 public]
+- Fixed grayscale default body-part meshes not receiving Sim skin-tone blending in 3D preview.
+
+[1.662 public]
+- Fixed outfit-specific accessories, makeup, and tights leaking into other outfits in Sim preview.
+- Fixed inactive EA fairy wings appearing on non-fairy Sims in Sim mod list and 3D preview.
+
+[1.661 public]
+- Fixed heterochromia and colored eye mods incorrectly receiving Sim skin-tone tinting in 3D preview.
+
+[1.660 public]
+- Fixed Household Refresh button to fully recalculate Sim mods and bypass stale cache.
+
+[1.659 public]
+- Fixed makeup, skin details, eyebrows, and tattoos not rendering on head and no-eyelashes replacement mods.
+
+[1.658 public]
+- Fixed Sim facial presets and sliders not applying to default head and no-eyelashes replacement mods.
+
+[1.657 public]
+- Added automatic support for default head and no-eyelashes replacement mods in Sim preview and Blender export.
+
+[1.656 public]
+- Fixed app freeze when unequipping bottom clothing with WickedWhims installed.
+
+[1.655 public]
+- Added WickedWhims default genitalia meshes and bones for nude 3D preview and Blender export.
+- Added a male erect state toggle in the outfit selector when WickedWhims is installed.
+
+[1.654 public]
+- Fixed body-fitted accessories like sock garters clipping inside morphed Sim bodies.
+- Fixed grayscale skin-blended default body parts not inheriting Sim skin tone.
+
+[1.653 public]
+- Fixed missing English translations in Household Sim view and 3D preview controls.
+
+[1.652 public]
+- Updated Blender export modal close button to match the standard red style.
+- Added a help button with detailed Blender setup script instructions.
+
+[1.651 public]
+- Fixed blank-diffuse default skin replacement meshes rendering white in 3D preview.
+- Fixed chest skin detail overlays and layer sorting in 3D preview and export.
+
+[1.650 public]
+- Fixed presets and sliders not re-enabling after Unequip All and Equip All.
+- Fixed blank 3D preview when opening a Merge pack or mod from Household view.
+- Added click-to-preview on mod thumbnails in Household Sim mod tables.
+
+[1.649 public]
+- Fixed 3D socks and tights clipping inside legs in 3D Sim preview and Blender export.
+- Added 2D leg underlayer compositing and prevented skin-tone tinting on socks, tights, and gloves.
+
+[1.648 public]
+- Fixed tattoos being hidden under body blushes, body highlights, and custom body part meshes.
+- Fixed stale game resource index offsets breaking some tattoo and skin detail textures.
+
+[1.647 public]
+- Added simplified pose-friendly Blender skeleton modes with merged weights and Bone Collections.
+- Added anatomical bone orientation and Auto IK setup in the generated Blender script.
+
+[1.646 public]
+- Fixed collapsed Sim proportions when exporting merged CC presets and sliders to Blender.
+- Cleaned up default glTF icosphere bone shapes in the Blender setup script.
+
+[1.645 public]
+- Fixed Blender setup script failing to find exported model in Scripting Editor.
+
+[1.644 public]
+- Added Export to Blender from Household 3D Sim preview (GLB, glTF, and OBJ).
+- Included HQ lossless PNG textures, PBR maps, welded seams, and rigged Rest Pose.
+
+[1.643 public]
+- Fixed transparent neck seam gaps on male and female Sims by improving seam matching and syncing neck skin weights.
+
+[1.642 public]
+- Fixed nude body replacement meshes (such as BODEII) rendering white instead of skin-colored in 3D preview.
+
+[1.641 public]
+- Disabled closing the Household Viewer modal when clicking outside the window.
+
+[1.640 public]
+- Fixed under-layer clothing bleeding through outer outfits when zoomed out in 3D preview.
+- Fixed neck and body seam gaps caused by deformer presets in 3D Sim preview.
+
+[1.639 public]
+- Fixed Sim CC items showing as missing after deleting duplicate mods or merge submods.
+- Synchronized CAS index and Household caches immediately after mod deletion, disable, or edit.
+
+[1.638 public]
+- Fixed clothing and hair falling back to body skin textures on initial 3D Sim load.
+- Improved texture preloading reliability with request deduplication, retries, and thread-safe backend caching.
+
+[1.637 public]
+- Fixed mixed body and clothing textures on initial Household 3D Sim preview load.
+
+[1.636 public]
+- Added a live progress bar modal when enabling or disabling mod groups and folders.
+
+[1.635 public]
+- Extended 100% exact-size auto-dedup to also clean identical submod duplicates across different Merge Packs.
+
+[1.634 public]
+- Made the entire 36px checkbox column cell clickable to toggle selection without expanding rows.
+
+[1.633 public]
+- Restored original row checkbox size while keeping left-side click expansion disabled.
+
+[1.632 public]
+- Expanded row checkbox hit area and prevented row expansion on the left side before preview thumbnails.
+
+[1.631 public]
+- Added original file name and path tooltips on duplicate badges in deletion confirmation modals.
+
+[1.630 public]
+- Added automatic disk space verification for the mod deletion backup folder.
+
+[1.629 public]
+- Added safe auto-delete for 100% exact-size duplicates on the Duplicates tab.
+- Added an optional setting to include identical intra-Merge-pack submod copies.
+
+[1.628 public]
+- Widened the mod deletion confirmation modal and fixed list layout with scrollbars.
+- Removed the 200-item preview limit in the deletion list so all selected mods are shown.
+
+[1.627 public]
+- Excluded unused 3D rig source files from application release builds.
+
+[1.626 public]
+- Added video thumbnail extraction for Sims 4 AVI and other formats in Media gallery.
+- Added built-in AVI playback via FFmpeg streaming, MP4 conversion, and system player fallback.
+
 [1.625 public]
 - Fixed 30+ second 3D Sim preview loading stall by caching skin tone indexes and using gameindex.
 - Improved 3D mannequin loading priority and rig asset caching to prevent browser request queueing.

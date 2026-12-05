@@ -5935,6 +5935,49 @@
 
   </div>
 
+  <!-- Batch/Folder Mod Enable/Disable Progress Modal -->
+  <div class="modal-overlay" id="modToggleProgressModal"
+    style="display: none; z-index: 10000080; backdrop-filter: blur(10px); background: rgba(6, 10, 18, 0.78);">
+    <div class="settings-card mod-toggle-progress-card is-disable" id="modToggleProgressCard">
+      <div class="settings-header mod-toggle-progress-header">
+        <div class="mod-toggle-progress-title-wrap">
+          <span class="mod-toggle-progress-gear" id="modToggleProgressIcon">⚙️</span>
+          <div style="min-width: 0;">
+            <h2 id="modToggleProgressTitle" data-i18n="modal_toggle_progress.title_disable">Отключение модов...</h2>
+            <div id="modToggleProgressSubtitle" class="mod-toggle-progress-subtitle"></div>
+          </div>
+        </div>
+        <span id="modToggleProgPercentBadge" class="mod-toggle-progress-pct-badge">0%</span>
+      </div>
+      <div class="settings-body mod-toggle-progress-body">
+        <div class="mod-toggle-progress-metrics">
+          <div class="mod-toggle-metric-box">
+            <div class="mod-toggle-metric-lbl" data-i18n="modal_toggle_progress.metric_total">Всего</div>
+            <div id="modToggleProgTotal" class="mod-toggle-metric-val">0</div>
+          </div>
+          <div class="mod-toggle-metric-box is-done">
+            <div class="mod-toggle-metric-lbl" data-i18n="modal_toggle_progress.metric_done">Обработано</div>
+            <div id="modToggleProgDone" class="mod-toggle-metric-val">0</div>
+          </div>
+          <div class="mod-toggle-metric-box is-rem">
+            <div class="mod-toggle-metric-lbl" data-i18n="modal_toggle_progress.metric_remaining">Осталось</div>
+            <div id="modToggleProgRemaining" class="mod-toggle-metric-val">0</div>
+          </div>
+        </div>
+
+        <div class="mod-toggle-progress-track">
+          <div id="modToggleProgBarFill" class="mod-toggle-progress-fill" style="width: 0%;"></div>
+        </div>
+
+        <div class="mod-toggle-progress-file-box">
+          <span class="mod-toggle-progress-file-lbl" data-i18n="modal_toggle_progress.current_label">Файл:</span>
+          <span id="modToggleProgCurrentFile" class="mod-toggle-progress-file-val"
+            data-i18n="modal_toggle_progress.preparing">Подготовка списка модов...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Save Household With Mods Modal -->
   <div class="modal-overlay" id="saveHouseholdWithModsModal" style="z-index: 10000050; display: none;">
     <div class="settings-card"
@@ -10672,6 +10715,15 @@
           <div class="mod-subfilter-chips" id="modCheckSubFilterChips">
             <!-- Populated dynamically via updateSubToolbar() in modcheck.js -->
           </div>
+          <div class="mod-subtoolbar-actions" id="modCheckSubToolbarActions" style="display: none;">
+            <button type="button" class="btn-modcheck-auto-dedup" id="btnModCheckAutoDeleteDuplicates"
+              data-i18n-title="modcheck.btn_auto_dedup_tooltip"
+              title="Автоматически удалить только 100% совпадающие по размеру и содержимому копии, сохранив по 1 оригиналу каждого мода">
+              <span class="auto-dedup-icon">🧹</span>
+              <span class="auto-dedup-label" data-i18n="modcheck.btn_auto_dedup">Автоудаление дубликатов (100%)</span>
+              <span class="auto-dedup-badge" id="modCheckAutoDedupBadge">0</span>
+            </button>
+          </div>
         </div>
 
         <!-- Results Table Wrapper -->
@@ -10721,10 +10773,10 @@
   <!-- Mod Diagnostics Delete Confirmation Modal -->
   <div class="modal-overlay" id="modCheckDeleteConfirmModal"
     style="display: none; z-index: 10000030; backdrop-filter: blur(12px);">
-    <div class="settings-card"
-      style="max-width: 580px; width: 92vw; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 16px 48px rgba(0,0,0,0.75); border: 1px solid rgba(239, 68, 68, 0.35);">
+    <div class="settings-card modcheck-delete-confirm-card"
+      style="max-width: 780px; width: 92vw; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 48px rgba(0,0,0,0.75); border: 1px solid rgba(239, 68, 68, 0.35);">
       <div class="settings-header"
-        style="border-bottom: 1px solid rgba(255,255,255,0.08); padding: 14px 20px; display: flex; align-items: center; justify-content: space-between;">
+        style="flex-shrink: 0; border-bottom: 1px solid rgba(255,255,255,0.08); padding: 14px 20px; display: flex; align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 10px;">
           <span
             style="font-size: calc(22px * var(--app-font-scale, 1)); line-height: 1; filter: drop-shadow(0 2px 8px rgba(239, 68, 68, 0.6));">🗑️</span>
@@ -10735,7 +10787,7 @@
         <button type="button" class="close-modal-btn" id="closeModCheckDeleteConfirmModalBtn">&times;</button>
       </div>
       <div class="settings-body"
-        style="padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0;">
+        style="padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; max-height: none;">
         <div
           style="background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; padding: 12px 14px;">
           <div
@@ -10794,6 +10846,19 @@
           </div>
         </div>
 
+        <!-- Auto-dedup summary & intra-pack option (shown when opened from Auto-Delete 100% Duplicates) -->
+        <div id="modCheckAutoDupOptionsCard" class="modcheck-autodedup-options-card" style="display: none;">
+          <div id="modCheckAutoDupSummaryText" class="modcheck-autodedup-summary"></div>
+          <label id="modCheckAutoDupIntraLabel" class="modcheck-autodedup-intra-label">
+            <input type="checkbox" id="cbModCheckIncludeIntraMergeDups"
+              style="width: 15px; height: 15px; accent-color: #f59e0b; cursor: pointer; flex-shrink: 0;">
+            <span class="modcheck-autodedup-intra-text" data-i18n="modcheck.auto_dedup_include_intra_cb">
+              Также удалять 100% одинаковые по размеру дубликаты подмодов в Merge-паках (внутри и между паками)
+            </span>
+            <span id="modCheckAutoDupIntraCountBadge" class="modcheck-autodedup-intra-badge">0</span>
+          </label>
+        </div>
+
         <!-- Backup option card (Point 3) -->
         <div
           style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
@@ -10819,6 +10884,7 @@
               <span>📁</span> <span data-i18n="modcheck.delete_backup_change_folder">Выбрать папку</span>
             </button>
           </div>
+          <div id="modCheckBackupSpaceStatus" class="modcheck-backup-space-status" style="display: none;"></div>
         </div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 0 2px;">
@@ -10832,7 +10898,9 @@
         </div>
 
         <div id="modCheckDeleteConfirmList" class="modcheck-delete-confirm-list"></div>
+      </div>
 
+      <div class="modcheck-delete-confirm-footer">
         <!-- Loading banner with spinning gear and live progress bar when deleting -->
         <div id="modCheckDeleteModalLoadingBanner" class="modcheck-delete-loading-banner" style="display: none;">
           <div class="modcheck-delete-progress-header">
@@ -10852,8 +10920,7 @@
             data-i18n="modcheck.delete_modal_in_progress_desc">Пожалуйста, подождите, операция выполняется на диске</div>
         </div>
 
-        <div
-          style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+        <div class="modcheck-delete-confirm-actions">
           <button type="button" class="btn-secondary" id="btnCancelModCheckDeleteConfirm"
             style="min-width: 100px; padding: 8px 16px; font-size: calc(13px * var(--app-font-scale, 1)); font-weight: 600;"
             data-i18n="modcheck.delete_modal_btn_cancel">
@@ -11536,6 +11603,10 @@
         <div class="media-lightbox-actions">
           <button type="button" class="tool-btn" id="btnMediaLbFav" title="В избранное"
             data-i18n-title="media.btn_favorite">🤍</button>
+          <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbOpenPlayer" style="display: none;"
+            title="Открыть во внешнем плеере" data-i18n-title="media.btn_open_external_title">
+            <span>▶</span><span data-i18n="media.btn_open_external">Внешний плеер</span>
+          </button>
           <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbCopy"
             title="Копировать фото в буфер обмена" data-i18n-title="media.btn_copy_clipboard">
             <span>📋</span><span data-i18n="media.btn_copy">Копировать</span>
@@ -11551,6 +11622,10 @@
           <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbConvert"
             title="Конвертировать PNG в JPEG / WebP" data-i18n-title="media.btn_convert_title">
             <span>🖼️</span><span data-i18n="media.btn_convert">Конвертировать</span>
+          </button>
+          <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbConvertVideo" style="display: none;"
+            title="Сжать видео в MP4 (H.264)" data-i18n-title="media.btn_convert_video_title">
+            <span>🎞️</span><span data-i18n="media.btn_convert_video">В MP4</span>
           </button>
           <button type="button" class="tool-btn" id="btnMediaLbRename" title="Переименовать"
             data-i18n-title="media.btn_rename">✏️</button>
@@ -11579,6 +11654,18 @@
         <img id="mediaLightboxImage" class="media-lightbox-img" alt="" style="display: none;" />
         <video id="mediaLightboxVideo" class="media-lightbox-video" controls autoplay playsinline
           style="display: none;"></video>
+        <div id="mediaLightboxVideoLoading" class="media-lb-video-loading" style="display: none;">
+          <span class="spinner" style="width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.2); border-left-color: var(--accent-cyan, #38bdf8); border-radius: 50%; display: inline-block; animation: spin 0.9s linear infinite;"></span>
+          <span data-i18n="media.video_transcode_loading">Подготовка видеопотока (FFmpeg)...</span>
+        </div>
+        <div id="mediaLightboxVideoFallback" class="media-lb-video-fallback" style="display: none;">
+          <img id="mediaLightboxFallbackThumb" class="media-lb-fallback-thumb" alt="" style="display: none;" />
+          <div id="mediaLightboxFallbackTitle" class="media-lb-fallback-title" data-i18n="media.video_unsupported_title">Формат видео не воспроизводится во встроенном плеере</div>
+          <div id="mediaLightboxFallbackHint" class="media-lb-fallback-hint" data-i18n="media.video_unsupported_hint">Файлы The Sims 4 (.avi) можно открыть в системном плеере Windows или сжать в MP4 при наличии FFmpeg.</div>
+          <button type="button" class="btn-primary" id="btnMediaLbFallbackPlay">
+            <span>▶</span> <span data-i18n="media.video_open_system_player">Открыть в системном плеере</span>
+          </button>
+        </div>
         <button type="button" class="media-lightbox-nav media-lightbox-next" id="btnMediaLbNext"
           title="Следующий (→)">›</button>
       </div>
@@ -11639,9 +11726,9 @@
       </div>
       <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
         <div id="mediaConvertBatchInfo" class="media-exif-batch-info" style="display: none;"></div>
-        <div style="font-size: 12px; color: var(--text-muted);" data-i18n="media.convert_hint">EXIF-описание и теги
+        <div id="mediaConvertHint" style="font-size: 12px; color: var(--text-muted);" data-i18n="media.convert_hint">EXIF-описание и теги
           будут сохранены в новом файле.</div>
-        <label style="display: flex; flex-direction: column; gap: 6px;">
+        <label id="mediaConvertFormatWrap" style="display: flex; flex-direction: column; gap: 6px;">
           <span style="font-size: 13px;" data-i18n="media.convert_format">Формат:</span>
           <select id="mediaConvertFormat" class="select-pill">
             <option value="jpeg">JPEG (.jpg)</option>
@@ -12013,6 +12100,213 @@
 
       <div class="cp-help-footer">
         <button type="button" class="btn-primary cp-help-ok-btn" id="btnCreatePackHelpOk" data-i18n="modal_create_pack.help_btn_ok">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Blender Export Settings Modal -->
+  <div class="modal-overlay" id="blenderExportModal" style="display: none; z-index: 10000025; backdrop-filter: blur(14px);">
+    <div class="modal-card blender-export-modal" role="dialog" aria-modal="true" aria-labelledby="blenderExportModalTitle">
+      <div class="blender-modal-header">
+        <div>
+          <h3 id="blenderExportModalTitle" data-i18n="household.blender_modal_title">🧊 Экспорт сима в Blender</h3>
+          <div class="blender-modal-subtitle" id="blenderExportModalSub"></div>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnCloseBlenderExportModal" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="blender-modal-body">
+        <div class="blender-path-grid">
+          <div class="blender-field">
+            <label for="blenderExportDirInput" data-i18n="household.blender_folder_label">Папка сохранения</label>
+            <div class="blender-path-row">
+              <input type="text" id="blenderExportDirInput" class="input-glass" data-i18n-placeholder="household.blender_folder_placeholder" placeholder="Выберите папку для экспорта...">
+              <button type="button" class="btn-secondary" id="btnBlenderExportBrowse" data-i18n="household.blender_browse_btn">📁 Обзор</button>
+            </div>
+          </div>
+          <div class="blender-field blender-field--name">
+            <label for="blenderExportNameInput" data-i18n="household.blender_name_label">Имя папки и файла</label>
+            <input type="text" id="blenderExportNameInput" class="input-glass" data-i18n-placeholder="household.blender_name_placeholder" placeholder="Sim_Export">
+          </div>
+        </div>
+
+        <div class="blender-section-title" data-i18n="household.blender_format_title">Формат экспорта</div>
+        <div class="blender-format-cards" id="blenderFormatCards">
+          <label class="blender-format-card active" data-fmt="glb">
+            <input type="radio" name="blenderExportFmt" value="glb" checked>
+            <div class="blender-fmt-title" data-i18n="household.blender_fmt_glb_title">GLB (glTF 2.0)</div>
+            <div class="blender-fmt-desc" data-i18n="household.blender_fmt_glb_desc">Всё в 1 файле: риг, веса, сшитые нормали и HQ PNG текстуры (рекомендуется для Blender 3.6–5.x)</div>
+          </label>
+          <label class="blender-format-card" data-fmt="gltf">
+            <input type="radio" name="blenderExportFmt" value="gltf">
+            <div class="blender-fmt-title" data-i18n="household.blender_fmt_gltf_title">glTF + textures/</div>
+            <div class="blender-fmt-desc" data-i18n="household.blender_fmt_gltf_desc">Отдельные .gltf, .bin и PNG-текстуры в папке — удобно для редактирования карт</div>
+          </label>
+          <label class="blender-format-card" data-fmt="obj">
+            <input type="radio" name="blenderExportFmt" value="obj">
+            <div class="blender-fmt-title" data-i18n="household.blender_fmt_obj_title">OBJ + MTL</div>
+            <div class="blender-fmt-desc" data-i18n="household.blender_fmt_obj_desc">Статический меш без скелета с группами частей и текстурами</div>
+          </label>
+        </div>
+
+        <div class="blender-opt-grid">
+          <div class="blender-opt-card">
+            <div class="blender-opt-card-title" data-i18n="household.blender_sec_geometry">Геометрия и скелет</div>
+            <div class="blender-field" style="margin-bottom: 8px;">
+              <label for="blenderExportMeshMode" data-i18n="household.blender_mesh_mode_label">Структура мешей</label>
+              <select id="blenderExportMeshMode" class="input-glass">
+                <option value="separate" data-i18n="household.blender_mesh_separate">Раздельные меши по категориям (Head, Top, Bottom, Hair...)</option>
+                <option value="merged" data-i18n="household.blender_mesh_merged">Объединить твёрдые меши (Single Solid)</option>
+              </select>
+            </div>
+            <label class="blender-check"><input type="checkbox" id="blenderOptSeparateGlass" checked> <span data-i18n="household.blender_opt_separate_glass">Отделять стекло, волосы и прозрачные слои</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptHiddenBody"> <span data-i18n="household.blender_opt_hidden_body">Включать скрытое тело манекена под одеждой</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptWeldSeams" checked> <span data-i18n="household.blender_opt_weld_seams">Сшивать швы тела и сглаживать нормали (шея / тело)</span></label>
+            <label class="blender-check" id="blenderRowIncludeRig"><input type="checkbox" id="blenderOptIncludeRig" checked> <span data-i18n="household.blender_opt_include_rig">Включить скелет (Rig / Armature)</span></label>
+            <div class="blender-field" id="blenderRowRigMode" style="margin: 6px 0 8px 0;">
+              <label for="blenderExportRigMode" data-i18n="household.blender_rig_mode_label">Тип скелета</label>
+              <select id="blenderExportRigMode" class="input-glass">
+                <option value="simple" data-i18n="household.blender_rig_simple">Упрощённый для поз (~56 костей: тело, пальцы, глаза)</option>
+                <option value="body_only" data-i18n="household.blender_rig_body">Ультра-простой (~23 кости: только тело)</option>
+                <option value="full" data-i18n="household.blender_rig_full">Полный игровой Sims 4 (без пустых слотов)</option>
+              </select>
+            </div>
+            <label class="blender-check"><input type="checkbox" id="blenderOptApplyDeformers" checked> <span data-i18n="household.blender_opt_apply_deformers">Применить пресеты, слайдеры и телосложение</span></label>
+            <label class="blender-check" id="blenderRowBakeRest"><input type="checkbox" id="blenderOptBakeRestPose" checked> <span data-i18n="household.blender_opt_bake_rest_pose">Запечь пропорции костей в Rest Pose</span></label>
+          </div>
+
+          <div class="blender-opt-card">
+            <div class="blender-opt-card-title" data-i18n="household.blender_sec_textures">Текстуры и PBR-материалы</div>
+            <div class="blender-field" style="margin-bottom: 8px;">
+              <label for="blenderExportTexRes" data-i18n="household.blender_tex_res_label">Качество текстур</label>
+              <select id="blenderExportTexRes" class="input-glass">
+                <option value="hq" data-i18n="household.blender_res_hq">Максимальное HQ (2048×4096 PNG, без потерь)</option>
+                <option value="standard" data-i18n="household.blender_res_std">Стандартное (1024×2048 PNG)</option>
+                <option value="original" data-i18n="household.blender_res_orig">Оригинал без сжатия (до 4096×4096 PNG)</option>
+              </select>
+            </div>
+            <label class="blender-check"><input type="checkbox" id="blenderOptMapNormal" checked> <span data-i18n="household.blender_opt_map_normal">Карты нормалей (Normal Map)</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptMapRough" checked> <span data-i18n="household.blender_opt_map_rough">Шероховатость (Specular → PBR Roughness)</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptMapEmission" checked> <span data-i18n="household.blender_opt_map_emission">Карты свечения (Emission Map)</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptConvertPbr" checked> <span data-i18n="household.blender_opt_convert_pbr">Адаптировать блики под Blender PBR (без «жирного блеска»)</span></label>
+            <label class="blender-check"><input type="checkbox" id="blenderOptRawLayers"> <span data-i18n="household.blender_opt_raw_layers">Сохранить исходные слои и карты отдельно в raw_layers/</span></label>
+          </div>
+        </div>
+
+        <div class="blender-opt-grid" style="margin-top: 10px;">
+          <div class="blender-opt-card">
+            <div class="blender-opt-card-title" data-i18n="household.blender_sec_appearance">Слои внешности</div>
+            <div class="blender-ov-grid">
+              <label class="blender-check"><input type="checkbox" id="blenderOptOvSkin" checked> <span data-i18n="household.blender_opt_ov_skin">Скинтон и оверлеи кожи</span></label>
+              <label class="blender-check"><input type="checkbox" id="blenderOptOvMakeup" checked> <span data-i18n="household.blender_opt_ov_makeup">Макияж, брови и глаза</span></label>
+              <label class="blender-check"><input type="checkbox" id="blenderOptOvTattoos" checked> <span data-i18n="household.blender_opt_ov_tattoos">Татуировки и шрамы</span></label>
+              <label class="blender-check"><input type="checkbox" id="blenderOptOvBodyHair" checked> <span data-i18n="household.blender_opt_ov_body_hair">Волосы на теле</span></label>
+            </div>
+          </div>
+
+          <div class="blender-opt-card">
+            <div class="blender-opt-card-title" data-i18n="household.blender_sec_extras">Дополнения Blender</div>
+            <div class="blender-check-row">
+              <label class="blender-check"><input type="checkbox" id="blenderOptGenScript" checked> <span data-i18n="household.blender_opt_gen_script">Создать скрипт setup_blender.py (Alpha Hashed + SSS + кости)</span></label>
+              <button type="button" class="blender-help-btn" id="btnBlenderScriptHelp" title="Подробная инструкция по setup_blender.py" data-i18n-title="household.blender_script_help_btn_title" aria-label="Help">?</button>
+            </div>
+            <label class="blender-check"><input type="checkbox" id="blenderOptOpenAfter" checked> <span data-i18n="household.blender_opt_open_after">Открыть папку после завершения</span></label>
+          </div>
+        </div>
+
+        <div class="blender-progress-box" id="blenderExportProgressBox" style="display: none;">
+          <div class="blender-progress-head">
+            <span id="blenderExportStageText">Подготовка...</span>
+            <span id="blenderExportPercentText">0%</span>
+          </div>
+          <div class="blender-progress-track">
+            <div class="blender-progress-fill" id="blenderExportProgressFill" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="blender-result-box" id="blenderExportResultBox" style="display: none;">
+          <div class="blender-result-text" id="blenderExportResultText"></div>
+          <button type="button" class="btn-secondary" id="btnBlenderExportOpenFolder" data-i18n="household.blender_btn_open_folder">📁 Открыть папку</button>
+        </div>
+      </div>
+
+      <div class="blender-modal-footer">
+        <button type="button" class="btn-secondary" id="btnBlenderExportCancel" data-i18n="household.blender_btn_cancel">Отмена</button>
+        <button type="button" class="btn-primary" id="btnBlenderExportStart" data-i18n="household.blender_btn_export">Экспортировать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Blender setup_blender.py Detailed Help Modal -->
+  <div class="modal-overlay" id="blenderScriptHelpModal" style="display: none; z-index: 10000035; backdrop-filter: blur(12px);">
+    <div class="modal-card blender-script-help-modal" role="dialog" aria-modal="true" aria-labelledby="blenderScriptHelpTitle">
+      <div class="blender-modal-header">
+        <div>
+          <h3 id="blenderScriptHelpTitle" data-i18n="household.blender_script_help_title">📜 Как использовать скрипт setup_blender.py</h3>
+          <div class="blender-modal-subtitle" data-i18n="household.blender_script_help_sub">Пошаговая инструкция по импорту и настройке сима в Blender 3.6–5.x</div>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnCloseBlenderScriptHelpModal" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="blender-modal-body">
+        <div class="blender-help-banner">
+          <span class="blender-help-banner-icon">💡</span>
+          <div class="blender-help-banner-text" data-i18n="household.blender_script_help_intro">
+            Файл setup_blender.py создаётся в папке экспорта рядом с моделью (.glb / .gltf / .obj). Вы можете импортировать модель вручную через File → Import, но скрипт автоматически загрузит сима, исправит прозрачность волос и ресниц, добавит SSS коже и очистит скелет.
+          </div>
+        </div>
+
+        <div class="blender-help-grid">
+          <div class="blender-help-card blender-help-card--steps">
+            <div class="blender-help-card-title">
+              <span>▶️</span> <span data-i18n="household.blender_script_help_m1_title">Способ 1: Запуск в Blender (Рекомендуется)</span>
+            </div>
+            <ol class="blender-help-list">
+              <li data-i18n="household.blender_script_help_m1_s1">Откройте Blender (при необходимости удалите стартовый куб: клавиши A → X).</li>
+              <li data-i18n="household.blender_script_help_m1_s2">Перейдите на верхнюю вкладку Scripting.</li>
+              <li data-i18n="household.blender_script_help_m1_s3">В окне Text Editor нажмите кнопку Open (Открыть) и выберите setup_blender.py из папки с экспортированным симом.</li>
+              <li data-i18n="household.blender_script_help_m1_s4">Нажмите кнопку запуска скрипта ▶ (Run Script) или клавиши Alt + P.</li>
+              <li data-i18n="household.blender_script_help_m1_s5">Вернитесь во вкладку Layout и включите режим отображения Material Preview (Z → Material Preview), чтобы увидеть текстуры.</li>
+            </ol>
+          </div>
+
+          <div class="blender-help-card blender-help-card--what">
+            <div class="blender-help-card-title">
+              <span>✨</span> <span data-i18n="household.blender_script_help_what_title">Что скрипт делает автоматически</span>
+            </div>
+            <ul class="blender-help-list">
+              <li data-i18n="household.blender_script_help_what_1">Сам находит рядом экспортированный файл .glb, .gltf или .obj и импортирует его в сцену.</li>
+              <li data-i18n="household.blender_script_help_what_2">Настраивает Alpha Hashed / Dithered для волос, ресниц, крыльев и стекла (без артефактов прозрачности в Cycles и Eevee).</li>
+              <li data-i18n="household.blender_script_help_what_3">Добавляет мягкое подповерхностное рассеивание кожи (Subsurface Scattering) в шейдерах Principled BSDF.</li>
+              <li data-i18n="household.blender_script_help_what_4">Убирает серые шарики (Icosphere) у костей glTF, включает Octahedral-вид, группы костей Body / Hands / Face и Auto IK.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="blender-help-card blender-help-card--pose">
+          <div class="blender-help-card-title">
+            <span>🦴</span> <span data-i18n="household.blender_script_help_pose_title">Позирование и запуск через командную строку</span>
+          </div>
+          <ul class="blender-help-list">
+            <li data-i18n="household.blender_script_help_pose_1">Позирование: выберите скелет (Armature), перейдите в режим Pose Mode (Ctrl + Tab → Pose Mode), двигайте кисти и ступни клавишей G (Auto IK согнёт локти и колени) или вращайте кости клавишей R.</li>
+            <li data-i18n="household.blender_script_help_pose_2">Слои костей: в панели Object Data Properties → Bone Collections можно скрывать или показывать отдельно Body, Hands (пальцы) и Face (глаза и челюсть).</li>
+            <li data-i18n="household.blender_script_help_cli_1">Через консоль (Способ 2): команда blender --python "путь/к/папке/setup_blender.py" сразу откроет Blender и выполнит скрипт.</li>
+          </ul>
+        </div>
+
+        <div class="blender-help-tip">
+          <span class="blender-help-tip-icon">⚠️</span>
+          <div>
+            <div class="blender-help-tip-title" data-i18n="household.blender_script_help_warn_title">Важные советы</div>
+            <div class="blender-help-tip-desc" data-i18n="household.blender_script_help_warn_desc">
+              Открывайте setup_blender.py именно через кнопку Open в Text Editor (а не копированием текста в новый пустой буфер) и не переносите скрипт отдельно от файла модели и папки textures/.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="blender-modal-footer">
+        <button type="button" class="btn-primary" id="btnBlenderScriptHelpOk" data-i18n="household.blender_script_help_ok">Понятно</button>
       </div>
     </div>
   </div>

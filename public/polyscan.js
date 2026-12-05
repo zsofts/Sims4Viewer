@@ -1525,6 +1525,7 @@
           });
           const data = await res.json();
           if (data.success) {
+            if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
             removeDeletedFromLocalState(target.file_path, target.submod_name, target.submod_index);
             if (window.showToast) {
               if (data.backed_up && backupDir) {
@@ -1599,6 +1600,7 @@
           });
           const data = await res.json();
           if (data.success) {
+            if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
             confirmedItems.forEach(i => {
               removeDeletedFromLocalState(i.file_path, i.submod_name, i.submod_index);
             });

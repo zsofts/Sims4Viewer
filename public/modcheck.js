@@ -61,6 +61,10 @@
   let cbModCheckBackupBeforeDelete = null;
   let modCheckBackupFolderPath = null;
   let btnChangeModCheckBackupFolder = null;
+  let modCheckBackupSpaceStatus = null;
+  let backupSpaceCheckToken = 0;
+  let backupSpaceDebounceTimer = null;
+  let backupSpaceCheckState = { checked: false, enough: true, blocked: false, lastData: null };
   let modCheckDeleteConfigWarning = null;
   let modCheckDeleteAllDuplicatesWarning = null;
   let modCheckDeleteAllDupsWarningHeading = null;
@@ -98,6 +102,15 @@
   let modCheckSubFilterIcon = null;
   let modCheckSubFilterTitle = null;
   let modCheckSubFilterChips = null;
+  let modCheckSubToolbarActions = null;
+  let btnModCheckAutoDeleteDuplicates = null;
+  let modCheckAutoDedupBadge = null;
+  let modCheckAutoDupOptionsCard = null;
+  let modCheckAutoDupSummaryText = null;
+  let modCheckAutoDupIntraLabel = null;
+  let cbModCheckIncludeIntraMergeDups = null;
+  let modCheckAutoDupIntraCountBadge = null;
+  let cachedAutoDedupState = { key: null, result: null };
   let tabBadgeAll = null;
   let tabBadgeDup = null;
   let tabBadgeConflict = null;
@@ -524,9 +537,168 @@
         modCheckBackupFolderPath.textContent = cleanPath;
         modCheckBackupFolderPath.title = cleanPath;
       }
+      if (cbModCheckBackupBeforeDelete && cbModCheckBackupBeforeDelete.checked && modCheckDeleteConfirmModal && modCheckDeleteConfirmModal.style.display !== 'none') {
+        scheduleBackupDiskSpaceCheck(0, cleanPath);
+      }
       return cleanPath;
     }
     return null;
+  }
+
+  function renderBackupSpaceStatus(stateClass, text) {
+    if (!modCheckBackupSpaceStatus) {
+      modCheckBackupSpaceStatus = document.getElementById('modCheckBackupSpaceStatus');
+    }
+    if (!modCheckBackupSpaceStatus) return;
+    modCheckBackupSpaceStatus.className = 'modcheck-backup-space-status';
+    if (!stateClass || !text) {
+      modCheckBackupSpaceStatus.style.display = 'none';
+      modCheckBackupSpaceStatus.textContent = '';
+      return;
+    }
+    modCheckBackupSpaceStatus.classList.add(stateClass);
+    modCheckBackupSpaceStatus.textContent = text;
+    modCheckBackupSpaceStatus.style.display = 'flex';
+  }
+
+  function resetBackupSpaceStatus() {
+    backupSpaceCheckState = { checked: false, enough: true, blocked: false, lastData: null };
+    renderBackupSpaceStatus('', '');
+  }
+
+  function updateDeleteConfirmExecuteButtonState() {
+    if (!btnExecuteModCheckDeleteConfirm || isDeleteInProgress) return;
+    const totalCount = pendingDeleteItems.length;
+    const hasDangerousDups = Array.isArray(lastRenderedDangerousDups) && lastRenderedDangerousDups.length > 0;
+    const isAllDupsConfirmed = Boolean(cbModCheckConfirmAllDupsDelete && cbModCheckConfirmAllDupsDelete.checked);
+    const backupBlocked = Boolean(
+      cbModCheckBackupBeforeDelete &&
+      cbModCheckBackupBeforeDelete.checked &&
+      backupSpaceCheckState &&
+      backupSpaceCheckState.blocked
+    );
+    btnExecuteModCheckDeleteConfirm.disabled = (
+      totalCount === 0 ||
+      (hasDangerousDups && !isAllDupsConfirmed) ||
+      backupBlocked
+    );
+  }
+
+  async function checkBackupDiskSpace(overrideFolder = null) {
+    const token = ++backupSpaceCheckToken;
+    const isBackupEnabled = Boolean(cbModCheckBackupBeforeDelete && cbModCheckBackupBeforeDelete.checked);
+    const folder = (overrideFolder !== null && overrideFolder !== undefined)
+      ? String(overrideFolder).trim()
+      : (localStorage.getItem('modcheck_backup_folder') || '').trim();
+
+    if (!isBackupEnabled || !folder || pendingDeleteItems.length === 0) {
+      resetBackupSpaceStatus();
+      updateDeleteConfirmExecuteButtonState();
+      return null;
+    }
+
+    renderBackupSpaceStatus(
+      'is-checking',
+      t('modcheck.backup_space_checking', {}, '⏳ Проверка свободного места для резервной копии...')
+    );
+
+    const payloadItems = pendingDeleteItems.map(i => ({
+      file_path: i.file_path,
+      is_merged: Boolean(i.is_merged),
+      submod_name: i.submod_name || null,
+      file_size: Number(i.file_size || 0),
+    }));
+
+    try {
+      const res = await fetch('/api/mods/checker/check_backup_space', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backup_dir: folder, items: payloadItems }),
+      });
+      const data = await res.json();
+      if (token !== backupSpaceCheckToken) return null;
+      if (!cbModCheckBackupBeforeDelete || !cbModCheckBackupBeforeDelete.checked) {
+        resetBackupSpaceStatus();
+        updateDeleteConfirmExecuteButtonState();
+        return null;
+      }
+
+      if (!data || !data.success) {
+        const errTxt = (data && data.error) ? data.error : 'Error';
+        backupSpaceCheckState = { checked: true, enough: true, blocked: false, lastData: data };
+        renderBackupSpaceStatus(
+          'is-error',
+          t('modcheck.backup_space_error', { error: errTxt }, `⚠️ Не удалось проверить место в папке бэкапа: ${errTxt}`)
+        );
+        updateDeleteConfirmExecuteButtonState();
+        return data;
+      }
+
+      if (!data.exists) {
+        backupSpaceCheckState = { checked: true, enough: false, blocked: true, lastData: data };
+        renderBackupSpaceStatus(
+          'is-error',
+          t('modcheck.backup_folder_missing', {}, '⚠️ Папка бэкапа не найдена на диске. Выберите существующую папку или снимите галку бэкапа.')
+        );
+        updateDeleteConfirmExecuteButtonState();
+        return data;
+      }
+
+      const reqText = formatModFileSize(Number(data.required_bytes || 0));
+      const freeText = formatModFileSize(Number(data.free_bytes || 0));
+      const driveText = data.drive || folder;
+
+      if (!data.enough) {
+        const shortText = formatModFileSize(Number(data.shortfall_bytes || 0));
+        backupSpaceCheckState = { checked: true, enough: false, blocked: true, lastData: data };
+        renderBackupSpaceStatus(
+          'is-error',
+          t(
+            'modcheck.backup_space_not_enough',
+            { drive: driveText, required: reqText, free: freeText, shortfall: shortText },
+            `❌ Недостаточно места на ${driveText}: для бэкапа требуется ${reqText}, свободно ${freeText} (не хватает ${shortText}). Выберите другой диск или снимите галку бэкапа.`
+          )
+        );
+      } else {
+        backupSpaceCheckState = { checked: true, enough: true, blocked: false, lastData: data };
+        renderBackupSpaceStatus(
+          'is-ok',
+          t(
+            'modcheck.backup_space_ok',
+            { required: reqText, free: freeText, drive: driveText },
+            `✅ Места достаточно: требуется ${reqText} • свободно ${freeText} (${driveText})`
+          )
+        );
+      }
+      updateDeleteConfirmExecuteButtonState();
+      return data;
+    } catch (err) {
+      if (token !== backupSpaceCheckToken) return null;
+      const errMsg = String(err && err.message ? err.message : err);
+      backupSpaceCheckState = { checked: true, enough: true, blocked: false, lastData: null };
+      renderBackupSpaceStatus(
+        'is-error',
+        t('modcheck.backup_space_error', { error: errMsg }, `⚠️ Не удалось проверить место в папке бэкапа: ${errMsg}`)
+      );
+      updateDeleteConfirmExecuteButtonState();
+      return null;
+    }
+  }
+
+  function scheduleBackupDiskSpaceCheck(delayMs = 80, overrideFolder = null) {
+    if (backupSpaceDebounceTimer) {
+      clearTimeout(backupSpaceDebounceTimer);
+      backupSpaceDebounceTimer = null;
+    }
+    backupSpaceCheckToken++;
+    if (delayMs <= 0) {
+      checkBackupDiskSpace(overrideFolder);
+    } else {
+      backupSpaceDebounceTimer = setTimeout(() => {
+        backupSpaceDebounceTimer = null;
+        checkBackupDiskSpace(overrideFolder);
+      }, delayMs);
+    }
   }
 
   const STORAGE_KEY_LAST_SCAN = 'zs_modcheck_last_scan';
@@ -632,6 +804,14 @@
     modCheckSubFilterIcon = document.getElementById('modCheckSubFilterIcon');
     modCheckSubFilterTitle = document.getElementById('modCheckSubFilterTitle');
     modCheckSubFilterChips = document.getElementById('modCheckSubFilterChips');
+    modCheckSubToolbarActions = document.getElementById('modCheckSubToolbarActions');
+    btnModCheckAutoDeleteDuplicates = document.getElementById('btnModCheckAutoDeleteDuplicates');
+    modCheckAutoDedupBadge = document.getElementById('modCheckAutoDedupBadge');
+    modCheckAutoDupOptionsCard = document.getElementById('modCheckAutoDupOptionsCard');
+    modCheckAutoDupSummaryText = document.getElementById('modCheckAutoDupSummaryText');
+    modCheckAutoDupIntraLabel = document.getElementById('modCheckAutoDupIntraLabel');
+    cbModCheckIncludeIntraMergeDups = document.getElementById('cbModCheckIncludeIntraMergeDups');
+    modCheckAutoDupIntraCountBadge = document.getElementById('modCheckAutoDupIntraCountBadge');
 
     tabBadgeAll = document.getElementById('tabBadgeAll');
     tabBadgeDup = document.getElementById('tabBadgeDup');
@@ -652,6 +832,7 @@
     cbModCheckBackupBeforeDelete = document.getElementById('cbModCheckBackupBeforeDelete');
     modCheckBackupFolderPath = document.getElementById('modCheckBackupFolderPath');
     btnChangeModCheckBackupFolder = document.getElementById('btnChangeModCheckBackupFolder');
+    modCheckBackupSpaceStatus = document.getElementById('modCheckBackupSpaceStatus');
     modCheckDeleteConfigWarning = document.getElementById('modCheckDeleteConfigWarning');
     modCheckDeleteAllDuplicatesWarning = document.getElementById('modCheckDeleteAllDuplicatesWarning');
     modCheckDeleteAllDupsWarningHeading = document.getElementById('modCheckDeleteAllDupsWarningHeading');
@@ -2113,32 +2294,47 @@
       modCheckSubFilterIcon = document.getElementById('modCheckSubFilterIcon');
       modCheckSubFilterTitle = document.getElementById('modCheckSubFilterTitle');
       modCheckSubFilterChips = document.getElementById('modCheckSubFilterChips');
+      modCheckSubToolbarActions = document.getElementById('modCheckSubToolbarActions');
+      btnModCheckAutoDeleteDuplicates = document.getElementById('btnModCheckAutoDeleteDuplicates');
+      modCheckAutoDedupBadge = document.getElementById('modCheckAutoDedupBadge');
     }
     if (!modCheckSubToolbar || !modCheckSubFilterChips) return;
 
     if (pollInterval) {
       modCheckSubToolbar.style.display = 'none';
+      if (modCheckSubToolbarActions) modCheckSubToolbarActions.style.display = 'none';
       return;
     }
 
     if (!currentIssues || currentIssues.length === 0) {
       if (isLoadingResults || (hasPastScan && !hasLoadedResults)) {
         modCheckSubToolbar.style.display = 'none';
+        if (modCheckSubToolbarActions) modCheckSubToolbarActions.style.display = 'none';
         return;
       }
     }
 
     if (activeTab !== 'duplicate' && activeTab !== 'conflict' && activeTab !== 'garbage') {
       modCheckSubToolbar.style.display = 'none';
+      if (modCheckSubToolbarActions) modCheckSubToolbarActions.style.display = 'none';
       return;
     }
 
     if (activeTab === 'conflict' && !conflictsWarningConfirmed) {
       modCheckSubToolbar.style.display = 'none';
+      if (modCheckSubToolbarActions) modCheckSubToolbarActions.style.display = 'none';
       return;
     }
 
     modCheckSubToolbar.style.display = 'flex';
+    if (modCheckSubToolbarActions) {
+      if (activeTab === 'duplicate') {
+        modCheckSubToolbarActions.style.display = 'flex';
+        updateAutoDedupToolbarButton();
+      } else {
+        modCheckSubToolbarActions.style.display = 'none';
+      }
+    }
 
     if (activeTab === 'duplicate') {
       if (modCheckSubFilterIcon) modCheckSubFilterIcon.textContent = '🟠';
@@ -3499,7 +3695,7 @@
             data-mod-key="${escapeHtml(group.key)}" 
             data-idx="${idx}" 
             style="cursor: pointer;">
-          <td style="width: 36px; text-align: center; vertical-align: middle;">
+          <td class="mod-check-select-cell" style="width: 36px; text-align: center; vertical-align: middle; cursor: pointer;">
             <input type="checkbox" class="mod-check-group-cb" data-mod-key="${escapeHtml(group.key)}" ${isSelected ? 'checked' : ''} style="cursor: pointer;">
           </td>
           <td class="household-col-thumb" data-mod-key="${escapeHtml(group.key)}" style="width: 60px; text-align: center; vertical-align: middle; padding: 4px 2px; cursor: pointer;">
@@ -3617,7 +3813,7 @@
         <table class="household-cc-table household-overview-cc-table save-cc-table-full">
           <thead>
             <tr>
-              <th style="width: 36px; text-align: center;">
+              <th class="mod-check-select-cell" style="width: 36px; text-align: center; cursor: pointer;">
                 <input type="checkbox" id="modCheckSelectAllCb" title="Выбрать все" style="cursor: pointer;">
               </th>
               <th class="household-col-thumb" style="width: 60px; text-align: center;">
@@ -4677,6 +4873,7 @@
           }
 
           if (success) {
+            if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
             removeDeletedItemFromState(tgt.file_path, tgt.submod_name, tgt.submod_index);
             if (window.showToast) {
               if (backedUp && backupDir) {
@@ -4742,6 +4939,18 @@
       }
       if (targetMod) {
         openModPreview(targetMod);
+      }
+      return;
+    }
+
+    const selectCell = target.closest('.mod-check-select-cell');
+    if (selectCell) {
+      e.stopPropagation();
+      if (!target.closest('input[type="checkbox"]')) {
+        const cb = selectCell.querySelector('input[type="checkbox"]');
+        if (cb && !cb.disabled) {
+          cb.click();
+        }
       }
       return;
     }
@@ -5239,6 +5448,9 @@
   let deleteProgressTimer = null;
   let searchDebounceTimer = null;
   let lastRenderedDangerousDups = [];
+  let deleteConfirmRenderToken = 0;
+  let nextDeleteConfirmUid = 1;
+  const deleteConfirmUidByItem = new WeakMap();
 
   function updateDeleteModalProgress(done, total, currentFile = '', stage = 'deleting') {
     const bar = document.getElementById('modCheckDeleteProgressBar');
@@ -5385,6 +5597,9 @@
     pendingDeleteItems = (items || []).slice();
     pendingDeleteCallback = onConfirm;
     pendingDeleteOptions = options || {};
+    if (cbModCheckIncludeIntraMergeDups) {
+      cbModCheckIncludeIntraMergeDups.checked = Boolean(pendingDeleteOptions.autoDup && pendingDeleteOptions.autoDup.includeIntra);
+    }
     renderDeleteConfirmList();
     modCheckDeleteConfirmModal.style.display = 'flex';
     modCheckDeleteConfirmModal.classList.add('active');
@@ -5393,6 +5608,13 @@
   function closeModCheckDeleteConfirmModal(force = false) {
     if (isDeleteInProgress && !force) return;
     isDeleteInProgress = false;
+    deleteConfirmRenderToken++;
+    if (backupSpaceDebounceTimer) {
+      clearTimeout(backupSpaceDebounceTimer);
+      backupSpaceDebounceTimer = null;
+    }
+    backupSpaceCheckToken++;
+    resetBackupSpaceStatus();
     if (modCheckDeleteConfirmModal) {
       modCheckDeleteConfirmModal.style.display = 'none';
       modCheckDeleteConfirmModal.classList.remove('active');
@@ -5400,14 +5622,32 @@
     if (cbModCheckConfirmAllDupsDelete) {
       cbModCheckConfirmAllDupsDelete.checked = false;
     }
+    if (cbModCheckIncludeIntraMergeDups) {
+      cbModCheckIncludeIntraMergeDups.checked = false;
+    }
+    if (modCheckAutoDupOptionsCard) {
+      modCheckAutoDupOptionsCard.style.display = 'none';
+    }
     setDeleteModalLoadingState(false);
     pendingDeleteItems = [];
     pendingDeleteCallback = null;
     pendingDeleteOptions = {};
   }
 
-  function renderDeleteConfirmList() {
-    if (!modCheckDeleteConfirmList) return;
+  function getPendingDeleteItemNormKey(item) {
+    const itK = item.key || (item.is_merged && item.submod_name ? `${item.file_path}:::${item.submod_name}` : item.file_path);
+    return (itK || '').replace(/\\/g, '/').toLowerCase().trim();
+  }
+
+  function getDangerousNormKeySet(dangerousDups) {
+    const dangerousNormKeySet = new Set();
+    (dangerousDups || []).forEach(d => {
+      d.normKeys.forEach(nk => dangerousNormKeySet.add(nk));
+    });
+    return dangerousNormKeySet;
+  }
+
+  function refreshDeleteConfirmHeaderAndWarnings() {
     const totalCount = pendingDeleteItems.length;
 
     if (modCheckDeleteConfirmTitle) {
@@ -5442,6 +5682,58 @@
 
     if (modCheckDeleteConfirmCount) {
       modCheckDeleteConfirmCount.textContent = totalCount;
+    }
+
+    // Update Auto-Dedup summary & intra-pack submod toggle card if opened via auto-dedup
+    const autoDup = pendingDeleteOptions && pendingDeleteOptions.autoDup;
+    if (modCheckAutoDupOptionsCard) {
+      if (autoDup && autoDup.stats) {
+        const stats = autoDup.stats;
+        const intraCount = stats.intraItems ? stats.intraItems.length : 0;
+        const intraBytes = stats.intraBytes || 0;
+        const activeBytes = pendingDeleteItems.reduce(
+          (acc, it) => acc + (it.is_merged ? Number(it.submod_size || 0) : Number(it.file_size || 0)),
+          0
+        );
+        const keptCount = stats.cleanedStandaloneGroups + (autoDup.includeIntra ? stats.cleanedIntraGroups : 0);
+        const skippedCount = Math.max(0, stats.totalDupGroups - keptCount);
+
+        modCheckAutoDupOptionsCard.style.display = 'flex';
+        if (cbModCheckIncludeIntraMergeDups) {
+          cbModCheckIncludeIntraMergeDups.checked = Boolean(autoDup.includeIntra);
+          cbModCheckIncludeIntraMergeDups.disabled = (intraCount === 0);
+        }
+        if (modCheckAutoDupIntraLabel) {
+          modCheckAutoDupIntraLabel.classList.toggle('is-disabled', intraCount === 0);
+        }
+        if (modCheckAutoDupIntraCountBadge) {
+          modCheckAutoDupIntraCountBadge.textContent = intraCount > 0
+            ? `+${intraCount} · ${formatModFileSize(intraBytes)}`
+            : '0';
+        }
+        if (modCheckAutoDupSummaryText) {
+          if (totalCount === 0 && !autoDup.includeIntra && intraCount > 0) {
+            modCheckAutoDupSummaryText.textContent = t(
+              'modcheck.auto_dedup_summary_empty_files',
+              { intra: intraCount },
+              `Безопасных отдельных файлов нет (оригиналы сохраняются). Включите опцию ниже, чтобы удалить ${intraCount} 100% одинаковых подмодов внутри Merge-паков.`
+            );
+          } else {
+            modCheckAutoDupSummaryText.textContent = t(
+              'modcheck.auto_dedup_summary',
+              {
+                count: totalCount,
+                size: formatModFileSize(activeBytes),
+                kept: keptCount,
+                skipped: skippedCount
+              },
+              `Готово к безопасному удалению: ${totalCount} лишних копий (${formatModFileSize(activeBytes)}), оригиналов сохранится: ${keptCount}. Пропущено несовпадающих по размеру или межпаковых групп: ${skippedCount}.`
+            );
+          }
+        }
+      } else {
+        modCheckAutoDupOptionsCard.style.display = 'none';
+      }
     }
 
     // Check if any config files are in pendingDeleteItems
@@ -5497,22 +5789,9 @@
       }
     }
 
-    const dangerousNormKeySet = new Set();
-    dangerousDups.forEach(d => {
-      d.normKeys.forEach(nk => dangerousNormKeySet.add(nk));
-    });
-
-    const isAllDupsConfirmed = Boolean(cbModCheckConfirmAllDupsDelete && cbModCheckConfirmAllDupsDelete.checked);
-
-    if (btnExecuteModCheckDeleteConfirm && !isDeleteInProgress) {
-      if (totalCount === 0) {
-        btnExecuteModCheckDeleteConfirm.disabled = true;
-      } else if (hasDangerousDups && !isAllDupsConfirmed) {
-        btnExecuteModCheckDeleteConfirm.disabled = true;
-      } else {
-        btnExecuteModCheckDeleteConfirm.disabled = false;
-      }
-    }
+    const dangerousNormKeySet = getDangerousNormKeySet(dangerousDups);
+    updateDeleteConfirmExecuteButtonState();
+    scheduleBackupDiskSpaceCheck(60);
 
     // Summary badges: standalone vs merged
     let standaloneCount = 0;
@@ -5533,126 +5812,736 @@
       modCheckDeleteConfirmSummaryBadges.innerHTML = badgesHtml;
     }
 
-    if (totalCount === 0) {
-      modCheckDeleteConfirmList.innerHTML = `
-        <div style="padding: 24px; text-align: center; color: var(--text-muted, #94a3b8); font-size: 13px;">
-          ${t('modcheck.delete_modal_empty', {}, 'Нет выбранных модов для удаления')}
+    // Update existing list rows if excluding one copy cleared a dangerous duplicate group
+    if (modCheckDeleteConfirmList) {
+      modCheckDeleteConfirmList.querySelectorAll('.modcheck-delete-confirm-item.is-dangerous-dup').forEach(el => {
+        const nk = el.dataset.normKey || '';
+        if (!dangerousNormKeySet.has(nk)) {
+          el.classList.remove('is-dangerous-dup');
+          const warnBadge = el.querySelector('.modcheck-delete-confirm-badge-warn');
+          if (warnBadge) warnBadge.remove();
+        }
+      });
+    }
+
+    return dangerousNormKeySet;
+  }
+
+  function getDuplicateBadgeTooltip(item) {
+    if (!item) return '';
+    const selfNormPath = normPath(item.file_path || '');
+    const selfSubNorm = (item.submod_name || '').toLowerCase().trim();
+    const selfIdx = (item.submod_index !== undefined && item.submod_index !== null) ? String(item.submod_index) : '';
+
+    const partners = [];
+    const seenPartner = new Set();
+
+    const addPartner = (filePath, isMerged, submodName, displayName, subIdx) => {
+      if (!filePath) return;
+      const np = normPath(filePath);
+      const sn = (submodName || '').toLowerCase().trim();
+      const sIdxStr = (subIdx !== undefined && subIdx !== null) ? String(subIdx) : '';
+      // Skip self reference
+      if (np === selfNormPath) {
+        if (!item.is_merged && !isMerged) return;
+        if (item.is_merged && isMerged && sn === selfSubNorm && (!sIdxStr || !selfIdx || sIdxStr === selfIdx)) return;
+      }
+      const pKey = `${np}:::${isMerged ? '1' : '0'}:::${sn}:::${sIdxStr}`;
+      if (seenPartner.has(pKey)) return;
+      seenPartner.add(pKey);
+      partners.push({
+        file_path: filePath,
+        is_merged: Boolean(isMerged),
+        submod_name: submodName || null,
+        name: displayName || null,
+      });
+    };
+
+    if (item.dup_target_file) {
+      addPartner(
+        item.dup_target_file,
+        item.dup_target_is_merged,
+        item.dup_target_submod,
+        item.dup_target_name,
+        item.dup_target_submod_index
+      );
+    }
+
+    const lookupKey = item.key || ((item.is_merged && item.submod_name) ? `${item.file_path}:::${item.submod_name}` : item.file_path);
+    const info = lookupKey ? getModInfoByKey(lookupKey) : null;
+    if (info) {
+      if (info.dup_target_file) {
+        addPartner(info.dup_target_file, info.dup_target_is_merged, info.dup_target_submod, info.dup_target_name, null);
+      }
+      if (Array.isArray(info.issues)) {
+        for (let i = 0; i < info.issues.length; i++) {
+          const iss = info.issues[i];
+          if (iss && iss.type === 'duplicate' && !iss.is_collision && iss.dup_target_file) {
+            addPartner(iss.dup_target_file, iss.dup_target_is_merged, iss.dup_target_submod, iss.dup_target_name, iss.dup_target_submod_index);
+          }
+        }
+      }
+    }
+
+    if (partners.length === 0) return '';
+
+    const primary = partners[0];
+    const packName = primary.file_path.split(/[\\/]/).pop() || primary.name || primary.file_path;
+    let msg = '';
+    if (primary.is_merged && primary.submod_name && normPath(primary.file_path) === selfNormPath) {
+      msg = t(
+        'modcheck.dup_tooltip_intra',
+        { submod: primary.submod_name, pack: packName, path: primary.file_path },
+        `Повторная копия подмода «${primary.submod_name}» в том же Merge-паке «${packName}»\nРасположение: ${primary.file_path}`
+      );
+    } else if (primary.is_merged && primary.submod_name) {
+      msg = t(
+        'modcheck.dup_tooltip_submod',
+        { submod: primary.submod_name, pack: packName, path: primary.file_path },
+        `Дубликат подмода «${primary.submod_name}» (в «${packName}»)\nРасположение: ${primary.file_path}`
+      );
+    } else {
+      const fName = packName || primary.name || primary.file_path;
+      msg = t(
+        'modcheck.dup_tooltip_file',
+        { name: fName, path: primary.file_path },
+        `Дубликат файла «${fName}»\nРасположение: ${primary.file_path}`
+      );
+    }
+
+    if (partners.length > 1) {
+      msg += t('modcheck.dup_tooltip_more', { count: partners.length - 1 }, `\nИ ещё копий: ${partners.length - 1}`);
+    }
+    return msg;
+  }
+
+  function buildDeleteConfirmItemHtml(item, dangerousNormKeySet, confirmUid) {
+    let icon = '📄';
+    if (item.is_merged) icon = '👗';
+    else if ((item.file_name || '').toLowerCase().endsWith('.ts4script')) icon = '📜';
+
+    const subName = item.submod_name || item.display_name || item.name || '';
+    const packName = item.file_name || (item.file_path ? item.file_path.split(/[\\/]/).pop() : '');
+    const displayName = item.is_merged ? (subName || packName) : (packName || item.file_path);
+
+    let mergeBadge = '';
+    let pathHtml = '';
+    let nameInnerHtml = '';
+    if (item.is_merged) {
+      mergeBadge = `<span class="modcheck-delete-confirm-badge-merge">${escapeHtml(t('modcheck.badge_merge_pack', {}, 'Merge-пак'))}</span>`;
+      const inPackText = t('modcheck.delete_modal_in_pack', { file: packName }, `внутри «${packName}»`);
+      pathHtml = `<div class="modcheck-delete-confirm-path" title="${escapeHtml(item.file_path)}">📦 <span class="modcheck-delete-pack-in">${escapeHtml(inPackText)}</span> · ${escapeHtml(item.file_path)}</div>`;
+      const subLabel = t('modcheck.submod_label', {}, 'Подмод:');
+      nameInnerHtml = `<span class="modcheck-delete-confirm-name" title="${escapeHtml(displayName)}"><span class="modcheck-delete-submod-label">${escapeHtml(subLabel)}</span><strong class="modcheck-delete-submod-title">${escapeHtml(displayName)}</strong></span>`;
+    } else {
+      pathHtml = `<div class="modcheck-delete-confirm-path" title="${escapeHtml(item.file_path)}">${escapeHtml(item.file_path)}</div>`;
+      nameInnerHtml = `<span class="modcheck-delete-confirm-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>`;
+    }
+
+    const dupTooltip = getDuplicateBadgeTooltip(item);
+    const normKey = getPendingDeleteItemNormKey(item);
+    const isDangerousDup = dangerousNormKeySet.has(normKey);
+    let dupWarnBadge = '';
+    if (isDangerousDup) {
+      const baseWarnTip = t('modcheck.badge_all_copies_tooltip', {}, 'Выбраны все существующие копии мода — удаление приведет к полному исчезновению мода');
+      const warnTip = dupTooltip ? `${baseWarnTip}\n${dupTooltip}` : baseWarnTip;
+      dupWarnBadge = `<span class="modcheck-delete-confirm-badge-warn" style="background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; cursor: help;" title="${escapeHtml(warnTip)}">${escapeHtml(t('modcheck.badge_all_copies_selected', {}, '⚠️ Оригинал и дубликат (полное удаление)'))}</span>`;
+    }
+
+    let catBadges = '';
+    if (item.problemCategories && item.problemCategories.length > 0) {
+      catBadges = item.problemCategories.slice(0, 2).map(c => {
+        const isDupBadge = dupTooltip && /дубликат|duplicate/i.test(String(c));
+        const titleAttr = isDupBadge ? ` title="${escapeHtml(dupTooltip)}"` : '';
+        return `<span class="modcheck-delete-confirm-badge-cat"${titleAttr}>${escapeHtml(c)}</span>`;
+      }).join(' ');
+    }
+    if (dupWarnBadge) {
+      catBadges = catBadges ? `${dupWarnBadge} ${catBadges}` : dupWarnBadge;
+    }
+
+    let sizeText = '';
+    if (item.is_merged) {
+      const pkFmt = item.file_size_formatted || (item.file_size ? formatModFileSize(item.file_size) : '');
+      const smFmt = item.submod_size_formatted || (item.submod_size ? formatModFileSize(item.submod_size) : '');
+      if (smFmt) {
+        sizeText = pkFmt ? `${smFmt} (${t('modcheck.size_pack_label', {}, 'пак')}: ${pkFmt})` : smFmt;
+      } else if (pkFmt) {
+        sizeText = `(${t('modcheck.size_pack_label', {}, 'пак')}: ${pkFmt})`;
+      }
+    } else if (item.file_size_formatted || item.file_size) {
+      sizeText = item.file_size_formatted || formatModFileSize(item.file_size);
+    }
+    const sizeHtml = sizeText
+      ? `<span class="modcheck-delete-confirm-size">${escapeHtml(sizeText)}</span>`
+      : '';
+
+    return `
+      <div class="modcheck-delete-confirm-item${isDangerousDup ? ' is-dangerous-dup' : ''}" data-uid="${confirmUid}" data-norm-key="${escapeHtml(normKey)}">
+        <span class="modcheck-delete-confirm-icon">${icon}</span>
+        <div class="modcheck-delete-confirm-info">
+          <div class="modcheck-delete-confirm-name-row">
+            ${nameInnerHtml}
+            ${mergeBadge}
+            ${catBadges}
+          </div>
+          ${pathHtml}
         </div>
-      `;
+        ${sizeHtml}
+        <button type="button" class="modcheck-delete-confirm-remove-btn" data-remove-key="${escapeHtml(item.key || '')}" data-uid="${confirmUid}" title="${escapeHtml(t('modcheck.delete_modal_exclude_item', {}, 'Исключить из удаления'))}">&times;</button>
+      </div>
+    `;
+  }
+
+  function renderDeleteConfirmEmptyState() {
+    if (!modCheckDeleteConfirmList) return;
+    modCheckDeleteConfirmList.innerHTML = `
+      <div style="padding: 24px; text-align: center; color: var(--text-muted, #94a3b8); font-size: 13px;">
+        ${t('modcheck.delete_modal_empty', {}, 'Нет выбранных модов для удаления')}
+      </div>
+    `;
+  }
+
+  function renderDeleteConfirmList() {
+    if (!modCheckDeleteConfirmList) return;
+    const renderToken = ++deleteConfirmRenderToken;
+    const dangerousNormKeySet = refreshDeleteConfirmHeaderAndWarnings();
+    const totalCount = pendingDeleteItems.length;
+
+    if (totalCount === 0) {
+      renderDeleteConfirmEmptyState();
       return;
     }
 
-    const MAX_DELETE_PREVIEW = 200;
-    const previewCount = Math.min(totalCount, MAX_DELETE_PREVIEW);
-    const parts = [];
-    for (let idx = 0; idx < previewCount; idx++) {
-      const item = pendingDeleteItems[idx];
-      let icon = '📄';
-      if (item.is_merged) icon = '👗';
-      else if ((item.file_name || '').toLowerCase().endsWith('.ts4script')) icon = '📜';
-
-      const subName = item.submod_name || item.display_name || item.name || '';
-      const packName = item.file_name || (item.file_path ? item.file_path.split(/[\\/]/).pop() : '');
-      const displayName = item.is_merged ? (subName || packName) : (packName || item.file_path);
-
-      let mergeBadge = '';
-      let pathHtml = '';
-      let nameInnerHtml = '';
-      if (item.is_merged) {
-        mergeBadge = `<span class="modcheck-delete-confirm-badge-merge">${escapeHtml(t('modcheck.badge_merge_pack', {}, 'Merge-пак'))}</span>`;
-        const inPackText = t('modcheck.delete_modal_in_pack', { file: packName }, `внутри «${packName}»`);
-        pathHtml = `<div class="modcheck-delete-confirm-path" title="${escapeHtml(item.file_path)}">📦 <span class="modcheck-delete-pack-in">${escapeHtml(inPackText)}</span> · ${escapeHtml(item.file_path)}</div>`;
-        const subLabel = t('modcheck.submod_label', {}, 'Подмод:');
-        nameInnerHtml = `<span class="modcheck-delete-confirm-name" title="${escapeHtml(displayName)}"><span class="modcheck-delete-submod-label">${escapeHtml(subLabel)}</span><strong class="modcheck-delete-submod-title">${escapeHtml(displayName)}</strong></span>`;
-      } else {
-        pathHtml = `<div class="modcheck-delete-confirm-path" title="${escapeHtml(item.file_path)}">${escapeHtml(item.file_path)}</div>`;
-        nameInnerHtml = `<span class="modcheck-delete-confirm-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>`;
+    const snapshot = pendingDeleteItems.slice();
+    for (let i = 0; i < snapshot.length; i++) {
+      if (!deleteConfirmUidByItem.has(snapshot[i])) {
+        deleteConfirmUidByItem.set(snapshot[i], nextDeleteConfirmUid++);
       }
-
-      const itK = item.key || (item.is_merged && item.submod_name ? `${item.file_path}:::${item.submod_name}` : item.file_path);
-      const isDangerousDup = dangerousNormKeySet.has((itK || '').replace(/\\/g, '/').toLowerCase().trim());
-      let dupWarnBadge = '';
-      if (isDangerousDup) {
-        dupWarnBadge = `<span class="modcheck-delete-confirm-badge-warn" style="background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;" title="${escapeHtml(t('modcheck.badge_all_copies_tooltip', {}, 'Выбраны все существующие копии мода — удаление приведет к полному исчезновению мода'))}">${escapeHtml(t('modcheck.badge_all_copies_selected', {}, '⚠️ Оригинал и дубликат (полное удаление)'))}</span>`;
-      }
-
-      let catBadges = '';
-      if (item.problemCategories && item.problemCategories.length > 0) {
-        catBadges = item.problemCategories.slice(0, 2).map(c =>
-          `<span class="modcheck-delete-confirm-badge-cat">${escapeHtml(c)}</span>`
-        ).join(' ');
-      }
-      if (dupWarnBadge) {
-        catBadges = catBadges ? `${dupWarnBadge} ${catBadges}` : dupWarnBadge;
-      }
-
-      let sizeText = '';
-      if (item.is_merged) {
-        const pkFmt = item.file_size_formatted || (item.file_size ? formatModFileSize(item.file_size) : '');
-        const smFmt = item.submod_size_formatted || (item.submod_size ? formatModFileSize(item.submod_size) : '');
-        if (smFmt) {
-          sizeText = pkFmt ? `${smFmt} (${t('modcheck.size_pack_label', {}, 'пак')}: ${pkFmt})` : smFmt;
-        } else if (pkFmt) {
-          sizeText = `(${t('modcheck.size_pack_label', {}, 'пак')}: ${pkFmt})`;
-        }
-      } else if (item.file_size_formatted || item.file_size) {
-        sizeText = item.file_size_formatted || formatModFileSize(item.file_size);
-      }
-      const sizeHtml = sizeText
-        ? `<span class="modcheck-delete-confirm-size">${escapeHtml(sizeText)}</span>`
-        : '';
-
-      parts.push(`
-        <div class="modcheck-delete-confirm-item${isDangerousDup ? ' is-dangerous-dup' : ''}" data-idx="${idx}">
-          <span class="modcheck-delete-confirm-icon">${icon}</span>
-          <div class="modcheck-delete-confirm-info">
-            <div class="modcheck-delete-confirm-name-row">
-              ${nameInnerHtml}
-              ${mergeBadge}
-              ${catBadges}
-            </div>
-            ${pathHtml}
-          </div>
-          ${sizeHtml}
-          <button type="button" class="modcheck-delete-confirm-remove-btn" data-remove-key="${escapeHtml(item.key || '')}" data-idx="${idx}" title="${escapeHtml(t('modcheck.delete_modal_exclude_item', {}, 'Исключить из удаления'))}">&times;</button>
-        </div>
-      `);
     }
 
-    if (totalCount > MAX_DELETE_PREVIEW) {
-      const hiddenCount = totalCount - MAX_DELETE_PREVIEW;
-      parts.push(`
-        <div style="padding: 10px 14px; text-align: center; font-size: 12px; color: var(--text-muted, #94a3b8); border-top: 1px dashed rgba(255,255,255,0.1);">
-          ${escapeHtml(t('modcheck.delete_modal_more_items', { count: hiddenCount, total: totalCount }, `... и ещё ${hiddenCount} файлов (все ${totalCount} будут удалены)`))}
-        </div>
-      `);
+    const SYNC_CHUNK = 250;
+    const CHUNK_SIZE = 300;
+    const syncLimit = Math.min(snapshot.length, SYNC_CHUNK);
+    const initialParts = [];
+    for (let i = 0; i < syncLimit; i++) {
+      const it = snapshot[i];
+      initialParts.push(buildDeleteConfirmItemHtml(it, dangerousNormKeySet, deleteConfirmUidByItem.get(it)));
+    }
+    modCheckDeleteConfirmList.innerHTML = initialParts.join('');
+
+    if (snapshot.length <= SYNC_CHUNK) {
+      return;
     }
 
-    modCheckDeleteConfirmList.innerHTML = parts.join('');
+    let cursor = SYNC_CHUNK;
+    function appendNextChunk() {
+      if (renderToken !== deleteConfirmRenderToken || !modCheckDeleteConfirmList) return;
+      const activeSet = new Set(pendingDeleteItems);
+      const currentDangerousSet = getDangerousNormKeySet(lastRenderedDangerousDups);
+      const chunkParts = [];
+      const end = Math.min(snapshot.length, cursor + CHUNK_SIZE);
+      for (let i = cursor; i < end; i++) {
+        const it = snapshot[i];
+        if (!activeSet.has(it)) continue;
+        chunkParts.push(buildDeleteConfirmItemHtml(it, currentDangerousSet, deleteConfirmUidByItem.get(it)));
+      }
+      if (chunkParts.length > 0) {
+        modCheckDeleteConfirmList.insertAdjacentHTML('beforeend', chunkParts.join(''));
+      }
+      cursor = end;
+      if (cursor < snapshot.length) {
+        requestAnimationFrame(appendNextChunk);
+      }
+    }
+    requestAnimationFrame(appendNextChunk);
+  }
 
-    // Attach exclude/remove click listeners
-    modCheckDeleteConfirmList.querySelectorAll('.modcheck-delete-confirm-remove-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const removeKey = btn.dataset.removeKey;
-        const removeIdx = parseInt(btn.dataset.idx, 10);
-        if (removeKey) {
-          selectedModKeys.delete(removeKey);
-          updateBatchDeleteButton();
-          // Update table checkbox if visible
-          try {
-            const rowCheckbox = document.querySelector(`.mod-check-group-cb[data-mod-key="${CSS.escape(removeKey)}"], .mod-row-checkbox[data-mod-key="${CSS.escape(removeKey)}"]`);
-            if (rowCheckbox) rowCheckbox.checked = false;
-          } catch (ex) {
-            // ignore
-          }
+  function isCopyLikeFilename(name) {
+    if (!name) return false;
+    const stem = String(name).replace(/\.(package|ts4script)(off)?$/i, '').trim();
+    return /(\(\d+\)|\[\d+\]|[-_\s]+(copy|kopiya|копия|dup|duplicate)\b)/i.test(stem);
+  }
+
+  function getAutoDupStableKey(item) {
+    if (!item || !item.file_path) return '';
+    const nPath = normPath(item.file_path);
+    if (item.is_merged && item.submod_name) {
+      const idxPart = (item.submod_index !== undefined && item.submod_index !== null) ? String(item.submod_index) : '';
+      return `${nPath}:::${String(item.submod_name).toLowerCase().trim()}:::sub_${idxPart}`;
+    }
+    return nPath;
+  }
+
+  function pickPrimaryStandaloneDuplicate(copies) {
+    if (!Array.isArray(copies) || copies.length === 0) return null;
+    const sorted = copies.slice().sort((a, b) => {
+      const aWhite = whitelistedModKeys.has(a.file_path) ? 0 : 1;
+      const bWhite = whitelistedModKeys.has(b.file_path) ? 0 : 1;
+      if (aWhite !== bWhite) return aWhite - bWhite;
+
+      const aOff = /off$/i.test(a.file_path || '') ? 1 : 0;
+      const bOff = /off$/i.test(b.file_path || '') ? 1 : 0;
+      if (aOff !== bOff) return aOff - bOff;
+
+      const aCfg = (a.is_config_file || a.resource_type === 'Config') ? 0 : 1;
+      const bCfg = (b.is_config_file || b.resource_type === 'Config') ? 0 : 1;
+      if (aCfg !== bCfg) return aCfg - bCfg;
+
+      const aCopy = isCopyLikeFilename(a.file_name || a.file_path) ? 1 : 0;
+      const bCopy = isCopyLikeFilename(b.file_name || b.file_path) ? 1 : 0;
+      if (aCopy !== bCopy) return aCopy - bCopy;
+
+      const aDepth = String(a.file_path || '').split(/[\\/]/).length;
+      const bDepth = String(b.file_path || '').split(/[\\/]/).length;
+      if (aDepth !== bDepth) return aDepth - bDepth;
+
+      const aPrim = a.is_primary_clone ? 0 : 1;
+      const bPrim = b.is_primary_clone ? 0 : 1;
+      if (aPrim !== bPrim) return aPrim - bPrim;
+
+      const aLen = String(a.file_path || '').length;
+      const bLen = String(b.file_path || '').length;
+      if (aLen !== bLen) return aLen - bLen;
+
+      return String(a.file_path || '').localeCompare(String(b.file_path || ''));
+    });
+    return sorted[0];
+  }
+
+  function pickPrimaryMergeDuplicate(copies) {
+    if (!Array.isArray(copies) || copies.length === 0) return null;
+    const sorted = copies.slice().sort((a, b) => {
+      const aKey = `${a.file_path}:::${a.submod_name || ''}`;
+      const bKey = `${b.file_path}:::${b.submod_name || ''}`;
+      const aWhite = whitelistedModKeys.has(aKey) ? 0 : 1;
+      const bWhite = whitelistedModKeys.has(bKey) ? 0 : 1;
+      if (aWhite !== bWhite) return aWhite - bWhite;
+
+      const aOff = /off$/i.test(a.file_path || '') ? 1 : 0;
+      const bOff = /off$/i.test(b.file_path || '') ? 1 : 0;
+      if (aOff !== bOff) return aOff - bOff;
+
+      const aCopy = isCopyLikeFilename(a.file_name || a.file_path) ? 1 : 0;
+      const bCopy = isCopyLikeFilename(b.file_name || b.file_path) ? 1 : 0;
+      if (aCopy !== bCopy) return aCopy - bCopy;
+
+      const aPackSz = Number(a.file_size || 0);
+      const bPackSz = Number(b.file_size || 0);
+      if (aPackSz !== bPackSz) return bPackSz - aPackSz;
+
+      const aDepth = String(a.file_path || '').split(/[\\/]/).length;
+      const bDepth = String(b.file_path || '').split(/[\\/]/).length;
+      if (aDepth !== bDepth) return aDepth - bDepth;
+
+      const aLen = String(a.file_path || '').length;
+      const bLen = String(b.file_path || '').length;
+      if (aLen !== bLen) return aLen - bLen;
+
+      const cmp = String(a.file_path || '').localeCompare(String(b.file_path || ''));
+      if (cmp !== 0) return cmp;
+      return Number(a.submod_index || 0) - Number(b.submod_index || 0);
+    });
+    return sorted[0];
+  }
+
+  /**
+   * Collects strictly safe duplicates with 100% identical byte size:
+   * - standaloneItems: dup_md5_* groups (exact byte size + MD5 hash)
+   * - intraItems: Merge Pack submod duplicates with exact submod_size match (both intra-pack dup_intra_* and cross-pack dup_sub_*)
+   */
+  function collectSafeAutoDeleteDuplicates() {
+    const standaloneByGroup = new Map();
+    const crossMergeByGroup = new Map();
+    const intraByGroup = new Map();
+    const exactCatLabel = t('modcheck.auto_dedup_cat_exact', {}, '100% дубликат');
+    const intraCatLabel = t('modcheck.auto_dedup_cat_intra', {}, 'Дубликат в Merge-паке (100%)');
+    const crossMergeCatLabel = t('modcheck.auto_dedup_cat_cross_merge', {}, 'Дубликат между Merge-паками (100%)');
+
+    (currentIssues || []).forEach(iss => {
+      if (!iss || iss.type !== 'duplicate' || iss.is_collision || !iss.file_path) return;
+      const gid = (iss.dup_group_id || '').trim().toLowerCase();
+      if (!gid) return;
+
+      if (!iss.is_merged && (iss.is_exact_md5 || gid.startsWith('dup_md5_'))) {
+        let mapForGid = standaloneByGroup.get(gid);
+        if (!mapForGid) {
+          mapForGid = new Map();
+          standaloneByGroup.set(gid, mapForGid);
         }
-        if (!isNaN(removeIdx) && removeIdx >= 0 && removeIdx < pendingDeleteItems.length) {
-          pendingDeleteItems.splice(removeIdx, 1);
+        const np = normPath(iss.file_path);
+        if (!mapForGid.has(np)) {
+          mapForGid.set(np, iss);
         }
-        renderDeleteConfirmList();
+      } else if (
+        iss.is_merged &&
+        gid.startsWith('dup_intra_') &&
+        iss.submod_name &&
+        iss.submod_index !== undefined &&
+        iss.submod_index !== null &&
+        iss.can_delete_submod
+      ) {
+        const modKey = `${iss.file_path}:::${iss.submod_name}`;
+        if (whitelistedModKeys.has(modKey)) return;
+        let mapForGid = intraByGroup.get(gid);
+        if (!mapForGid) {
+          mapForGid = new Map();
+          intraByGroup.set(gid, mapForGid);
+        }
+        const subKey = `${normPath(iss.file_path)}:::${iss.submod_index}`;
+        if (!mapForGid.has(subKey)) {
+          mapForGid.set(subKey, iss);
+        }
+      } else if (
+        iss.is_merged &&
+        gid.startsWith('dup_sub_') &&
+        iss.submod_name &&
+        iss.can_delete_submod
+      ) {
+        let mapForGid = crossMergeByGroup.get(gid);
+        if (!mapForGid) {
+          mapForGid = new Map();
+          crossMergeByGroup.set(gid, mapForGid);
+        }
+        const packSubKey = `${normPath(iss.file_path)}:::${String(iss.submod_name).toLowerCase().trim()}`;
+        if (!mapForGid.has(packSubKey)) {
+          mapForGid.set(packSubKey, iss);
+        }
+      }
+    });
+
+    const standaloneItems = [];
+    let standaloneBytes = 0;
+    let cleanedStandaloneGroups = 0;
+
+    standaloneByGroup.forEach(copiesMap => {
+      const copies = Array.from(copiesMap.values());
+      if (copies.length < 2) return;
+
+      const keepItem = pickPrimaryStandaloneDuplicate(copies);
+      if (!keepItem) return;
+      const keepBytes = Number(keepItem.file_size || 0);
+      if (keepBytes <= 0) return;
+
+      const groupToDelete = [];
+      let keptCount = 0;
+      for (let i = 0; i < copies.length; i++) {
+        const c = copies[i];
+        if (c === keepItem || whitelistedModKeys.has(c.file_path) || c.is_config_file || c.resource_type === 'Config') {
+          keptCount++;
+          continue;
+        }
+        const cBytes = Number(c.file_size || 0);
+        if (cBytes > 0 && cBytes === keepBytes) {
+          groupToDelete.push(c);
+        } else {
+          keptCount++;
+        }
+      }
+
+      // Hard safety invariant: always keep at least 1 copy in every group
+      if (keptCount < 1 || groupToDelete.length === 0) return;
+
+      cleanedStandaloneGroups++;
+      groupToDelete.forEach(c => {
+        const b = Number(c.file_size || 0);
+        standaloneBytes += b;
+        standaloneItems.push({
+          key: c.file_path,
+          file_path: c.file_path,
+          file_name: c.file_name || (c.file_path ? c.file_path.split(/[\\/]/).pop() : ''),
+          is_merged: false,
+          submod_name: null,
+          submod_index: null,
+          problemCategories: [exactCatLabel],
+          file_size: b,
+          file_size_formatted: c.file_size_formatted || formatModFileSize(b),
+          dup_target_file: keepItem.file_path,
+          dup_target_name: keepItem.file_name || (keepItem.file_path ? keepItem.file_path.split(/[\\/]/).pop() : ''),
+          dup_target_is_merged: false,
+          dup_target_submod: null,
+        });
       });
     });
+
+    const intraItems = [];
+    let intraBytes = 0;
+    let cleanedIntraGroups = 0;
+    const crossDeletedFullKeys = new Set();
+    const addedMergeStableKeys = new Set();
+
+    // Cross-Merge-pack duplicates (exact submod_size match across different Merge packs)
+    crossMergeByGroup.forEach(copiesMap => {
+      const copies = Array.from(copiesMap.values());
+      if (copies.length < 2) return;
+
+      const keepItem = pickPrimaryMergeDuplicate(copies);
+      if (!keepItem) return;
+      const keepSubBytes = Number(keepItem.submod_size || 0);
+      if (keepSubBytes <= 0) return;
+
+      const groupToDelete = [];
+      let keptCount = 0;
+      for (let i = 0; i < copies.length; i++) {
+        const c = copies[i];
+        const cModKey = `${c.file_path}:::${c.submod_name}`;
+        if (c === keepItem || whitelistedModKeys.has(cModKey)) {
+          keptCount++;
+          continue;
+        }
+        const cSubBytes = Number(c.submod_size || 0);
+        if (cSubBytes > 0 && cSubBytes === keepSubBytes) {
+          groupToDelete.push(c);
+        } else {
+          keptCount++;
+        }
+      }
+
+      if (keptCount < 1 || groupToDelete.length === 0) return;
+
+      cleanedIntraGroups++;
+      groupToDelete.forEach(c => {
+        const sb = Number(c.submod_size || 0);
+        const sIdx = (c.submod_index !== undefined && c.submod_index !== null) ? c.submod_index : null;
+        if (sIdx === null) {
+          crossDeletedFullKeys.add(`${normPath(c.file_path)}:::${String(c.submod_name).toLowerCase().trim()}`);
+        }
+        const entry = {
+          key: `${c.file_path}:::${c.submod_name}`,
+          file_path: c.file_path,
+          file_name: c.file_name || (c.file_path ? c.file_path.split(/[\\/]/).pop() : ''),
+          is_merged: true,
+          submod_name: c.submod_name,
+          submod_index: sIdx,
+          submod_size: sb,
+          submod_size_formatted: c.submod_size_formatted || formatModFileSize(sb),
+          file_size: Number(c.file_size || 0),
+          file_size_formatted: c.file_size_formatted || '',
+          problemCategories: [crossMergeCatLabel],
+          dup_target_file: keepItem.file_path,
+          dup_target_name: keepItem.file_name || (keepItem.file_path ? keepItem.file_path.split(/[\\/]/).pop() : ''),
+          dup_target_is_merged: true,
+          dup_target_submod: keepItem.submod_name,
+          dup_target_submod_index: keepItem.submod_index !== undefined ? keepItem.submod_index : null,
+        };
+        const sk = getAutoDupStableKey(entry);
+        if (!addedMergeStableKeys.has(sk)) {
+          addedMergeStableKeys.add(sk);
+          intraBytes += sb;
+          intraItems.push(entry);
+        }
+      });
+    });
+
+    // Intra-Merge-pack duplicates (same submod repeated inside the same Merge pack)
+    intraByGroup.forEach(copiesMap => {
+      const copies = Array.from(copiesMap.values()).sort(
+        (a, b) => Number(a.submod_index) - Number(b.submod_index)
+      );
+      if (copies.length < 2) return;
+
+      const keepItem = copies[0];
+      const keepSubBytes = Number(keepItem.submod_size || 0);
+      if (keepSubBytes <= 0) return;
+
+      const groupToDelete = [];
+      let keptCount = 1; // keepItem always stays
+      for (let i = 1; i < copies.length; i++) {
+        const c = copies[i];
+        if (Number(c.submod_index) === Number(keepItem.submod_index)) {
+          continue;
+        }
+        const cSubBytes = Number(c.submod_size || 0);
+        if (cSubBytes > 0 && cSubBytes === keepSubBytes) {
+          groupToDelete.push(c);
+        } else {
+          keptCount++;
+        }
+      }
+
+      if (keptCount < 1 || groupToDelete.length === 0) return;
+
+      cleanedIntraGroups++;
+      groupToDelete.forEach(c => {
+        const packSubKey = `${normPath(c.file_path)}:::${String(c.submod_name).toLowerCase().trim()}`;
+        if (crossDeletedFullKeys.has(packSubKey)) return;
+        const sb = Number(c.submod_size || 0);
+        const entry = {
+          key: `${c.file_path}:::${c.submod_name}`,
+          file_path: c.file_path,
+          file_name: c.file_name || (c.file_path ? c.file_path.split(/[\\/]/).pop() : ''),
+          is_merged: true,
+          submod_name: c.submod_name,
+          submod_index: c.submod_index,
+          submod_size: sb,
+          submod_size_formatted: c.submod_size_formatted || formatModFileSize(sb),
+          file_size: Number(c.file_size || 0),
+          file_size_formatted: c.file_size_formatted || '',
+          problemCategories: [intraCatLabel],
+          dup_target_file: keepItem.file_path,
+          dup_target_name: keepItem.file_name || (keepItem.file_path ? keepItem.file_path.split(/[\\/]/).pop() : ''),
+          dup_target_is_merged: true,
+          dup_target_submod: keepItem.submod_name,
+          dup_target_submod_index: keepItem.submod_index,
+        };
+        const sk = getAutoDupStableKey(entry);
+        if (!addedMergeStableKeys.has(sk)) {
+          addedMergeStableKeys.add(sk);
+          intraBytes += sb;
+          intraItems.push(entry);
+        }
+      });
+    });
+
+    const totalDupGroups = getCachedActiveDuplicateClusters().length;
+    return {
+      standaloneItems,
+      standaloneBytes,
+      cleanedStandaloneGroups,
+      intraItems,
+      intraBytes,
+      cleanedIntraGroups,
+      totalDupGroups,
+    };
+  }
+
+  function getCachedAutoDedupStats() {
+    const lang = (window.i18n && typeof window.i18n.getCurrentLanguage === 'function')
+      ? window.i18n.getCurrentLanguage()
+      : (document.documentElement.lang || '');
+    const cacheKey = `${issuesDataVersion}|${whitelistVersion}|${lang}`;
+    if (cachedAutoDedupState.key === cacheKey && cachedAutoDedupState.result) {
+      return cachedAutoDedupState.result;
+    }
+    const result = collectSafeAutoDeleteDuplicates();
+    cachedAutoDedupState = { key: cacheKey, result };
+    return result;
+  }
+
+  function updateAutoDedupToolbarButton() {
+    if (!btnModCheckAutoDeleteDuplicates) return;
+    const stats = getCachedAutoDedupStats();
+    const standaloneCnt = stats.standaloneItems.length;
+    const intraCnt = stats.intraItems.length;
+    const totalAvail = standaloneCnt + intraCnt;
+
+    btnModCheckAutoDeleteDuplicates.disabled = (totalAvail === 0);
+    if (modCheckAutoDedupBadge) {
+      if (standaloneCnt > 0) {
+        modCheckAutoDedupBadge.textContent = `${standaloneCnt} · ${formatModFileSize(stats.standaloneBytes)}`;
+      } else if (intraCnt > 0) {
+        modCheckAutoDedupBadge.textContent = `Merge: ${intraCnt} · ${formatModFileSize(stats.intraBytes)}`;
+      } else {
+        modCheckAutoDedupBadge.textContent = '0';
+      }
+    }
+    btnModCheckAutoDeleteDuplicates.title = totalAvail > 0
+      ? t('modcheck.btn_auto_dedup_tooltip', {}, 'Безопасно удалить только 100% совпадающие по размеру и содержимому копии (по 1 оригиналу каждого мода сохранится)')
+      : t('modcheck.btn_auto_dedup_empty_tooltip', {}, 'Нет безопасных 100% дубликатов по точному размеру (остались только отличающиеся по размеру или Merge-паки)');
+  }
+
+  function buildAutoDedupPendingItems(autoDup) {
+    if (!autoDup || !autoDup.stats) return [];
+    const excluded = autoDup.excludedKeys || new Set();
+    const raw = autoDup.includeIntra
+      ? autoDup.stats.standaloneItems.concat(autoDup.stats.intraItems)
+      : autoDup.stats.standaloneItems.slice();
+    return raw.filter(it => !excluded.has(getAutoDupStableKey(it)));
+  }
+
+  async function runBatchDeleteRequest(confirmedItems, backupDir) {
+    const stillDangerous = (confirmedItems === pendingDeleteItems && Array.isArray(lastRenderedDangerousDups))
+      ? lastRenderedDangerousDups
+      : getDangerousDuplicateDeletions(confirmedItems);
+    const isConfirmed = Boolean(cbModCheckConfirmAllDupsDelete && cbModCheckConfirmAllDupsDelete.checked);
+    if (stillDangerous.length > 0 && !isConfirmed) {
+      if (window.showToast) {
+        window.showToast(t('modcheck.warn_both_orig_dup_selected_toast', { count: stillDangerous.length }, `⚠️ Внимание: для ${stillDangerous.length} модов выбраны и оригинал, и дубликат! Проверьте список перед удалением.`), 'warning');
+      }
+      return;
+    }
+    const payload = confirmedItems.map(i => ({
+      file_path: i.file_path,
+      is_merged: i.is_merged,
+      submod_name: i.submod_name,
+      submod_index: i.submod_index !== undefined ? i.submod_index : null
+    }));
+
+    try {
+      setDeleteModalLoadingState(true);
+      startDeleteProgressPolling(payload.length);
+      const res = await fetch('/api/mods/checker/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'batch_delete', items: payload, backup_dir: backupDir })
+      });
+      const data = await res.json();
+      stopDeleteProgressPolling();
+      if (data.success) {
+        if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
+        updateDeleteModalProgress(payload.length, payload.length, '');
+        const itemsToPrune = Array.isArray(data.deleted_items) ? data.deleted_items : confirmedItems;
+        removeDeletedItemsBatchFromState(itemsToPrune);
+        const delCount = data.deleted_count != null ? data.deleted_count : itemsToPrune.length;
+        const errCount = Array.isArray(data.errors) ? data.errors.length : 0;
+        if (errCount > 0) {
+          if (window.showToast) {
+            window.showToast(
+              t('modcheck.batch_delete_partial_error', { deleted: delCount, failed: errCount }, `Удалено: ${delCount}, не удалось удалить: ${errCount}`),
+              'warning'
+            );
+          }
+        } else if (data.backed_up_count > 0 && data.backup_dir) {
+          if (window.showToast) {
+            window.showToast(t('modcheck.backup_saved_toast', { count: delCount, folder: data.backup_dir }, `Удалено: ${delCount}. Бэкап сохранен в: ${data.backup_dir}`), 'success');
+          }
+        } else if (window.showToast) {
+          window.showToast(t('modcheck.batch_deleted_toast', { count: delCount }, `Удалено модов: ${delCount}`), 'success');
+        }
+        closeModCheckDeleteConfirmModal(true);
+        loadResults();
+      } else if (window.showToast) {
+        window.showToast(data.error || t('modcheck.delete_failed', {}, 'Ошибка пакетного удаления'), 'error');
+      }
+    } catch (e) {
+      console.error('[ModCheck] Error during batch delete:', e);
+      if (window.showToast) {
+        window.showToast(String(e && e.message ? e.message : e), 'error');
+      }
+    } finally {
+      setDeleteModalLoadingState(false);
+    }
+  }
+
+  function executeAutoDeleteDuplicates() {
+    const stats = collectSafeAutoDeleteDuplicates();
+    if (stats.standaloneItems.length === 0 && stats.intraItems.length === 0) {
+      if (window.showToast) {
+        window.showToast(t('modcheck.auto_dedup_no_items_toast', {}, 'Нет безопасных дубликатов со 100% совпадением размера'), 'info');
+      }
+      return;
+    }
+
+    const autoDup = {
+      stats,
+      includeIntra: false,
+      excludedKeys: new Set(),
+    };
+    const initialItems = buildAutoDedupPendingItems(autoDup);
+
+    openModCheckDeleteConfirmModal(
+      initialItems,
+      async (confirmedItems, backupDir) => {
+        await runBatchDeleteRequest(confirmedItems, backupDir);
+      },
+      {
+        title: t('modcheck.auto_dedup_modal_title', {}, 'Автоудаление 100% дубликатов'),
+        heading: t('modcheck.auto_dedup_modal_heading', {}, 'Удалить точные дубликаты, совпадающие на 100% по размеру?'),
+        warning: t('modcheck.auto_dedup_modal_warning', {}, '🛡️ Безопасный режим: по каждому моду сохраняется 1 оригинал. Отличающиеся по размеру версии и спорные файлы пропущены.'),
+        confirmBtnText: t('modcheck.auto_dedup_confirm_btn', {}, 'Удалить дубликаты'),
+        autoDup,
+      }
+    );
   }
 
   function executeBatchDelete() {
@@ -5679,66 +6568,7 @@
     if (itemsToDelete.length === 0) return;
 
     openModCheckDeleteConfirmModal(itemsToDelete, async (confirmedItems, backupDir) => {
-      const stillDangerous = (confirmedItems === pendingDeleteItems && Array.isArray(lastRenderedDangerousDups))
-        ? lastRenderedDangerousDups
-        : getDangerousDuplicateDeletions(confirmedItems);
-      const isConfirmed = Boolean(cbModCheckConfirmAllDupsDelete && cbModCheckConfirmAllDupsDelete.checked);
-      if (stillDangerous.length > 0 && !isConfirmed) {
-        if (window.showToast) {
-          window.showToast(t('modcheck.warn_both_orig_dup_selected_toast', { count: stillDangerous.length }, `⚠️ Внимание: для ${stillDangerous.length} модов выбраны и оригинал, и дубликат! Проверьте список перед удалением.`), 'warning');
-        }
-        return;
-      }
-      const payload = confirmedItems.map(i => ({
-        file_path: i.file_path,
-        is_merged: i.is_merged,
-        submod_name: i.submod_name,
-        submod_index: i.submod_index !== undefined ? i.submod_index : null
-      }));
-
-      try {
-        setDeleteModalLoadingState(true);
-        startDeleteProgressPolling(payload.length);
-        const res = await fetch('/api/mods/checker/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'batch_delete', items: payload, backup_dir: backupDir })
-        });
-        const data = await res.json();
-        stopDeleteProgressPolling();
-        if (data.success) {
-          updateDeleteModalProgress(payload.length, payload.length, '');
-          const itemsToPrune = Array.isArray(data.deleted_items) ? data.deleted_items : confirmedItems;
-          removeDeletedItemsBatchFromState(itemsToPrune);
-          const delCount = data.deleted_count != null ? data.deleted_count : itemsToPrune.length;
-          const errCount = Array.isArray(data.errors) ? data.errors.length : 0;
-          if (errCount > 0) {
-            if (window.showToast) {
-              window.showToast(
-                t('modcheck.batch_delete_partial_error', { deleted: delCount, failed: errCount }, `Удалено: ${delCount}, не удалось удалить: ${errCount}`),
-                'warning'
-              );
-            }
-          } else if (data.backed_up_count > 0 && data.backup_dir) {
-            if (window.showToast) {
-              window.showToast(t('modcheck.backup_saved_toast', { count: delCount, folder: data.backup_dir }, `Удалено: ${delCount}. Бэкап сохранен в: ${data.backup_dir}`), 'success');
-            }
-          } else if (window.showToast) {
-            window.showToast(t('modcheck.batch_deleted_toast', { count: delCount }, `Удалено модов: ${delCount}`), 'success');
-          }
-          closeModCheckDeleteConfirmModal(true);
-          loadResults();
-        } else if (window.showToast) {
-          window.showToast(data.error || t('modcheck.delete_failed', {}, 'Ошибка пакетного удаления'), 'error');
-        }
-      } catch (e) {
-        console.error('[ModCheck] Error during batch delete:', e);
-        if (window.showToast) {
-          window.showToast(String(e && e.message ? e.message : e), 'error');
-        }
-      } finally {
-        setDeleteModalLoadingState(false);
-      }
+      await runBatchDeleteRequest(confirmedItems, backupDir);
     });
   }
 
@@ -6109,6 +6939,7 @@
           }
 
           if (success) {
+            if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
             removeDeletedItemsBatchFromState(confirmedItems);
             if (window.showToast) {
               const first = confirmedItems[0];
@@ -6152,6 +6983,7 @@
             });
             const data = await res.json();
             if (data.success) {
+              if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
               if (window.showToast) window.showToast(t('modcheck.disabled_toast', {}, 'Статус мода изменен'), 'info');
               loadResults();
             }
@@ -6210,6 +7042,7 @@
               });
               const data = await res.json();
               if (data.success) {
+                if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
                 removeDeletedItemFromState(modItem.file_path, modItem.submod_name, modItem.submod_index);
                 if (data.backed_up && backupDir) {
                   if (window.showToast) window.showToast(t('modcheck.backup_saved_toast', { count: 1, folder: backupDir }, `Подмод удален. Бэкап сохранен в: ${backupDir}`), 'success');
@@ -6258,6 +7091,7 @@
               });
               const data = await res.json();
               if (data.success) {
+                if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
                 removeDeletedItemFromState(modItem.file_path, null);
                 if (data.backed_up && backupDir) {
                   if (window.showToast) window.showToast(t('modcheck.backup_saved_toast', { count: 1, folder: backupDir }, `Мод удален. Бэкап сохранен в: ${backupDir}`), 'success');
@@ -6283,6 +7117,42 @@
       });
     }
 
+    if (modCheckDeleteConfirmList && !modCheckDeleteConfirmList.dataset.delegatedRemoveBound) {
+      modCheckDeleteConfirmList.dataset.delegatedRemoveBound = '1';
+      modCheckDeleteConfirmList.addEventListener('click', (e) => {
+        const btn = e.target.closest('.modcheck-delete-confirm-remove-btn');
+        if (!btn || isDeleteInProgress) return;
+        e.stopPropagation();
+        const removeKey = btn.dataset.removeKey;
+        const uid = Number(btn.dataset.uid);
+        const isAutoDupMode = Boolean(pendingDeleteOptions && pendingDeleteOptions.autoDup);
+        if (removeKey && !isAutoDupMode) {
+          selectedModKeys.delete(removeKey);
+          updateBatchDeleteButton();
+          try {
+            const rowCheckbox = document.querySelector(`.mod-check-group-cb[data-mod-key="${CSS.escape(removeKey)}"], .mod-row-checkbox[data-mod-key="${CSS.escape(removeKey)}"]`);
+            if (rowCheckbox) rowCheckbox.checked = false;
+          } catch (ex) {
+            // ignore
+          }
+        }
+        if (!Number.isNaN(uid)) {
+          const removeIdx = pendingDeleteItems.findIndex(it => deleteConfirmUidByItem.get(it) === uid);
+          if (removeIdx >= 0) {
+            const [removedItem] = pendingDeleteItems.splice(removeIdx, 1);
+            if (isAutoDupMode && removedItem && pendingDeleteOptions.autoDup.excludedKeys) {
+              pendingDeleteOptions.autoDup.excludedKeys.add(getAutoDupStableKey(removedItem));
+            }
+          }
+        }
+        const rowEl = btn.closest('.modcheck-delete-confirm-item');
+        if (rowEl) rowEl.remove();
+        refreshDeleteConfirmHeaderAndWarnings();
+        if (pendingDeleteItems.length === 0) {
+          renderDeleteConfirmEmptyState();
+        }
+      });
+    }
     if (closeModCheckDeleteConfirmModalBtn) {
       closeModCheckDeleteConfirmModalBtn.addEventListener('click', closeModCheckDeleteConfirmModal);
     }
@@ -6345,6 +7215,17 @@
       });
     }
 
+    if (btnModCheckAutoDeleteDuplicates) {
+      btnModCheckAutoDeleteDuplicates.addEventListener('click', executeAutoDeleteDuplicates);
+    }
+    if (cbModCheckIncludeIntraMergeDups) {
+      cbModCheckIncludeIntraMergeDups.addEventListener('change', () => {
+        if (!pendingDeleteOptions || !pendingDeleteOptions.autoDup) return;
+        pendingDeleteOptions.autoDup.includeIntra = Boolean(cbModCheckIncludeIntraMergeDups.checked);
+        pendingDeleteItems = buildAutoDedupPendingItems(pendingDeleteOptions.autoDup);
+        renderDeleteConfirmList();
+      });
+    }
     if (btnChangeModCheckBackupFolder) {
       btnChangeModCheckBackupFolder.addEventListener('click', () => {
         chooseBackupFolder();
@@ -6353,19 +7234,7 @@
 
     if (cbModCheckConfirmAllDupsDelete) {
       cbModCheckConfirmAllDupsDelete.addEventListener('change', () => {
-        const totalCount = pendingDeleteItems.length;
-        const dangerousDups = getDangerousDuplicateDeletions(pendingDeleteItems);
-        const hasDangerousDups = dangerousDups.length > 0;
-        const isAllDupsConfirmed = Boolean(cbModCheckConfirmAllDupsDelete.checked);
-        if (btnExecuteModCheckDeleteConfirm && !isDeleteInProgress) {
-          if (totalCount === 0) {
-            btnExecuteModCheckDeleteConfirm.disabled = true;
-          } else if (hasDangerousDups && !isAllDupsConfirmed) {
-            btnExecuteModCheckDeleteConfirm.disabled = true;
-          } else {
-            btnExecuteModCheckDeleteConfirm.disabled = false;
-          }
-        }
+        updateDeleteConfirmExecuteButtonState();
       });
     }
 
@@ -6376,10 +7245,24 @@
         const wrap = document.getElementById('modCheckBackupFolderWrap');
         if (wrap) wrap.style.opacity = isChecked ? '1' : '0.4';
         if (isChecked) {
-          const cur = (localStorage.getItem('modcheck_backup_folder') || '').trim();
+          let cur = (localStorage.getItem('modcheck_backup_folder') || '').trim();
           if (!cur) {
-            await chooseBackupFolder();
+            cur = await chooseBackupFolder() || '';
           }
+          if (cur) {
+            scheduleBackupDiskSpaceCheck(0, cur);
+          } else {
+            resetBackupSpaceStatus();
+            updateDeleteConfirmExecuteButtonState();
+          }
+        } else {
+          if (backupSpaceDebounceTimer) {
+            clearTimeout(backupSpaceDebounceTimer);
+            backupSpaceDebounceTimer = null;
+          }
+          backupSpaceCheckToken++;
+          resetBackupSpaceStatus();
+          updateDeleteConfirmExecuteButtonState();
         }
       });
     }
@@ -6418,7 +7301,37 @@
                 localStorage.setItem('modcheck_backup_before_delete', 'false');
                 const wrap = document.getElementById('modCheckBackupFolderWrap');
                 if (wrap) wrap.style.opacity = '0.4';
+                resetBackupSpaceStatus();
                 backupDir = null;
+              }
+            }
+            if (backupDir) {
+              const spaceRes = await checkBackupDiskSpace(backupDir);
+              if (spaceRes && spaceRes.has_dir && !spaceRes.exists) {
+                setDeleteModalLoadingState(false);
+                updateDeleteConfirmExecuteButtonState();
+                if (window.showToast) {
+                  window.showToast(t('modcheck.backup_folder_missing', {}, '⚠️ Папка бэкапа не найдена на диске. Выберите существующую папку или снимите галку бэкапа.'), 'error');
+                }
+                return;
+              }
+              if (spaceRes && spaceRes.has_dir && !spaceRes.enough) {
+                setDeleteModalLoadingState(false);
+                updateDeleteConfirmExecuteButtonState();
+                if (window.showToast) {
+                  window.showToast(
+                    t(
+                      'modcheck.backup_space_not_enough_toast',
+                      {
+                        free: formatModFileSize(Number(spaceRes.free_bytes || 0)),
+                        required: formatModFileSize(Number(spaceRes.required_bytes || 0))
+                      },
+                      `❌ Недостаточно свободного места в папке бэкапа (${formatModFileSize(Number(spaceRes.free_bytes || 0))} свободно, требуется ${formatModFileSize(Number(spaceRes.required_bytes || 0))})`
+                    ),
+                    'error'
+                  );
+                }
+                return;
               }
             }
           }

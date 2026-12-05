@@ -347,6 +347,25 @@ document.addEventListener('DOMContentLoaded', () => {
   let lotCcSortCol = 'name';
   let lotCcSortDir = 'asc';
   const frontendLotCache = new Map();
+  window.frontendLotCache = frontendLotCache;
+  window.clearTrayFrontendCaches = function () {
+    try {
+      if (typeof frontendHouseholdCache !== 'undefined' && frontendHouseholdCache && frontendHouseholdCache.clear) {
+        frontendHouseholdCache.clear();
+      }
+    } catch (e) { }
+    try {
+      if (typeof frontendLotCache !== 'undefined' && frontendLotCache && frontendLotCache.clear) {
+        frontendLotCache.clear();
+      }
+    } catch (e) { }
+    try {
+      if (typeof Household3DManager !== 'undefined' && Household3DManager) {
+        if (Household3DManager.meshDataCache) Household3DManager.meshDataCache.clear();
+        if (Household3DManager.textureCache) Household3DManager.textureCache.clear();
+      }
+    } catch (e) { }
+  };
   let currentContextMenuLot = null;
   currentDeleteLotData = null;
   currentSaveLotWithModsData = null;
@@ -396,6 +415,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let rigManifest = null;
   let currentRigId = null;
   let currentRigKind = 'glb';
+  let rigLoadSeq = 0;
   let currentPartIndex = 0;
   let activePartMeta = null;
   let currentPackageInfo = null;
@@ -473,7 +493,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const fastImageCache = new LRUMap(80, disposeThreeTex);
-  const skinCompositeCache = new LRUMap(32, disposeThreeTex);
+  const skinCompositeCache = new LRUMap(96, disposeThreeTex);
   window.skinCompositeCache = skinCompositeCache;
   const inFlightTextureLoads = new Map();
   window.inFlightTextureLoads = inFlightTextureLoads;
@@ -1475,6 +1495,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
           if (typeof fastImageCache !== 'undefined' && fastImageCache.clear) fastImageCache.clear();
           if (typeof skinCompositeCache !== 'undefined' && skinCompositeCache.clear) skinCompositeCache.clear();
+          if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
 
           updateMainBulkDeleteBtn();
           loadDirectoryTree();
@@ -3090,31 +3111,29 @@ document.addEventListener('DOMContentLoaded', () => {
         elEnableMods.textContent = `💡 ${window.t ? window.t('folders.ctx_enable_all') : 'Включить все моды в папке'} (${disCount})`;
         elEnableMods.onclick = () => {
           if (folderContextMenu) folderContextMenu.style.display = 'none';
-          fetch('/api/folder/toggle_enabled', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ path: cleanRelPath, enable: true })
-          })
-            .then(r => r.json())
-            .then(res => {
-              if (res.success) {
-                folderDataCache.delete(currentRelPath);
-                folderDataCache.delete(cleanRelPath);
-                try { localStorage.removeItem('zs_sims4_last_folder_cache'); } catch (e) { }
-                loadDirectoryTree();
-                loadFolder(currentRelPath, null, true, null, true);
-                if (res.failed && res.failed.length) {
-                  window.reportFileOpFailures(res.failed, { action: 'change', total: (res.count || 0) + res.failed.length });
-                } else {
-                  window.showToast(window.t ? window.t('app.folder_enable_success') : 'Все моды успешно включены.', 'success');
-                }
+          const subtitle = window.t ? window.t('modal_toggle_progress.subtitle_folder', { folder: folderName }) : `Папка: ${folderName}`;
+          runBatchToggleWithProgress({
+            url: '/api/folder/toggle_enabled',
+            body: { path: cleanRelPath, enable: true },
+            enable: true,
+            totalCount: disCount,
+            subtitle,
+            onSuccess: (res) => {
+              folderDataCache.delete(currentRelPath);
+              folderDataCache.delete(cleanRelPath);
+              try { localStorage.removeItem('zs_sims4_last_folder_cache'); } catch (e) { }
+              loadDirectoryTree();
+              loadFolder(currentRelPath, null, true, null, true);
+              if (res.failed && res.failed.length) {
+                window.reportFileOpFailures(res.failed, { action: 'change', total: (res.count || 0) + res.failed.length });
               } else {
-                window.customAlert(window.t ? window.t('app.folder_enable_err', { error: (res.error || 'Не удалось включить моды') }) : ('Ошибка: ' + (res.error || 'Не удалось включить моды')));
+                window.showToast(window.t ? window.t('app.folder_enable_success') : 'Все моды успешно включены.', 'success');
               }
-            })
-            .catch(err => {
-              window.customAlert('Сетевая ошибка: ' + err);
-            });
+            },
+            onError: (res) => {
+              window.customAlert(window.t ? window.t('app.folder_enable_err', { error: (res.error || 'Не удалось включить моды') }) : ('Ошибка: ' + (res.error || 'Не удалось включить моды')));
+            },
+          });
         };
         hasAnyToggle = true;
       } else {
@@ -3157,31 +3176,29 @@ document.addEventListener('DOMContentLoaded', () => {
               `Вы точно хотите выключить эти моды (${enabledMods.length} шт.) в папке «${folderName}»?`,
               enabledMods,
               () => {
-                fetch('/api/folder/toggle_enabled', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ path: cleanRelPath, enable: false })
-                })
-                  .then(r => r.json())
-                  .then(togRes => {
-                    if (togRes.success) {
-                      folderDataCache.delete(currentRelPath);
-                      folderDataCache.delete(cleanRelPath);
-                      try { localStorage.removeItem('zs_sims4_last_folder_cache'); } catch (e) { }
-                      loadDirectoryTree();
-                      loadFolder(currentRelPath, null, true, null, true);
-                      if (togRes.failed && togRes.failed.length) {
-                        window.reportFileOpFailures(togRes.failed, { action: 'change', total: (togRes.count || 0) + togRes.failed.length });
-                      } else {
-                        window.showToast(window.t ? window.t('app.folder_disable_count', { count: togRes.count }) : `Выключено модов: ${togRes.count}`, 'info');
-                      }
+                const subtitle = window.t ? window.t('modal_toggle_progress.subtitle_folder', { folder: folderName }) : `Папка: ${folderName}`;
+                runBatchToggleWithProgress({
+                  url: '/api/folder/toggle_enabled',
+                  body: { path: cleanRelPath, enable: false },
+                  enable: false,
+                  totalCount: enabledMods.length,
+                  subtitle,
+                  onSuccess: (togRes) => {
+                    folderDataCache.delete(currentRelPath);
+                    folderDataCache.delete(cleanRelPath);
+                    try { localStorage.removeItem('zs_sims4_last_folder_cache'); } catch (e) { }
+                    loadDirectoryTree();
+                    loadFolder(currentRelPath, null, true, null, true);
+                    if (togRes.failed && togRes.failed.length) {
+                      window.reportFileOpFailures(togRes.failed, { action: 'change', total: (togRes.count || 0) + togRes.failed.length });
                     } else {
-                      window.customAlert('Ошибка: ' + (togRes.error || 'Не удалось выключить моды'));
+                      window.showToast(window.t ? window.t('app.folder_disable_count', { count: togRes.count }) : `Выключено модов: ${togRes.count}`, 'info');
                     }
-                  })
-                  .catch(err => {
-                    window.customAlert('Сетевая ошибка: ' + err);
-                  });
+                  },
+                  onError: (togRes) => {
+                    window.customAlert('Ошибка: ' + (togRes.error || 'Не удалось выключить моды'));
+                  },
+                });
               }
             );
           })
@@ -3675,6 +3692,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (k.startsWith(deletedPath)) frontendTexCache.delete(k);
           }
           folderDataCache.clear();
+          if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
           try { localStorage.removeItem('zs_sims4_last_folder_cache'); } catch (e) { }
 
           loadDirectoryTree();
@@ -10295,36 +10313,160 @@ document.addEventListener('DOMContentLoaded', () => {
       });
   }
 
-  function handleBatchToggleMods(relPaths, enable) {
-    fetch('/api/package/batch_toggle_enabled', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: relPaths, enable: enable })
-    })
-      .then(r => r.json())
-      .then(res => {
-        if (res.success) {
-          selectedMainMods.clear();
-          folderDataCache.delete(currentRelPath);
-          try {
-            localStorage.removeItem('zs_sims4_last_folder_cache');
-          } catch (e) { }
-          loadDirectoryTree();
-          loadFolder(currentRelPath, null, true, null, true);
-          if (res.failed && res.failed.length) {
-            window.reportFileOpFailures(res.failed, { action: 'change', total: relPaths.length });
-          } else if (enable) {
-            window.showToast(window.t ? window.t('grid.toast_all_enabled') : 'Все моды успешно включены.', 'success');
-          } else {
-            window.showToast(window.t ? window.t('grid.toast_mods_disabled_count', { count: res.count }) : `Выключено модов: ${res.count}`, 'info');
+  let modToggleProgressTimer = null;
+
+  function updateModToggleProgressUI(done, total, currentFile, stage) {
+    const safeTotal = Math.max(0, Number(total) || 0);
+    const safeDone = Math.min(safeTotal, Math.max(0, Number(done) || 0));
+    const remaining = Math.max(0, safeTotal - safeDone);
+    const pct = safeTotal > 0 ? Math.round((safeDone / safeTotal) * 100) : 0;
+
+    const totalEl = document.getElementById('modToggleProgTotal');
+    const doneEl = document.getElementById('modToggleProgDone');
+    const remEl = document.getElementById('modToggleProgRemaining');
+    const pctEl = document.getElementById('modToggleProgPercentBadge');
+    const fillEl = document.getElementById('modToggleProgBarFill');
+    const fileEl = document.getElementById('modToggleProgCurrentFile');
+
+    if (totalEl) totalEl.textContent = String(safeTotal);
+    if (doneEl) doneEl.textContent = String(safeDone);
+    if (remEl) remEl.textContent = String(remaining);
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+
+    if (fileEl) {
+      if (stage === 'finalizing') {
+        fileEl.textContent = window.t ? window.t('modal_toggle_progress.finalizing') : 'Обновление списка файлов...';
+        fileEl.title = '';
+      } else if (stage === 'retrying' && currentFile) {
+        fileEl.textContent = window.t ? window.t('modal_toggle_progress.retrying', { file: currentFile }) : `Повторная попытка переименования: ${currentFile}`;
+        fileEl.title = currentFile;
+      } else if (currentFile) {
+        fileEl.textContent = currentFile;
+        fileEl.title = currentFile;
+      } else {
+        fileEl.textContent = window.t ? window.t('modal_toggle_progress.preparing') : 'Подготовка списка модов...';
+        fileEl.title = '';
+      }
+    }
+  }
+
+  function openModToggleProgressModal(enable, totalCount, subtitle) {
+    const modal = document.getElementById('modToggleProgressModal');
+    const card = document.getElementById('modToggleProgressCard');
+    const titleEl = document.getElementById('modToggleProgressTitle');
+    const subEl = document.getElementById('modToggleProgressSubtitle');
+    if (!modal) return;
+
+    if (card) {
+      card.classList.toggle('is-enable', Boolean(enable));
+      card.classList.toggle('is-disable', !enable);
+    }
+    if (titleEl) {
+      titleEl.textContent = enable
+        ? (window.t ? window.t('modal_toggle_progress.title_enable') : 'Включение модов...')
+        : (window.t ? window.t('modal_toggle_progress.title_disable') : 'Отключение модов...');
+    }
+    if (subEl) {
+      subEl.textContent = subtitle || '';
+      subEl.style.display = subtitle ? 'block' : 'none';
+    }
+    updateModToggleProgressUI(0, totalCount, '', 'processing');
+    modal.style.display = 'flex';
+  }
+
+  function closeModToggleProgressModal() {
+    if (modToggleProgressTimer) {
+      clearInterval(modToggleProgressTimer);
+      modToggleProgressTimer = null;
+    }
+    const modal = document.getElementById('modToggleProgressModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async function runBatchToggleWithProgress({ url, body, enable, totalCount, subtitle, onSuccess, onError }) {
+    const fallbackTotal = Math.max(0, Number(totalCount) || 0);
+    openModToggleProgressModal(Boolean(enable), fallbackTotal, subtitle);
+
+    let pollInFlight = false;
+    if (modToggleProgressTimer) clearInterval(modToggleProgressTimer);
+    modToggleProgressTimer = setInterval(async () => {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const pr = await fetch('/api/package/toggle_progress');
+        if (pr.ok) {
+          const p = await pr.json();
+          if (p && p.active) {
+            updateModToggleProgressUI(p.done, p.total || fallbackTotal, p.current_file || '', p.stage || 'processing');
           }
-        } else {
-          window.customAlert('Ошибка: ' + (res.error || (window.t ? window.t('grid.err_toggle_mod') : 'Не удалось переключить моды')));
         }
-      })
-      .catch(err => {
-        window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+      } catch (_) {
+        // ignore transient polling errors
+      } finally {
+        pollInFlight = false;
+      }
+    }, 100);
+
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
+      const res = await r.json();
+      if (modToggleProgressTimer) {
+        clearInterval(modToggleProgressTimer);
+        modToggleProgressTimer = null;
+      }
+      if (res && res.success) {
+        const finalTotal = Math.max(fallbackTotal, Number(res.count || 0));
+        updateModToggleProgressUI(finalTotal, finalTotal, '', 'finalizing');
+        await new Promise(resolve => setTimeout(resolve, 180));
+        closeModToggleProgressModal();
+        if (typeof onSuccess === 'function') onSuccess(res);
+      } else {
+        closeModToggleProgressModal();
+        if (typeof onError === 'function') onError(res || {});
+      }
+    } catch (err) {
+      closeModToggleProgressModal();
+      window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+    }
+  }
+
+  function handleBatchToggleMods(relPaths, enable) {
+    const list = Array.isArray(relPaths) ? relPaths : [];
+    const subtitle = window.t
+      ? window.t('modal_toggle_progress.subtitle_batch', { count: list.length })
+      : `Выбранная группа модов (${list.length} шт.)`;
+
+    runBatchToggleWithProgress({
+      url: '/api/package/batch_toggle_enabled',
+      body: { paths: list, enable: enable },
+      enable: Boolean(enable),
+      totalCount: list.length,
+      subtitle,
+      onSuccess: (res) => {
+        selectedMainMods.clear();
+        folderDataCache.delete(currentRelPath);
+        try {
+          localStorage.removeItem('zs_sims4_last_folder_cache');
+        } catch (e) { }
+        loadDirectoryTree();
+        loadFolder(currentRelPath, null, true, null, true);
+        if (res.failed && res.failed.length) {
+          window.reportFileOpFailures(res.failed, { action: 'change', total: list.length });
+        } else if (enable) {
+          window.showToast(window.t ? window.t('grid.toast_all_enabled') : 'Все моды успешно включены.', 'success');
+        } else {
+          window.showToast(window.t ? window.t('grid.toast_mods_disabled_count', { count: res.count }) : `Выключено модов: ${res.count}`, 'info');
+        }
+      },
+      onError: (res) => {
+        window.customAlert('Ошибка: ' + (res.error || (window.t ? window.t('grid.err_toggle_mod') : 'Не удалось переключить моды')));
+      },
+    });
   }
 
   function filterAndRenderGrid(targetPathToFocus = null, preserveScroll = false, savedScrollTop = null) {
@@ -12217,7 +12359,12 @@ document.addEventListener('DOMContentLoaded', () => {
     window.requestThreeRender = requestRender;
 
     function animate() {
-      if (document.hidden || (viewportPanel && viewportPanel.style.display === 'none')) {
+      const pkgPreviewModalEl = document.getElementById('package3DPreviewModal');
+      const isCanvasInOpenModal = Boolean(
+        (typeof isMergeModalVisible === 'function' && isMergeModalVisible()) ||
+        (pkgPreviewModalEl && pkgPreviewModalEl.style.display && pkgPreviewModalEl.style.display !== 'none')
+      );
+      if (document.hidden || (!isCanvasInOpenModal && viewportPanel && viewportPanel.style.display === 'none')) {
         renderRequested = false;
         return;
       }
@@ -12473,6 +12620,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (podiumMesh) podiumMesh.visible = isPodiumVisible;
         btnPodiumToggle.classList.toggle('active', isPodiumVisible);
         localStorage.setItem('zs_3d_podium', isPodiumVisible ? 'true' : 'false');
+        requestRender(15);
       });
     }
 
@@ -12485,6 +12633,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gridHelper) gridHelper.visible = isGridVisible;
         btnGridToggle.classList.toggle('active', isGridVisible);
         localStorage.setItem('zs_3d_grid', isGridVisible ? 'true' : 'false');
+        requestRender(15);
       });
     }
 
@@ -12511,11 +12660,13 @@ document.addEventListener('DOMContentLoaded', () => {
     function rotate3DModel(angleRad) {
       if (mannequinGroup) mannequinGroup.rotation.y += angleRad;
       if (currentMesh && currentMesh.parent !== mannequinGroup) currentMesh.rotation.y += angleRad;
+      requestRender(20);
     }
 
     function rotate3DModelX(angleRad) {
       if (mannequinGroup) mannequinGroup.rotation.x += angleRad;
       if (currentMesh && currentMesh.parent !== mannequinGroup) currentMesh.rotation.x += angleRad;
+      requestRender(20);
     }
 
     const btnRotateUp90 = document.getElementById('btnRotateUp90');
@@ -12542,6 +12693,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dir.multiplyScalar(factor);
       camera.position.copy(controls.target).add(dir);
       controls.update();
+      requestRender(20);
     }
 
     const btnZoomIn25 = document.getElementById('btnZoomIn25');
@@ -12585,6 +12737,7 @@ document.addEventListener('DOMContentLoaded', () => {
           controls.target.copy(initialCamTarget);
           controls.update();
         }
+        requestRender(25);
       });
     }
 
@@ -12642,6 +12795,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btnWireframe.classList.toggle('active', isWireframe);
         localStorage.setItem('zs_3d_wireframe', isWireframe ? 'true' : 'false');
         applyWireframeToMesh(currentMesh, isWireframe);
+        requestRender(15);
       });
     }
 
@@ -12675,6 +12829,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (activeOverlayDrawStates && activeOverlayDrawStates.length > 0) {
           redrawMannequinOverlay();
         }
+        requestRender(15);
       });
     }
 
@@ -12720,6 +12875,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           });
         }
+        requestRender(15);
       });
     }
 
@@ -12804,6 +12960,7 @@ document.addEventListener('DOMContentLoaded', () => {
         camera.position.set(0, 1.2, 2.6);
         controls.target.set(0, 1.2, 0);
         controls.reset();
+        requestRender(25);
       });
     }
 
@@ -14060,6 +14217,20 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.isClothingPart = isClothingPart;
 
+  function clearAllMannequinsFromScene() {
+    if (mannequinGroup) {
+      dispose3DHierarchy(mannequinGroup, false);
+      scene.remove(mannequinGroup);
+      mannequinGroup = null;
+    }
+    scene.children.slice().forEach(ch => {
+      if (ch && ch !== currentMesh && (ch.name === 'GLBSimMannequin' || ch.name === 'JsonSimMannequin')) {
+        dispose3DHierarchy(ch, false);
+        scene.remove(ch);
+      }
+    });
+  }
+
   function loadMannequin(rig) {
     const isViewingObject = isViewingObjectItem();
     const target = rig || { id: currentGender === 'male' ? 'ym' : 'yf', kind: 'glb' };
@@ -14072,10 +14243,14 @@ document.addEventListener('DOMContentLoaded', () => {
       return Promise.resolve(mannequinGroup);
     }
     const oldRot = mannequinGroup ? mannequinGroup.rotation.y : initialModelRotationY;
+    const token = ++rigLoadSeq;
     currentRigId = target.id;
     currentRigKind = target.kind;
-    const p = (target.kind === 'json') ? loadJsonRig(target.id) : loadGLBMannequin(target.id === 'ym' ? 'male' : 'female');
+    const p = (target.kind === 'json')
+      ? loadJsonRig(target.id, token)
+      : loadGLBMannequin(target.id === 'ym' ? 'male' : 'female', token);
     return Promise.resolve(p).then(() => {
+      if (token !== rigLoadSeq) return mannequinGroup;
       if (mannequinGroup) {
         mannequinGroup.rotation.y = oldRot;
         if (isViewingObject) mannequinGroup.visible = false;
@@ -14210,37 +14385,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function loadJsonRig(rigId) {
+  function loadJsonRig(rigId, expectedToken) {
+    const token = (expectedToken !== undefined) ? expectedToken : ++rigLoadSeq;
     if (rigId === 'ym' || rigId === 'yf') {
-      return loadGLBMannequin(rigId === 'ym' ? 'male' : 'female');
+      return loadGLBMannequin(rigId === 'ym' ? 'male' : 'female', token);
     }
 
     return loadRigManifest().then(manifest => {
+      if (token !== rigLoadSeq || currentRigKind !== 'json' || currentRigId !== rigId) return mannequinGroup;
       const entry = (manifest.rigs || []).find(r => r.id === rigId);
       if (!entry) {
-        return loadGLBMannequin(currentGender);
-      }
-      if (mannequinGroup) {
-        dispose3DHierarchy(mannequinGroup, false);
-        scene.remove(mannequinGroup);
-        mannequinGroup = null;
-      }
-      mannequinGroup = new THREE.Group();
-      mannequinGroup.name = 'JsonSimMannequin';
-      mannequinOverlayTargets.length = 0;
-
-      const skinTex = entry.skin ? new THREE.TextureLoader().load('/' + entry.skin) : null;
-      if (skinTex) {
-        skinTex.encoding = THREE.sRGBEncoding;
-        skinTex.flipY = true;
-        skinTex.wrapS = THREE.ClampToEdgeWrapping;
-        skinTex.wrapT = THREE.ClampToEdgeWrapping;
+        return loadGLBMannequin(currentGender, token);
       }
 
       const files = Object.entries(entry.parts || {});
       return Promise.all(files.map(([name, url]) =>
         fetch('/' + url + '?v=' + Date.now()).then(r => r.json()).then(mesh => ({ name, mesh })).catch(() => null)
       )).then(results => {
+        if (token !== rigLoadSeq || currentRigKind !== 'json' || currentRigId !== rigId) return mannequinGroup;
+        clearAllMannequinsFromScene();
+        mannequinGroup = new THREE.Group();
+        mannequinGroup.name = 'JsonSimMannequin';
+        mannequinGroup.userData.mannequinMode = getMannequinMode();
+        mannequinOverlayTargets.length = 0;
+
+        const skinTex = entry.skin ? new THREE.TextureLoader().load('/' + entry.skin) : null;
+        if (skinTex) {
+          skinTex.encoding = THREE.sRGBEncoding;
+          skinTex.flipY = true;
+          skinTex.wrapS = THREE.ClampToEdgeWrapping;
+          skinTex.wrapT = THREE.ClampToEdgeWrapping;
+        }
+
         results.filter(Boolean).forEach(({ name, mesh }) => {
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.Float32BufferAttribute(mesh.positions, 3));
@@ -14280,17 +14456,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (pendingMannequinTexture) {
           applyTextureToMannequin(pendingMannequinTexture, activeMeshData && activeMeshData.overlayInfo);
         }
+        if (typeof window.requestThreeRender === 'function') {
+          window.requestThreeRender(25);
+        }
         return mannequinGroup;
       });
     });
   }
 
-  function loadGLBMannequin(gender) {
-    if (mannequinGroup) {
-      dispose3DHierarchy(mannequinGroup, false);
-      scene.remove(mannequinGroup);
-      mannequinGroup = null;
-    }
+  function loadGLBMannequin(gender, expectedToken) {
+    const token = (expectedToken !== undefined) ? expectedToken : ++rigLoadSeq;
+    clearAllMannequinsFromScene();
 
     mannequinGroup = new THREE.Group();
     mannequinGroup.name = "GLBSimMannequin";
@@ -14316,6 +14492,7 @@ document.addEventListener('DOMContentLoaded', () => {
     skinTex.flipY = false;
 
     const setupModel = (gltfScene) => {
+      if (token !== rigLoadSeq || currentRigKind !== 'glb' || !mannequinGroup || mannequinGroup.name !== 'GLBSimMannequin') return;
       const model = (THREE.SkeletonUtils && THREE.SkeletonUtils.clone) ? THREE.SkeletonUtils.clone(gltfScene) : gltfScene.clone(true);
       mannequinOverlayTargets.length = 0;
       model.traverse((child) => {
@@ -14476,10 +14653,11 @@ document.addEventListener('DOMContentLoaded', () => {
           console.warn('Could not load vertex IDs:', err);
           return null;
         })
-      ]).then(([scene, vids]) => {
-        mannequinCache[cacheKey] = scene;
+      ]).then(([gltfScene, vids]) => {
+        mannequinCache[cacheKey] = gltfScene;
         mannequinVidsCache[key] = vids;
-        setupModel(scene);
+        if (token !== rigLoadSeq || currentRigKind !== 'glb') return mannequinGroup;
+        setupModel(gltfScene);
         return mannequinGroup;
       });
     }
@@ -17083,16 +17261,31 @@ document.addEventListener('DOMContentLoaded', () => {
       container.appendChild(canvasContainer);
       if (sidebar) container.appendChild(sidebar);
     }
+    if (canvasContainer) {
+      canvasContainer.style.display = '';
+      canvasContainer.style.flex = '';
+      canvasContainer.style.width = '';
+      canvasContainer.style.height = '';
+    }
+    if (sidebar) sidebar.style.display = '';
     const swatchCol = document.querySelector('.viewport-swatch-column');
     if (swatchCol) swatchCol.style.display = 'flex';
 
     const posePanel = document.getElementById('poseViewerPanel');
-    if (posePanel) container.appendChild(posePanel);
+    if (posePanel) {
+      container.appendChild(posePanel);
+      posePanel.style.display = 'none';
+    }
     const stblPanel = document.getElementById('stblViewerPanel');
-    if (stblPanel) container.appendChild(stblPanel);
+    if (stblPanel) {
+      container.appendChild(stblPanel);
+      stblPanel.style.display = 'none';
+    }
     updateThreeCanvasBounds();
+    if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
     requestAnimationFrame(() => {
       updateThreeCanvasBounds();
+      if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
     });
     updateBgColorDisplay();
 
@@ -17722,6 +17915,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (sidebar) sidebar.style.display = '';
           if (poseViewerPanel) poseViewerPanel.style.display = 'none';
           if (stblViewerPanel) stblViewerPanel.style.display = 'none';
+          updateThreeCanvasBounds();
+          requestAnimationFrame(updateThreeCanvasBounds);
 
           const btnTogglePoses = document.getElementById('btnTogglePoses');
           const posesWrapper = btnTogglePoses ? btnTogglePoses.closest('.settings-3d-wrapper') : null;
@@ -17873,6 +18068,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const canvasContainer = document.querySelector('.viewport-canvas-container');
           const sidebar = document.querySelector('.viewport-sidebar');
           const poseViewerPanel = document.getElementById('poseViewerPanel');
+          const stblViewerPanel = document.getElementById('stblViewerPanel');
           const presetPanel = document.getElementById('viewportPresetPanel');
           if (presetPanel) presetPanel.style.display = 'none';
 
@@ -17887,6 +18083,9 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (sidebar) sidebar.style.display = '';
           if (poseViewerPanel) poseViewerPanel.style.display = 'none';
+          if (stblViewerPanel) stblViewerPanel.style.display = 'none';
+          updateThreeCanvasBounds();
+          requestAnimationFrame(updateThreeCanvasBounds);
 
           const isCurrentSubObject = sub.modType === 'object' || sub.modType === 'wall' || sub.modType === 'floor' || !!sub.objectMetadata;
           const metaToRender = isCurrentSubObject ? (sub.objectMetadata || (info.isMerged ? null : info.objectMetadata)) : null;
@@ -18071,6 +18270,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 thumbKeysToDelete.forEach(k => frontendThumbsCache.delete(k));
                 fastImageCache.clear();
                 skinCompositeCache.clear();
+                if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
                 if (typeof resetViewportState === 'function') resetViewportState();
 
                 if (window._mergeDeleteActiveCount > 0) {
@@ -18390,7 +18590,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      if (vpPanel) vpPanel.style.display = 'flex';
+      const isNoViewportView = Boolean(
+        currentRelPath && (
+          currentRelPath === '__tray__' ||
+          currentRelPath === '__tray_lots__' ||
+          currentRelPath === '__saves__' ||
+          currentRelPath === '__media__' ||
+          currentRelPath.startsWith('__tray__') ||
+          currentRelPath.startsWith('__saves__') ||
+          currentRelPath.startsWith('__media__')
+        )
+      );
+      if (vpPanel) vpPanel.style.display = isNoViewportView ? 'none' : 'flex';
       if (posePanel) posePanel.style.display = 'none';
       if (stblPanel) stblPanel.style.display = 'none';
 
@@ -19957,6 +20168,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      let tintedOverlayCanvas = null;
+      try {
+        if (
+          activePartMeta &&
+          activePartMeta.compositionMethod === 3 &&
+          typeof Household3DManager !== 'undefined' &&
+          typeof Household3DManager.isTextureGrayscale === 'function' &&
+          typeof Household3DManager.blendGrayscaleImgWithSkin === 'function' &&
+          Household3DManager.isTextureGrayscale(overlayImg)
+        ) {
+          tintedOverlayCanvas = Household3DManager.blendGrayscaleImgWithSkin(overlayImg, { hex: '#d8a484' }, false, true);
+        }
+      } catch (eTint) { tintedOverlayCanvas = null; }
+
       activeOverlayDrawStates = [];
       let resumed = false;
       recipients.forEach(target => {
@@ -19974,7 +20199,7 @@ document.addEventListener('DOMContentLoaded', () => {
         mannequinOverlayTextures.push(compositeTex);
 
         activeOverlayDrawStates.push({
-          canvas, ctx, baseImg, overlayImg, compositeTex, w, h
+          canvas, ctx, baseImg, overlayImg: (tintedOverlayCanvas || overlayImg), compositeTex, w, h
         });
 
         mats.forEach(mat => {
@@ -20271,7 +20496,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const thisReqId = ++activeLoadRequestId;
     const activeSub = (subIndex !== null && subIndex !== undefined) ? subIndex : currentMergedSubIndex;
 
-    const partInfo = (currentPackageInfo && currentPackageInfo.parts) ? currentPackageInfo.parts[partIndex] : null;
+    const infoParts = (currentPackageInfo && Array.isArray(currentPackageInfo.parts)) ? currentPackageInfo.parts : [];
+    const partInfo = infoParts.find(p => p && p.index === partIndex) || infoParts[partIndex] || null;
     const isTargetObject = isViewingObjectItem(partInfo, null, activeSub) || (currentPackageInfo && !currentPackageInfo.isMerged && (currentPackageInfo.isObject || currentPackageInfo.isBuildMode || currentPackageInfo.build_mode_type));
     if (isTargetObject) {
       if (mannequinGroup) {
@@ -20353,7 +20579,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (meshData) setFrontendCache(frontendMeshCache, frontendKey, meshData);
       if (texData) setFrontendCache(frontendTexCache, frontendKey, texData);
       const maps = (texData && texData.maps) || {};
-      const part = meshData.part || (currentPackageInfo && currentPackageInfo.parts && currentPackageInfo.parts[partIndex]) || null;
+      const part = (partInfo || meshData.part) ? Object.assign({}, partInfo || {}, meshData.part || {}) : null;
+      if (part && partInfo) {
+        if ((!part.ages || !part.ages.length) && Array.isArray(partInfo.ages) && partInfo.ages.length) {
+          part.ages = partInfo.ages;
+        }
+        if (!part.gender && partInfo.gender) part.gender = partInfo.gender;
+        if (!part.species && partInfo.species) part.species = partInfo.species;
+      }
       activePartMeta = part;
       let overlayKind = (part && part.overlayTarget) || 'unknown';
       if (overlayKind === 'unknown' && part && (part.bodyTypeName || part.bodyTypeLabel)) {
@@ -20373,11 +20606,20 @@ document.addEventListener('DOMContentLoaded', () => {
       meshData.overlayInfo = overlayInfo;
 
       let targetCameraPreset = 'body';
-      if (part && (part.bodyTypeName || part.bodyTypeLabel)) {
+      if (part && (part.bodyTypeName || part.bodyTypeLabel || part.name)) {
         const bt = (part.bodyTypeName || '').toLowerCase();
         const btl = (part.bodyTypeLabel || '').toLowerCase();
+        const partAndSubName = (
+          (part.name || '') + ' ' +
+          ((activeSub !== null && activeSub !== undefined && currentPackageInfo && currentPackageInfo.mergeData && currentPackageInfo.mergeData[activeSub])
+            ? (currentPackageInfo.mergeData[activeSub].name || '')
+            : '')
+        ).toLowerCase();
 
-        const isHeadOrFace = bt.includes('earring') || bt.includes('piercing') ||
+        const isChestDetail = bt.includes('molechestupper') ||
+          /nipple|areola|snipples|wgnipples|cleavage|molechestupper/i.test(partAndSubName);
+
+        const isHeadOrFace = !isChestDetail && (bt.includes('earring') || bt.includes('piercing') ||
           bt.includes('nosering') || bt.includes('lipring') || bt.includes('browring') ||
           bt.includes('glasses') || bt.includes('hat') || bt.includes('head') ||
           bt.includes('hair') || bt.includes('beard') || bt.includes('facialhair') || bt.includes('facial_hair') ||
@@ -20389,7 +20631,7 @@ document.addEventListener('DOMContentLoaded', () => {
           btl.includes('серьг') || btl.includes('пирсинг') || btl.includes('очки') ||
           btl.includes('шляп') || btl.includes('волосы') || btl.includes('причёска') ||
           btl.includes('борода') || btl.includes('брови') || btl.includes('помада') ||
-          btl.includes('макияж') || btl.includes('лицо');
+          btl.includes('макияж') || btl.includes('лицо'));
 
         const isFingerRing = (bt.includes('ring') || btl.includes('кольц')) &&
           !/earring|nosering|lipring|browring|pierc/i.test(bt) &&
@@ -20398,7 +20640,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const isBracelet = (bt.includes('bracelet') || bt.includes('wrist') || bt.includes('bicep') || btl.includes('браслет')) &&
           !isHeadOrFace;
 
-        if (isHeadOrFace) {
+        if (isChestDetail) {
+          targetCameraPreset = 'upper';
+        } else if (isHeadOrFace) {
           targetCameraPreset = 'head';
         } else if (bt.includes('necklace') || btl.includes('ожерель')) {
           targetCameraPreset = 'neck';
@@ -21751,6 +21995,7 @@ document.addEventListener('DOMContentLoaded', () => {
               }
               fastImageCache.clear();
               skinCompositeCache.clear();
+              if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
               if (typeof resetViewportState === 'function') resetViewportState();
 
               if (window._mergeDeleteActiveCount > 0) {
@@ -26750,6 +26995,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const relPath = (activeData && (activeData.relPath || activeData.path)) || currentHouseholdRelPath || (activeData && activeData.householdIdHex ? `__tray__/${activeData.householdIdHex}` : '');
       if (!relPath) return;
 
+      const prevSimIndex = activeHouseholdSimIndex;
+      const prevOutfitCategory = (typeof Household3DManager !== 'undefined' && Household3DManager.activeOutfitCategory) || activeOutfitCategory || null;
+      const prevOutfitIndex = (typeof Household3DManager !== 'undefined' && Household3DManager.activeOutfitIndex) || activeOutfitIndex || 1;
+      const prevFormId = (prevSimIndex >= 0 && activeData && Array.isArray(activeData.sims) && activeData.sims[prevSimIndex] && activeData.sims[prevSimIndex].activeFormId) || null;
+
       btnHouseholdRefresh.classList.add('is-spinning');
       frontendHouseholdCache.delete(relPath);
       if (currentHouseholdRelPath) frontendHouseholdCache.delete(currentHouseholdRelPath);
@@ -26758,7 +27008,13 @@ document.addEventListener('DOMContentLoaded', () => {
         Household3DManager.destroy();
       }
 
-      openHouseholdModal(relPath);
+      openHouseholdModal(relPath, {
+        forceRefresh: true,
+        preserveSimIndex: prevSimIndex,
+        preserveOutfitCategory: prevOutfitCategory,
+        preserveOutfitIndex: prevOutfitIndex,
+        preserveFormId: prevFormId,
+      });
     });
   }
 
@@ -26965,11 +27221,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 200);
   }
 
-  function openHouseholdModal(relPath) {
+  function openHouseholdModal(relPath, options = {}) {
     if (!householdModal) return;
+    const forceRefresh = Boolean(options && options.forceRefresh);
+    const preserveSimIndex = (options && Number.isInteger(options.preserveSimIndex)) ? options.preserveSimIndex : -1;
+    const preserveState = preserveSimIndex >= 0 ? {
+      outfitCategory: options.preserveOutfitCategory || null,
+      outfitIndex: options.preserveOutfitIndex,
+      formId: options.preserveFormId || null,
+    } : null;
+
     relPath = (relPath || '').replace(/\\/g, '/').trim().replace(/\/+$/, '');
     currentHouseholdRelPath = relPath;
     window.currentHouseholdRelPath = relPath;
+    if (forceRefresh) {
+      frontendHouseholdCache.delete(relPath);
+    }
     toggleHouseholdSavePopover(false);
     householdModal.style.display = 'flex';
     if (btnHouseholdFavorite) {
@@ -26999,7 +27266,7 @@ document.addEventListener('DOMContentLoaded', () => {
     overviewCcFilter = 'all';
     overviewCcSearchQuery = '';
 
-    const isCached = frontendHouseholdCache.has(relPath);
+    const isCached = !forceRefresh && frontendHouseholdCache.has(relPath);
     if (isCached) {
       const cached = frontendHouseholdCache.get(relPath);
       currentHouseholdData = cached;
@@ -27061,7 +27328,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (currentHouseholdRelPath === relPath) {
         currentHouseholdData = fullData;
         window.currentHouseholdData = fullData;
-        renderHouseholdUI(fullData);
+        if (preserveSimIndex >= 0 && Array.isArray(fullData.sims) && preserveSimIndex < fullData.sims.length) {
+          activeHouseholdSimIndex = preserveSimIndex;
+          renderHouseholdUI(fullData, preserveState);
+        } else {
+          renderHouseholdUI(fullData);
+        }
       }
       if (btnHouseholdRefresh && btnHouseholdRefresh.classList.contains('is-spinning')) {
         btnHouseholdRefresh.classList.remove('is-spinning');
@@ -27071,9 +27343,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
-    const initialUrl = isCached
-      ? `/api/tray/household?path=${encodeURIComponent(relPath)}`
-      : `/api/tray/household?path=${encodeURIComponent(relPath)}&fast=1`;
+    const initialUrl = forceRefresh
+      ? `/api/tray/household?path=${encodeURIComponent(relPath)}&refresh=1`
+      : (isCached
+        ? `/api/tray/household?path=${encodeURIComponent(relPath)}`
+        : `/api/tray/household?path=${encodeURIComponent(relPath)}&fast=1`);
 
     fetch(initialUrl)
       .then(res => {
@@ -27120,7 +27394,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>`;
           const btnRetry = householdOverviewView.querySelector('#btnRetryHousehold');
           if (btnRetry) {
-            btnRetry.addEventListener('click', () => openHouseholdModal(relPath));
+            btnRetry.addEventListener('click', () => openHouseholdModal(relPath, options));
           }
         }
       });
@@ -27658,7 +27932,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return { id: 'yf', kind: 'glb', label: isRu ? 'Женщина' : 'Female', icon: '👩' };
   }
 
-  function renderHouseholdUI(data) {
+  function renderHouseholdUI(data, preserveState = null) {
     if (!data) return;
 
     // Header
@@ -27796,7 +28070,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Default view: Overview
     if (activeHouseholdSimIndex >= 0 && activeHouseholdSimIndex < sims.length) {
-      selectSim(activeHouseholdSimIndex);
+      selectSim(activeHouseholdSimIndex, preserveState);
     } else {
       showOverview();
     }
@@ -28335,6 +28609,14 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<span class="household-status-tag installed">✅ ${statusLabel}</span>`
         : `<span class="household-status-tag missing">❌ ${statusLabel}</span>`;
 
+      const canPreviewThumb = isInstalled && Boolean(m.relPath) && !isGamePresetOrSlider(m);
+      const thumbClickClass = canPreviewThumb ? ' household-cc-thumb-clickable' : '';
+      const thumbPreviewTitle = canPreviewThumb
+        ? (m.isMerged
+            ? (window.t ? window.t('household.ctx_view_merge') : 'Просмотреть Merge-пак')
+            : (window.t ? window.t('household.ctx_view') : 'Посмотреть в 3D'))
+        : '';
+
       let thumbHtml = '';
       if (isInstalled && m.relPath) {
         const instHexOnly = (m.instanceHex || '').replace('0x', '');
@@ -28345,7 +28627,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof m.subIndex === 'number') {
           thumbUrl += `&sub_index=${m.subIndex}`;
         }
-        thumbHtml = `<img src="${thumbUrl}" class="household-cc-thumb" loading="lazy" onerror="this.src='/default_thumb.png'">`;
+        thumbHtml = `<img src="${thumbUrl}" class="household-cc-thumb${thumbClickClass}"${canPreviewThumb ? ` title="${escapeHtml(thumbPreviewTitle)}"` : ''} loading="lazy" onerror="this.src='/default_thumb.png'">`;
       } else {
         thumbHtml = `<div class="household-cc-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.05);font-size:22px;">👗</div>`;
       }
@@ -28471,6 +28753,23 @@ document.addEventListener('DOMContentLoaded', () => {
         tableContainer.querySelectorAll('tbody tr').forEach(r => r.classList.remove('selected-row'));
         row.classList.add('selected-row');
       });
+
+      const thumbEl = row.querySelector('.household-cc-thumb-clickable');
+      if (thumbEl) {
+        thumbEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          let targetItem = item;
+          if (!targetItem) {
+            const inst = row.dataset.inst;
+            const rel = row.dataset.rel;
+            targetItem = items.find(it => (it.instanceHex === inst && (!rel || it.relPath === rel))) ||
+              items.find(it => (it.instanceHex || '').toLowerCase() === (inst || '').toLowerCase());
+          }
+          if (targetItem && typeof previewHouseholdMod === 'function') {
+            previewHouseholdMod(targetItem);
+          }
+        });
+      }
 
       row.addEventListener('contextmenu', (e) => {
         let ctxItem = item;
@@ -28789,6 +29088,411 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function _buildBindAabb(bind, count) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const b = i * 3;
+      const x = bind[b], y = bind[b + 1], z = bind[b + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    return { minX, minY, minZ, maxX, maxY, maxZ };
+  }
+
+  function _syncVertexSkinWeights(srcSkinIdx, srcSkinWt, srcIndex, dstSkinIdx, dstSkinWt, dstIndex) {
+    if (!srcSkinIdx || !srcSkinWt || !dstSkinIdx || !dstSkinWt) return false;
+    const ix0 = srcSkinIdx.getX(srcIndex), iy0 = srcSkinIdx.getY(srcIndex), iz0 = srcSkinIdx.getZ(srcIndex), iw0 = srcSkinIdx.getW(srcIndex);
+    const wx0 = srcSkinWt.getX(srcIndex), wy0 = srcSkinWt.getY(srcIndex), wz0 = srcSkinWt.getZ(srcIndex), ww0 = srcSkinWt.getW(srcIndex);
+    const diff = (
+      dstSkinIdx.getX(dstIndex) !== ix0 || dstSkinIdx.getY(dstIndex) !== iy0 ||
+      dstSkinIdx.getZ(dstIndex) !== iz0 || dstSkinIdx.getW(dstIndex) !== iw0 ||
+      Math.abs(dstSkinWt.getX(dstIndex) - wx0) > 1e-4 || Math.abs(dstSkinWt.getY(dstIndex) - wy0) > 1e-4 ||
+      Math.abs(dstSkinWt.getZ(dstIndex) - wz0) > 1e-4 || Math.abs(dstSkinWt.getW(dstIndex) - ww0) > 1e-4
+    );
+    if (!diff) return false;
+    dstSkinIdx.setXYZW(dstIndex, ix0, iy0, iz0, iw0);
+    dstSkinWt.setXYZW(dstIndex, wx0, wy0, wz0, ww0);
+    return true;
+  }
+
+  function weldGeometrySeamPositionsByBind(geometry, bindTol = 0.0005) {
+    if (!geometry || !geometry.attributes || !geometry.attributes.position || !geometry.userData || !geometry.userData.bindPositions) return;
+    const posAttr = geometry.attributes.position;
+    const bind = geometry.userData.bindPositions;
+    const count = posAttr.count;
+    if (count < 2 || bind.length < count * 3) return;
+
+    let seamGroups = geometry.userData._bindSeamGroups;
+    if (!seamGroups || geometry.userData._bindSeamTol !== bindTol || geometry.userData._bindSeamVertCount !== count) {
+      const cellSize = Math.max(bindTol, 1e-4);
+      const invCell = 1.0 / cellSize;
+      const tolSq = bindTol * bindTol;
+      const grid = new Map();
+      const parent = new Int32Array(count);
+      for (let i = 0; i < count; i++) parent[i] = i;
+      const find = (x) => {
+        while (parent[x] !== x) {
+          parent[x] = parent[parent[x]];
+          x = parent[x];
+        }
+        return x;
+      };
+      const union = (a, b) => {
+        const ra = find(a), rb = find(b);
+        if (ra !== rb) parent[rb] = ra;
+      };
+
+      for (let i = 0; i < count; i++) {
+        const bIdx = i * 3;
+        const bx = bind[bIdx], by = bind[bIdx + 1], bz = bind[bIdx + 2];
+        const cx = Math.floor(bx * invCell);
+        const cy = Math.floor(by * invCell);
+        const cz = Math.floor(bz * invCell);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const list = grid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+              if (!list) continue;
+              for (let k = 0; k < list.length; k++) {
+                const j = list[k];
+                const jIdx = j * 3;
+                const ddx = bx - bind[jIdx];
+                const ddy = by - bind[jIdx + 1];
+                const ddz = bz - bind[jIdx + 2];
+                if (ddx * ddx + ddy * ddy + ddz * ddz <= tolSq) {
+                  union(i, j);
+                }
+              }
+            }
+          }
+        }
+        const key = `${cx},${cy},${cz}`;
+        let cell = grid.get(key);
+        if (!cell) {
+          cell = [];
+          grid.set(key, cell);
+        }
+        cell.push(i);
+      }
+
+      const compMap = new Map();
+      for (let i = 0; i < count; i++) {
+        const r = find(i);
+        let grp = compMap.get(r);
+        if (!grp) {
+          grp = [];
+          compMap.set(r, grp);
+        }
+        grp.push(i);
+      }
+      seamGroups = [];
+      for (const indices of compMap.values()) {
+        if (indices.length > 1) {
+          seamGroups.push(new Int32Array(indices));
+        }
+      }
+      geometry.userData._bindSeamGroups = seamGroups;
+      geometry.userData._bindSeamTol = bindTol;
+      geometry.userData._bindSeamVertCount = count;
+    }
+
+    if (!seamGroups || seamGroups.length === 0) return;
+
+    let modified = false;
+    for (let g = 0; g < seamGroups.length; g++) {
+      const grp = seamGroups[g];
+      const len = grp.length;
+      if (len < 2) continue;
+      let sumX = 0, sumY = 0, sumZ = 0;
+      for (let j = 0; j < len; j++) {
+        const idx = grp[j];
+        sumX += posAttr.getX(idx);
+        sumY += posAttr.getY(idx);
+        sumZ += posAttr.getZ(idx);
+      }
+      const ax = sumX / len, ay = sumY / len, az = sumZ / len;
+      for (let j = 0; j < len; j++) {
+        const idx = grp[j];
+        if (Math.abs(posAttr.getX(idx) - ax) > 1e-6 ||
+            Math.abs(posAttr.getY(idx) - ay) > 1e-6 ||
+            Math.abs(posAttr.getZ(idx) - az) > 1e-6) {
+          posAttr.setXYZ(idx, ax, ay, az);
+          modified = true;
+        }
+      }
+    }
+    if (modified) {
+      posAttr.needsUpdate = true;
+    }
+  }
+
+  function weldConnectedMeshSeamsByBind(meshes, bindTol = 0.002, maxWeldDist = 0.06, refMesh = null) {
+    if (!meshes || meshes.length < 2) return;
+    const tolSq = bindTol * bindTol;
+    const invCell = 1.0 / Math.max(bindTol, 1e-4);
+    const maxDistSq = maxWeldDist * maxWeldDist;
+
+    const aabbs = new Array(meshes.length);
+    for (let m = 0; m < meshes.length; m++) {
+      const mesh = meshes[m];
+      if (!mesh || !mesh.geometry || !mesh.geometry.attributes || !mesh.geometry.attributes.position) continue;
+      const posAttr = mesh.geometry.attributes.position;
+      const bind = mesh.geometry.userData && mesh.geometry.userData.bindPositions;
+      if (!bind || bind.length < posAttr.count * 3) continue;
+      aabbs[m] = _buildBindAabb(bind, posAttr.count);
+    }
+
+    const candidates = [];
+    const grid = new Map();
+    const parent = [];
+    const find = (x) => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    };
+    const union = (a, b) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    for (let m = 0; m < meshes.length; m++) {
+      if (!aabbs[m]) continue;
+      const mesh = meshes[m];
+      const posAttr = mesh.geometry.attributes.position;
+      const bind = mesh.geometry.userData.bindPositions;
+      const count = posAttr.count;
+      const skinIdx = mesh.geometry.attributes.skinIndex || null;
+      const skinWt = mesh.geometry.attributes.skinWeight || null;
+
+      for (let i = 0; i < count; i++) {
+        const bIdx = i * 3;
+        const bx = bind[bIdx], by = bind[bIdx + 1], bz = bind[bIdx + 2];
+        let nearOtherMesh = false;
+        for (let o = 0; o < meshes.length; o++) {
+          if (o === m || !aabbs[o]) continue;
+          const ab = aabbs[o];
+          if (bx >= ab.minX - bindTol && bx <= ab.maxX + bindTol &&
+              by >= ab.minY - bindTol && by <= ab.maxY + bindTol &&
+              bz >= ab.minZ - bindTol && bz <= ab.maxZ + bindTol) {
+            nearOtherMesh = true;
+            break;
+          }
+        }
+        if (!nearOtherMesh) continue;
+
+        const cId = candidates.length;
+        candidates.push({ meshIdx: m, mesh, posAttr, skinIdx, skinWt, index: i, bx, by, bz });
+        parent.push(cId);
+
+        const cx = Math.floor(bx * invCell);
+        const cy = Math.floor(by * invCell);
+        const cz = Math.floor(bz * invCell);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const list = grid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+              if (!list) continue;
+              for (let k = 0; k < list.length; k++) {
+                const jId = list[k];
+                const oc = candidates[jId];
+                const ddx = bx - oc.bx;
+                const ddy = by - oc.by;
+                const ddz = bz - oc.bz;
+                if (ddx * ddx + ddy * ddy + ddz * ddz <= tolSq) {
+                  union(cId, jId);
+                }
+              }
+            }
+          }
+        }
+        const key = `${cx},${cy},${cz}`;
+        let cell = grid.get(key);
+        if (!cell) {
+          cell = [];
+          grid.set(key, cell);
+        }
+        cell.push(cId);
+      }
+    }
+
+    if (candidates.length < 2) return;
+
+    const clusters = new Map();
+    for (let i = 0; i < candidates.length; i++) {
+      const r = find(i);
+      let list = clusters.get(r);
+      if (!list) {
+        list = [];
+        clusters.set(r, list);
+      }
+      list.push(candidates[i]);
+    }
+
+    for (const entries of clusters.values()) {
+      if (entries.length < 2) continue;
+      const repByMesh = new Map();
+      let canonicalEntry = null;
+      for (let j = 0; j < entries.length; j++) {
+        const e = entries[j];
+        if (!repByMesh.has(e.meshIdx)) {
+          repByMesh.set(e.meshIdx, [e.posAttr.getX(e.index), e.posAttr.getY(e.index), e.posAttr.getZ(e.index)]);
+        }
+        if (e.mesh && e.mesh.isSkinnedMesh && e.skinIdx && e.skinWt) {
+          if (refMesh && e.mesh === refMesh) {
+            canonicalEntry = e;
+          } else if (!canonicalEntry) {
+            canonicalEntry = e;
+          }
+        }
+      }
+      if (repByMesh.size < 2) continue;
+
+      const reps = Array.from(repByMesh.values());
+      let maxPairDistSq = 0;
+      for (let a = 0; a < reps.length; a++) {
+        for (let b = a + 1; b < reps.length; b++) {
+          const dx = reps[a][0] - reps[b][0];
+          const dy = reps[a][1] - reps[b][1];
+          const dz = reps[a][2] - reps[b][2];
+          const dSq = dx * dx + dy * dy + dz * dz;
+          if (dSq > maxPairDistSq) maxPairDistSq = dSq;
+        }
+      }
+      if (maxPairDistSq > maxDistSq) continue;
+
+      if (maxPairDistSq > 1e-12) {
+        let sumX = 0, sumY = 0, sumZ = 0;
+        const uniqueCount = reps.length;
+        for (let r = 0; r < uniqueCount; r++) {
+          sumX += reps[r][0];
+          sumY += reps[r][1];
+          sumZ += reps[r][2];
+        }
+        const ax = sumX / uniqueCount, ay = sumY / uniqueCount, az = sumZ / uniqueCount;
+        for (let j = 0; j < entries.length; j++) {
+          const e = entries[j];
+          e.posAttr.setXYZ(e.index, ax, ay, az);
+          e.posAttr.needsUpdate = true;
+        }
+      }
+
+      if (canonicalEntry && canonicalEntry.mesh && canonicalEntry.mesh.skeleton) {
+        const srcMesh = canonicalEntry.mesh;
+        for (let j = 0; j < entries.length; j++) {
+          const e = entries[j];
+          if (!e.mesh || e.mesh === srcMesh || !e.mesh.isSkinnedMesh || e.mesh.skeleton !== srcMesh.skeleton) continue;
+          if (_syncVertexSkinWeights(canonicalEntry.skinIdx, canonicalEntry.skinWt, canonicalEntry.index, e.skinIdx, e.skinWt, e.index)) {
+            e.skinIdx.needsUpdate = true;
+            e.skinWt.needsUpdate = true;
+          }
+        }
+      }
+    }
+  }
+
+  function snapSeamPositionsToReferenceMesh(refMesh, targetMeshes, bindTol = 0.002, maxWeldDist = 0.06) {
+    if (!refMesh || !refMesh.geometry || !refMesh.geometry.attributes || !refMesh.geometry.attributes.position) return;
+    if (!targetMeshes || targetMeshes.length === 0) return;
+    const refPos = refMesh.geometry.attributes.position;
+    const refBind = refMesh.geometry.userData && refMesh.geometry.userData.bindPositions;
+    if (!refBind || refBind.length < refPos.count * 3) return;
+
+    const tolSq = bindTol * bindTol;
+    const invCell = 1.0 / Math.max(bindTol, 1e-4);
+    const maxDistSq = maxWeldDist * maxWeldDist;
+    const refAabb = _buildBindAabb(refBind, refPos.count);
+    const refSkinIdx = (refMesh.isSkinnedMesh && refMesh.geometry.attributes.skinIndex) || null;
+    const refSkinWt = (refMesh.isSkinnedMesh && refMesh.geometry.attributes.skinWeight) || null;
+
+    const refGrid = new Map();
+    for (let i = 0; i < refPos.count; i++) {
+      const bIdx = i * 3;
+      const cx = Math.floor(refBind[bIdx] * invCell);
+      const cy = Math.floor(refBind[bIdx + 1] * invCell);
+      const cz = Math.floor(refBind[bIdx + 2] * invCell);
+      const key = `${cx},${cy},${cz}`;
+      let list = refGrid.get(key);
+      if (!list) {
+        list = [];
+        refGrid.set(key, list);
+      }
+      list.push(i);
+    }
+
+    for (let m = 0; m < targetMeshes.length; m++) {
+      const mesh = targetMeshes[m];
+      if (!mesh || mesh === refMesh || !mesh.geometry || !mesh.geometry.attributes || !mesh.geometry.attributes.position) continue;
+      const posAttr = mesh.geometry.attributes.position;
+      const bind = mesh.geometry.userData && mesh.geometry.userData.bindPositions;
+      if (!bind || bind.length < posAttr.count * 3) continue;
+      const dstSkinIdx = (mesh.isSkinnedMesh && refMesh.isSkinnedMesh && refMesh.skeleton && mesh.skeleton === refMesh.skeleton && mesh.geometry.attributes.skinIndex) || null;
+      const dstSkinWt = (dstSkinIdx && mesh.geometry.attributes.skinWeight) || null;
+
+      let posModified = false;
+      let skinModified = false;
+      for (let i = 0; i < posAttr.count; i++) {
+        const bIdx = i * 3;
+        const bx = bind[bIdx], by = bind[bIdx + 1], bz = bind[bIdx + 2];
+        if (bx < refAabb.minX - bindTol || bx > refAabb.maxX + bindTol ||
+            by < refAabb.minY - bindTol || by > refAabb.maxY + bindTol ||
+            bz < refAabb.minZ - bindTol || bz > refAabb.maxZ + bindTol) {
+          continue;
+        }
+        const cx = Math.floor(bx * invCell);
+        const cy = Math.floor(by * invCell);
+        const cz = Math.floor(bz * invCell);
+        let bestRefIdx = -1;
+        let bestBindDistSq = tolSq;
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const list = refGrid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+              if (!list) continue;
+              for (let k = 0; k < list.length; k++) {
+                const rIdx = list[k];
+                const rbIdx = rIdx * 3;
+                const ddx = bx - refBind[rbIdx];
+                const ddy = by - refBind[rbIdx + 1];
+                const ddz = bz - refBind[rbIdx + 2];
+                const bdSq = ddx * ddx + ddy * ddy + ddz * ddz;
+                if (bdSq <= bestBindDistSq) {
+                  bestBindDistSq = bdSq;
+                  bestRefIdx = rIdx;
+                }
+              }
+            }
+          }
+        }
+        if (bestRefIdx === -1) continue;
+
+        const rx = refPos.getX(bestRefIdx), ry = refPos.getY(bestRefIdx), rz = refPos.getZ(bestRefIdx);
+        const dx = posAttr.getX(i) - rx;
+        const dy = posAttr.getY(i) - ry;
+        const dz = posAttr.getZ(i) - rz;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq > maxDistSq) continue;
+        if (dSq > 1e-12) {
+          posAttr.setXYZ(i, rx, ry, rz);
+          posModified = true;
+        }
+        if (refSkinIdx && refSkinWt && dstSkinIdx && dstSkinWt) {
+          if (_syncVertexSkinWeights(refSkinIdx, refSkinWt, bestRefIdx, dstSkinIdx, dstSkinWt, i)) {
+            skinModified = true;
+          }
+        }
+      }
+      if (posModified) posAttr.needsUpdate = true;
+      if (skinModified) {
+        dstSkinIdx.needsUpdate = true;
+        dstSkinWt.needsUpdate = true;
+      }
+    }
+  }
+
   function remapGeomBonesToSkeleton(boneNames, skeleton) {
     if (!skeleton || !skeleton.bones || !boneNames) return [];
     const boneNameToSkeletonIdx = new Map();
@@ -28982,6 +29686,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const bt = Number(item.slotCode !== undefined ? item.slotCode : item.bodyType);
     if (bt === 1) return 'hat';
     if (bt === 2) return 'hair';
+    if (bt === 3) return 'head';
     if (bt === 5) return 'fullbody';
     if (bt === 6) return 'top';
     if (bt === 7) return 'bottom';
@@ -29030,6 +29735,38 @@ document.addEventListener('DOMContentLoaded', () => {
     if (/\b(?:hat|hats|beanie|cap|beret)\b/i.test(s) || s.includes('шляп') || s.includes('шапк') || s.includes('головной убор') || s.includes('кепк')) return 'hat';
     if (s.includes('прическ') || s.includes('причёск') || (s.includes('hair') && !s.includes('color') && !s.includes('body') && !s.includes('facial') && !s.includes('acc')) || s.includes('волос')) return 'hair';
     return 'accessory';
+  }
+
+  function isSocksOrTightsItem(item, part = null) {
+    if (!item && !part) return false;
+    const bt = Number(
+      (item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ??
+      (part && (part.bodyType !== undefined ? part.bodyType : part.slotCode)) ??
+      -1
+    );
+    if (bt === 2 || bt === 28 || bt === 37 || bt === 115) return false;
+    if (bt === 36 || bt === 42) return true;
+    const slotText = (
+      (item ? ((item.slotName || '') + ' ' + (item.slotNameRu || '') + ' ' + (item.bodyTypeName || '')) : '') + ' ' +
+      (part ? ((part.bodyTypeName || '') + ' ' + (part.bodyTypeLabel || '')) : '')
+    ).toLowerCase();
+    return /\b(?:socks?|tights?|stockings?|legwarmers?)\b|носк|колгот|чулк|гетр/i.test(slotText);
+  }
+
+  function isBodyFittedAccessoryItem(item, part = null) {
+    if (!item && !part) return false;
+    const bt = Number(
+      (item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ??
+      (part && (part.bodyType !== undefined ? part.bodyType : part.slotCode)) ??
+      -1
+    );
+    if (bt === 2 || bt === 28 || bt === 37 || bt === 115) return false;
+    if (isSocksOrTightsItem(item, part) || bt === 13) return true;
+    const slotText = (
+      (item ? ((item.slotName || '') + ' ' + (item.slotNameRu || '') + ' ' + (item.bodyTypeName || '') + ' ' + (item.name || '') + ' ' + (item.subModName || '') + ' ' + (item.modName || '')) : '') + ' ' +
+      (part ? ((part.bodyTypeName || '') + ' ' + (part.bodyTypeLabel || '') + ' ' + (part.name || '')) : '')
+    ).toLowerCase();
+    return /\b(?:gloves?|garters?|harness|armband|legband|anklet)\b|garter|подвязк|портуп|перчат/i.test(slotText);
   }
 
   function getOutfitLoadPriority(item) {
@@ -29159,6 +29896,29 @@ document.addEventListener('DOMContentLoaded', () => {
     '0x000000000002697d', // cdTailStub (Puppy)
   ]);
 
+  function isSimFairy(sim) {
+    if (!sim) return false;
+    if (sim.occult) {
+      if (sim.occult.key === 'fairy') return true;
+      if (Array.isArray(sim.occult.types) && sim.occult.types.some(t => t && t.key === 'fairy')) return true;
+    }
+    if (Array.isArray(sim.traits)) {
+      if (sim.traits.some(t => /^trait_occultfairy/i.test(String((t && t.code) || '')))) return true;
+    }
+    return false;
+  }
+
+  function isHiddenGameOccultWing(item, sim) {
+    if (!item) return false;
+    const bt = Number(item.slotCode !== undefined ? item.slotCode : item.bodyType);
+    if (bt !== 114) return false;
+    if (item.isCustomContent) return false;
+    const hex = normalizeHex(item.instanceHex || item.instance);
+    if (!/^0x0{8}[0-9a-f]{8}$/i.test(hex)) return false;
+    if (hex === '0x00000000000716b4') return true;
+    return !isSimFairy(sim);
+  }
+
   function isBaseAnatomicalItem(item, sim) {
     if (!item) return false;
     // Presets and sliders are CAS deformers/modifiers, NEVER base anatomical mesh parts
@@ -29255,21 +30015,22 @@ document.addEventListener('DOMContentLoaded', () => {
   function getClothingLayerConfig(cat, isGlass) {
     switch (cat) {
       case 'shoes':
-        return { renderOrder: 2, offsetFactor: -2.5, offsetUnits: -2.5 };
+        return { renderOrder: 2, offsetFactor: 0, offsetUnits: 0 };
+      case 'head':
       case 'bottom':
       case 'fullbody':
       case 'top':
-        return { renderOrder: 1, offsetFactor: -2.5, offsetUnits: -2.5 };
+        return { renderOrder: 1, offsetFactor: 0, offsetUnits: 0 };
       case 'wings':
-        return { renderOrder: 4, offsetFactor: -1.0, offsetUnits: -1.0 };
+        return { renderOrder: 4, offsetFactor: 0, offsetUnits: 0 };
       case 'hair':
       case 'facial_hair':
-        return { renderOrder: 5, offsetFactor: -1.5, offsetUnits: -2.0 };
+        return { renderOrder: 5, offsetFactor: 0, offsetUnits: 0 };
       case 'eyelashes':
-        return { renderOrder: 6, offsetFactor: -2.0, offsetUnits: -2.5 };
+        return { renderOrder: 6, offsetFactor: 0, offsetUnits: -2.0 };
       case 'accessory':
       default:
-        return { renderOrder: 3, offsetFactor: -3.0, offsetUnits: -3.0 };
+        return { renderOrder: 3, offsetFactor: 0, offsetUnits: 0 };
     }
   }
 
@@ -29359,6 +30120,42 @@ document.addEventListener('DOMContentLoaded', () => {
         labelEl.textContent = `${icon} ${catName}`;
       } else {
         labelEl.textContent = `${icon} ${catName} ${activeOutfitIndex}`;
+      }
+    }
+
+    const headerEl = barEl.querySelector('.household-outfit-header');
+    if (headerEl) {
+      const showWwErectToggle = Boolean(
+        typeof Household3DManager !== 'undefined' &&
+        Household3DManager.wwAnatomyInfo &&
+        Household3DManager.wwAnatomyInfo.installed &&
+        typeof pickRigForSim === 'function' &&
+        pickRigForSim(sim).id === 'ym'
+      );
+      let toggleEl = headerEl.querySelector('.household-ww-erect-toggle');
+      if (showWwErectToggle) {
+        const erectLabel = window.t ? window.t('household.ww_erect_toggle') : 'Эрегированный';
+        const erectTooltip = window.t ? window.t('household.ww_erect_tooltip') : "Для работы, одежда 'низ' должна быть снята(выключена) в списке модов";
+        if (!toggleEl) {
+          toggleEl = document.createElement('label');
+          toggleEl.className = 'household-ww-erect-toggle';
+          toggleEl.setAttribute('data-i18n-title', 'household.ww_erect_tooltip');
+          toggleEl.innerHTML = `<input type="checkbox" class="chk-household-ww-erect"><span class="ww-erect-switch"></span><span class="ww-erect-label" data-i18n="household.ww_erect_toggle"></span>`;
+          const chkNew = toggleEl.querySelector('.chk-household-ww-erect');
+          if (chkNew && typeof Household3DManager !== 'undefined' && typeof Household3DManager.setWwErectMode === 'function') {
+            chkNew.addEventListener('change', (e) => {
+              Household3DManager.setWwErectMode(Boolean(e.target.checked));
+            });
+          }
+          headerEl.appendChild(toggleEl);
+        }
+        toggleEl.title = erectTooltip;
+        const lblSpan = toggleEl.querySelector('.ww-erect-label');
+        if (lblSpan) lblSpan.textContent = erectLabel;
+        const chkEl = toggleEl.querySelector('.chk-household-ww-erect');
+        if (chkEl) chkEl.checked = Boolean(Household3DManager.wwErectMode);
+      } else if (toggleEl) {
+        toggleEl.remove();
       }
     }
 
@@ -29530,6 +30327,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // =========================================================================
   const householdImageCache = new Map();
   const MAX_HOUSEHOLD_IMAGE_CACHE = 240;
+  const householdInFlightTextures = new Map();
 
   function addHouseholdTextureToCache(url, tex) {
     if (!url || !tex) return;
@@ -29555,6 +30353,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     householdImageCache.clear();
+    householdInFlightTextures.clear();
   }
 
   function disposeMeshAndTextures(mesh, manager = null) {
@@ -29564,7 +30363,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
         mesh.geometry.dispose();
       }
-      if (mesh.skeleton && mesh.skeleton.boneTexture && typeof mesh.skeleton.boneTexture.dispose === 'function') {
+      if (mesh.skeleton && (!manager || mesh.skeleton !== manager.skeleton) && mesh.skeleton.boneTexture && typeof mesh.skeleton.boneTexture.dispose === 'function') {
         mesh.skeleton.boneTexture.dispose();
       }
       const protectedTextures = new Set();
@@ -29573,6 +30372,23 @@ document.addEventListener('DOMContentLoaded', () => {
         if (manager.tintedBaseSkinTex) protectedTextures.add(manager.tintedBaseSkinTex);
         if (manager.petCoatTex) protectedTextures.add(manager.petCoatTex);
         if (manager.geomSkinTex) protectedTextures.add(manager.geomSkinTex);
+        if (manager.currentSimSkinTex) protectedTextures.add(manager.currentSimSkinTex);
+        if (manager.skinBlendCache) {
+          for (const t of manager.skinBlendCache.values()) {
+            if (t) protectedTextures.add(t);
+          }
+        }
+      }
+      if (typeof householdImageCache !== 'undefined' && householdImageCache) {
+        for (const t of householdImageCache.values()) {
+          if (t) protectedTextures.add(t);
+        }
+      }
+      const compCache = (typeof skinCompositeCache !== 'undefined' ? skinCompositeCache : (typeof window !== 'undefined' ? window.skinCompositeCache : null));
+      if (compCache) {
+        for (const t of compCache.values()) {
+          if (t) protectedTextures.add(t);
+        }
       }
       if (mesh.material) {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -29647,10 +30463,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function isSkinOverlayInTattooSlot(slotCode, nameStr) {
     if (slotCode < 45 || slotCode > 54) return false;
+    if (/(?:blush|highlight|skintint|skin_tint|skin-tint|\btan\b)/i.test(nameStr || '')) {
+      return false;
+    }
     if (!/(?:skinblend|skin_blend|skin[\s_-]*overlay|skin[\s_-]*detail|body[\s_-]*overlay|_skin_|^skin[\s_-])/i.test(nameStr || '')) {
       return false;
     }
-    return !/\b(?:eyecolor|eye_color|eyes|contact|contacts|lenses|sclera|heterochromia|teeth|eyebrow|brow|eyeshadow|eyeliner|lipstick|blush|mascara|lash)\b|глаз|линз|зуб/i.test(nameStr || '');
+    return !/\b(?:eyecolor|eye_color|eyes|contact|contacts|lenses|sclera|heterochromia|teeth|eyebrow|brow|eyeshadow|eyeliner|lipstick|mascara|lash)\b|глаз|линз|зуб/i.test(nameStr || '');
+  }
+
+  function isBodyCosmeticOverlayInTattooSlot(slotCode, nameStr) {
+    const allowedSlot = (slotCode >= 45 && slotCode <= 54) ||
+      slotCode === 32 ||
+      (slotCode >= 38 && slotCode <= 44) ||
+      (slotCode >= 55 && slotCode <= 58) ||
+      (slotCode >= 64 && slotCode <= 72) ||
+      slotCode === 77 ||
+      (slotCode >= 91 && slotCode <= 100);
+    if (!allowedSlot) return false;
+    if (!/(?:body[\s_-]*blush|body[\s_-]*highlight|skin[\s_-]*tint|cleavage|body[\s_-]*overlay|body[\s_-]*blend|skin[\s_-]*overlay|skin[\s_-]*blend|skin[\s_-]*detail|abs[\s_-]*overlay|torso[\s_-]*overlay|\btan\b)/i.test(nameStr || '')) {
+      return false;
+    }
+    return !/\b(?:eyecolor|eye_color|eyes|contact|contacts|lenses|sclera|heterochromia|teeth|eyebrow|eyeshadow|eyeliner|lipstick|mascara|lash)\b|глаз|линз|зуб/i.test(nameStr || '');
+  }
+
+  function isAnatomicalBodyPartMesh(item, meshData, isNudeMesh = false) {
+    if (isNudeMesh) return true;
+    const part = meshData && meshData.part;
+    const partComp = Number(part && part.compositionMethod !== undefined ? part.compositionMethod : -1);
+    const partBt = Number((part && (part.bodyType !== undefined ? part.bodyType : part.slotCode)) ?? (item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? -1);
+    if ((partComp === 3 || partComp === 1) && [3, 4, 5, 6, 7, 8].includes(partBt)) {
+      return true;
+    }
+    const partName = (part && part.name) || '';
+    const combined = (
+      (item ? `${item.name || ''} ${item.subModName || ''} ${item.modName || ''}` : '') + ' ' + partName
+    ).toLowerCase();
+    if (!/(?:body[\s_-]*part|vagina|penis|boobs|breasts|nipples|bodeii|anatom|alluredr|allureacc|nudetop|nudebottom|nudebody|nudeshoes|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes))/i.test(combined)) {
+      return false;
+    }
+    if (/\b(?:dress|shirt|pant|pants|skirt|shoe|shoes|bikini|lingerie|underwear|bra|panty|panties|top_tank|jacket|coat|shorts|jeans|legging|leggings|socks|tights)\b/i.test(combined)) {
+      return false;
+    }
+    return true;
   }
 
   function hasSimPhysiqueWeight(sim) {
@@ -29666,6 +30521,46 @@ document.addEventListener('DOMContentLoaded', () => {
     );
   }
 
+  function isEyeOrContactsItem(ccItem, part) {
+    const slotCode = Number(
+      (ccItem && (ccItem.slotCode !== undefined ? ccItem.slotCode : ccItem.bodyType)) ??
+      (part && (part.bodyType !== undefined ? part.bodyType : part.slotCode)) ??
+      -1
+    );
+    if (slotCode === 35 || slotCode === 63) {
+      return true;
+    }
+
+    const slotName = (
+      (ccItem ? ((ccItem.slotName || '') + ' ' + (ccItem.bodyTypeName || '') + ' ' + (ccItem.slotNameRu || '')) : '') + ' ' +
+      (part ? ((part.bodyTypeName || '') + ' ' + (part.bodyTypeLabel || '')) : '')
+    ).toLowerCase();
+    if (slotName.includes('eyecolor') || slotName.includes('occulteyecolor') || slotName.includes('occult_eye_color') || slotName.includes('цвет глаз')) {
+      return true;
+    }
+
+    const isHeadOverride = (slotCode === 3) || Boolean(ccItem && (ccItem.isHeadOverride || ccItem.isGeomOverride));
+    if (isHeadOverride) {
+      return false;
+    }
+
+    const nameStr = (
+      (ccItem ? ((ccItem.modName || '') + ' ' + (ccItem.name || '') + ' ' + (ccItem.relPath || '') + ' ' + (ccItem.subModName || '') + ' ' + (ccItem.packageFile || '')) : '') + ' ' +
+      (part ? (part.name || '') : '')
+    ).toLowerCase();
+
+    if (/heterochromia|sclera|eyecolor|eye_color|eye-color|contactlens|eyeoverlay|eye_overlay|blendeyes|defaulteyes|глаз|линз/i.test(nameStr)) {
+      return true;
+    }
+    if (/(?:^|[^a-z])(?:contacts?|lenses)(?:[^a-z]|$)/i.test(nameStr)) {
+      return true;
+    }
+    if (/(?:eyes)(?![a-z])/i.test(nameStr) && !/(?:undereye|under_eye|under-eye|puffy.?eye|sunken.?eye|hooded.?eye|tired.?eye|eye.?bag|eye.?lid|eye.?crease|eye.?fold|eye.?wrinkle|eye.?corner)/i.test(nameStr)) {
+      return true;
+    }
+    return false;
+  }
+
   function shouldItemBlendWithSkinTone(ccItem, part) {
     const slotCode = Number(
       (ccItem && (ccItem.slotCode !== undefined ? ccItem.slotCode : ccItem.bodyType)) ??
@@ -29678,8 +30573,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return false;
     }
 
-    // Strictly exclude Eyes / Contacts (35, 63) and Teeth (60)
-    if (slotCode === 35 || slotCode === 63 || slotCode === 60) {
+    // Strictly exclude Eyes / Contacts (35, 63 or eye/heterochromia overlays in any slot) and Teeth (60)
+    if (slotCode === 35 || slotCode === 63 || slotCode === 60 || isEyeOrContactsItem(ccItem, part)) {
       return false;
     }
 
@@ -29690,6 +30585,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Strictly exclude Body Hair (78-81)
     if (slotCode >= 78 && slotCode <= 81) {
+      return false;
+    }
+
+    // Strictly exclude Socks (36), Tights (42), and Gloves (13) so monochrome socks/tights never tint skin-colored
+    if (slotCode === 36 || slotCode === 42 || slotCode === 13 || isBodyFittedAccessoryItem(ccItem, part)) {
       return false;
     }
 
@@ -29721,20 +30621,26 @@ document.addEventListener('DOMContentLoaded', () => {
       slotName.includes('facepaint') || slotName.includes('грим') ||
       slotName.includes('mascara') || slotName.includes('тушь') || slotName.includes('ресниц') || slotName.includes('lash') ||
       slotName.includes('bodyhair') || slotName.includes('волосы на теле') ||
-      (!isSkinOverlayTattoo && (slotName.includes('tattoo') || slotName.includes('тату')))
+      (!isSkinOverlayTattoo && (slotName.includes('tattoo') || slotName.includes('tatoo') || slotName.includes('тату')))
     ) {
       return false;
     }
 
     if (
-      /\b(?:eyecolor|eye_color|eyes|contact|contacts|lenses|sclera|heterochromia|teeth)\b|глаз|линз|зуб/i.test(nameStr) ||
+      /(?:^|[^a-z])teeth(?:[^a-z]|$)|зуб/i.test(nameStr) ||
       (/\beyebrows?\b/i.test(nameStr) && slotCode !== 64) ||
       nameStr.includes('beard') || nameStr.includes('facialhair') ||
       nameStr.includes('eyeliner') || nameStr.includes('liner') ||
       nameStr.includes('lipstick') || nameStr.includes('lip gloss') || nameStr.includes('lipgloss') ||
       nameStr.includes('eyeshadow') || nameStr.includes('blush') ||
       nameStr.includes('facepaint') || nameStr.includes('lashes') ||
-      (!isSkinOverlayTattoo && nameStr.includes('tattoo'))
+      (!isSkinOverlayTattoo && (
+        nameStr.includes('tattoo') || nameStr.includes('tatoo') || nameStr.includes('тату') ||
+        nameStr.includes('skintint') || nameStr.includes('skin_tint') || nameStr.includes('skin-tint') ||
+        nameStr.includes('bodyblush') || nameStr.includes('body_blush') || nameStr.includes('body blush') || nameStr.includes('body-blush') ||
+        nameStr.includes('body_highlight') || nameStr.includes('body highlight') || nameStr.includes('body-highlight') ||
+        /\btan\b/i.test(nameStr)
+      ))
     ) {
       return false;
     }
@@ -29745,6 +30651,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (isBodyHairItem(ccItem, part)) {
       return false;
+    }
+
+    const compMethod = Number(
+      (part && part.compositionMethod !== undefined) ? part.compositionMethod :
+      (ccItem && ccItem.compositionMethod !== undefined ? ccItem.compositionMethod : -1)
+    );
+    if ((compMethod === 3 || compMethod === 1) && (slotCode === 3 || slotCode === 4 || slotCode === 5 || slotCode === 6 || slotCode === 7 || slotCode === 8)) {
+      return true;
+    }
+
+    if (slotCode >= 3 && slotCode <= 8 && /_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes)/i.test(nameStr)) {
+      return true;
     }
 
     if (typeof getClothingCategory === 'function') {
@@ -29759,7 +30677,7 @@ document.addEventListener('DOMContentLoaded', () => {
       slotCode === 38 || slotCode === 39 || slotCode === 40 || slotCode === 41 ||
       slotCode === 43 || slotCode === 44 || slotCode === 55 || slotCode === 56 ||
       slotCode === 57 || slotCode === 58 || slotCode === 62 || (slotCode >= 64 && slotCode <= 72) ||
-      (slotCode >= 82 && slotCode <= 87) || slotCode === 89 || (slotCode >= 91 && slotCode <= 100) ||
+      slotCode === 77 || (slotCode >= 82 && slotCode <= 87) || slotCode === 89 || (slotCode >= 91 && slotCode <= 100) ||
       slotCode === 112 || slotCode === 3 || slotCode === 4 || slotCode === 5
     );
     if (isSkinSlot) return true;
@@ -29821,18 +30739,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 1. Check if this item is a Body Scar from bodyscar* slots
     const isBodyScar = isBodyScarItem(ccItem, part);
-    const isSkinOverlayTattoo = !isBodyScar && isSkinOverlayInTattooSlot(slotCode, nameStr);
+    const isEyeOverlay = isEyeOrContactsItem(ccItem, part);
+    const isSkinOverlayTattoo = !isBodyScar && !isEyeOverlay && isSkinOverlayInTattooSlot(slotCode, nameStr);
+    const isBodyCosmeticOverlay = !isBodyScar && !isEyeOverlay && isBodyCosmeticOverlayInTattooSlot(slotCode, nameStr);
 
     // 2. Check if this item is a Tattoo
-    const isTattoo = !isBodyScar && !isSkinOverlayTattoo && (
+    const isTattoo = !isBodyScar && !isSkinOverlayTattoo && !isBodyCosmeticOverlay && (
       (slotCode >= 45 && slotCode <= 54) || slotCode === 113 ||
-      slotName.includes('tattoo') || slotName.includes('тату') ||
-      nameStr.includes('tattoo') || nameStr.includes('татуировк')
+      slotName.includes('tattoo') || slotName.includes('tatoo') || slotName.includes('тату') ||
+      nameStr.includes('tattoo') || nameStr.includes('tatoo') || nameStr.includes('тату')
+    );
+
+    const isNippleBlush = !isBodyScar && !isTattoo && /nipple[\s_-]*blush|areola[\s_-]*blush/i.test(nameStr);
+    const isChestAnatomicalDetail = !isBodyScar && !isTattoo && !isNippleBlush && (
+      slotCode === 96 ||
+      slotName.includes('molechestupper') ||
+      /nipple|areola|snipples|wgnipples/i.test(nameStr)
     );
 
     // 3. Check for Body Overlays / Skin Overlays / Skin Blends / Cleavage / Abs ("накладки на тело")
-    const isBodyOverlay = !isBodyScar && !isTattoo && (
+    const isBodyOverlay = !isBodyScar && !isTattoo && !isChestAnatomicalDetail && !isNippleBlush && (
       isSkinOverlayTattoo ||
+      isBodyCosmeticOverlay ||
       slotCode === 58 || slotCode === 116 || slotCode === 3 || slotCode === 4 || slotCode === 5 ||
       slotName.includes('skinoverlay') || slotName.includes('оверлей кожи') ||
       slotName.includes('bodyoverlay') || slotName.includes('накладка на тело') || slotName.includes('накладка для тела') ||
@@ -29840,13 +30768,16 @@ document.addEventListener('DOMContentLoaded', () => {
       nameStr.includes('skinoverlay') || nameStr.includes('skin_overlay') || nameStr.includes('skin overlay') ||
       nameStr.includes('skinblend') || nameStr.includes('skin_blend') || nameStr.includes('skin-blend') ||
       nameStr.includes('bodyblend') || nameStr.includes('body_blend') || nameStr.includes('body-blend') ||
-      nameStr.includes('cleavage') || nameStr.includes('bodyblush') || nameStr.includes('body blush') ||
+      nameStr.includes('cleavage') || nameStr.includes('bodyblush') || nameStr.includes('body_blush') || nameStr.includes('body blush') || nameStr.includes('body-blush') ||
+      nameStr.includes('body_highlight') || nameStr.includes('body highlight') || nameStr.includes('body-highlight') ||
+      nameStr.includes('skintint') || nameStr.includes('skin_tint') || nameStr.includes('skin-tint') ||
+      (/(?:^|[\s_-])tan(?:$|[\s_-])/i.test(nameStr) && !/\b(?:lipstick|eyeshadow|eyeliner|blush|mascara|lash)\b/i.test(nameStr)) ||
       nameStr.includes('abs overlay') || nameStr.includes('pecs') || nameStr.includes('collarbone') ||
       nameStr.includes('накладка') || nameStr.includes('боди оверлей') || nameStr.includes('бодиоверлей') ||
       nameStr.includes('body detail') || nameStr.includes('bodydetail') || nameStr.includes('torso overlay')
     );
 
-    const isNamedSkin = !isBodyScar && !isTattoo && (
+    const isNamedSkin = !isBodyScar && !isTattoo && !isChestAnatomicalDetail && !isNippleBlush && (
       nameStr.includes('skintone') || nameStr.includes('complexion') || nameStr.includes('faceblend') ||
       nameStr.includes('s-skin') || nameStr.includes('skin_') || nameStr.includes('_skin') ||
       nameStr.includes('skinblend') || nameStr.includes('skin blend') ||
@@ -29862,7 +30793,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Layer 1. Full Body Skin Overlays & Base Skin Blends (Priority: 100 - 110)
     // Must be drawn directly on base nude skin, underneath all scars, tattoos, and details!
-    if (isSkinOverlayTattoo) {
+    if (isEyeOverlay) {
+      baseP = (slotCode === 35 || slotCode === 63) ? 900 : 910;
+    } else if (isNippleBlush) {
+      baseP = 295;
+    } else if (isChestAnatomicalDetail) {
+      baseP = 280;
+    } else if (isSkinOverlayTattoo) {
       baseP = 105;
     } else if (slotCode === 58 || slotName.includes('skinoverlay') || slotName.includes('оверлей кожи')) {
       baseP = 100;
@@ -29870,20 +30807,20 @@ document.addEventListener('DOMContentLoaded', () => {
       // Head, Face, Body, SkinSpecularity
       baseP = 110;
     } else if (isBodyOverlay) {
-      // Layer 2. Body Overlays ("накладки на тело": cleavage, bodyblush, body blends, abs, etc.) (Priority: 140)
+      // Layer 2. Body Overlays ("накладки на тело": cleavage, bodyblush, body blends, abs, tans, etc.) (Priority: 140)
       baseP = 140;
     } else if (isNamedSkin && !isNamedMakeup) {
       // Layer 3. CC skins/skinblends placed in other categories (Priority: 150)
       baseP = 150;
     } else if (!isBodyScar && !isTattoo && (
-      (slotCode >= 92 && slotCode <= 94) || slotCode === 98 || slotCode === 112 || (slotCode >= 99 && slotCode <= 100) || slotCode === 96 || slotCode === 97 ||
+      (slotCode >= 92 && slotCode <= 94) || slotCode === 98 || slotCode === 112 || (slotCode >= 99 && slotCode <= 100) || slotCode === 97 ||
       slotName.includes('stretchmarks') || slotName.includes('birthmarktorso') || slotName.includes('birthmarkarm') || slotName.includes('birthmarkleg') || slotName.includes('растяжк') ||
       nameStr.includes('stretchmark') || nameStr.includes('stretch mark') || nameStr.includes('birthmark') || nameStr.includes('cellulite')
     )) {
-      // Layer 4. Other Body Details: Stretch Marks, Birthmarks, Body Moles, Cellulite (Priority: 180)
+      // Layer 4. Other Body Details: Stretch Marks, Birthmarks, Back Moles, Cellulite (Priority: 180)
       baseP = 180;
     } else if (!isBodyScar && !isTattoo && (
-      (slotCode === 38 || slotCode === 57 || slotCode === 39 || slotCode === 40 || slotCode === 41 || slotCode === 43 || slotCode === 44 || slotCode === 55 || slotCode === 56 || slotCode === 95 || slotCode === 91 || slotCode === 71 || slotCode === 72 || slotCode === 62 || (slotCode >= 64 && slotCode <= 70)) ||
+      (slotCode === 38 || slotCode === 57 || slotCode === 39 || slotCode === 40 || slotCode === 41 || slotCode === 43 || slotCode === 44 || slotCode === 55 || slotCode === 56 || slotCode === 95 || slotCode === 91 || slotCode === 71 || slotCode === 72 || slotCode === 77 || slotCode === 62 || (slotCode >= 64 && slotCode <= 70)) ||
       slotName.includes('freckle') || slotName.includes('crease') || slotName.includes('mole') || slotName.includes('acne') || slotName.includes('dimple') || slotName.includes('веснушк') || slotName.includes('морщин') || slotName.includes('родин')
     )) {
       // Face Skin Details: Freckles, Moles, Wrinkles, Creases, Acne (Priority: 220)
@@ -29994,6 +30931,14 @@ document.addEventListener('DOMContentLoaded', () => {
     _reapplyGameDefTimer: null,
     gameDeformData: null,
     currentDeformToken: 0,
+    wwAnatomyInfo: null,
+    _wwAnatomyPromise: null,
+    wwErectMode: false,
+    wwFallbackMesh: null,
+    wwFallbackKey: null,
+    wwFallbackCache: new Map(),
+    _wwFallbackToken: 0,
+    _wwFallbackPendingKey: null,
     wornState: new Map(),
     activeAbortControllers: new Map(),
     currentSimLoadId: 0,
@@ -30062,8 +31007,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
           // Grayscale tolerance:
           // Handles pure black/white, DXT compression color fringing, and subtle neutral tone variations
-          // Strictly rejects colored makeup (lipstick, blush, colored eye shadow, etc.)
-          if (diff <= 28 || (max > 0 && diff / max <= 0.16)) {
+          // Strictly rejects colored makeup and colored eye/contact textures with white sclera backgrounds
+          if (diff <= 22 || (max > 0 && diff / max <= 0.14)) {
             grayCount++;
             const l = (r * 77 + g * 150 + b * 29) >> 8;
             lumHist[l]++;
@@ -30071,7 +31016,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Even tiny facial overlays have at least 3-4 visible pixels at 256x512
-        const result = (nonTransparent >= 3 && (grayCount / nonTransparent) >= 0.70);
+        const result = (nonTransparent >= 3 && (grayCount / nonTransparent) >= 0.88);
         img._isGrayscale = result;
         if (result && grayCount > 0) {
           const targetHalf = Math.floor(grayCount / 2);
@@ -30093,7 +31038,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    blendGrayscaleImgWithSkin(img, skinColor, isBaseSkin = false) {
+    blendGrayscaleImgWithSkin(img, skinColor, isBaseSkin = false, ignoreHumanTone = false) {
       if (!img) return img;
       const rawHex = (skinColor && skinColor.hex) ? skinColor.hex : '#d49a7a';
       const hex = rawHex.startsWith('#') ? rawHex : ('#' + rawHex);
@@ -30108,8 +31053,8 @@ document.addEventListener('DOMContentLoaded', () => {
         (this.geomSkinTex && img === this.geomSkinTex.image) ||
         (typeof img.src === 'string' && /HumanSkin|ChildSkin|ToddlerSkin/i.test(img.src))
       );
-      const toneSuffix = (!isPetRig && this.humanToneTexKey) ? ('_t_' + this.humanToneTexKey) : '';
-      const blendKey = (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (isHumanBaseSkin ? '_base' : '') + toneSuffix + '_v3';
+      const toneSuffix = (!ignoreHumanTone && !isPetRig && this.humanToneTexKey) ? ('_t_' + this.humanToneTexKey) : '';
+      const blendKey = (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (isHumanBaseSkin ? '_base' : '') + toneSuffix + '_v4';
 
       img._blendedSkinByHex = img._blendedSkinByHex || {};
       if (img._blendedSkinByHex[blendKey]) {
@@ -30145,12 +31090,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Reference base luminance (excluding protected eye/mouth tiles for human textures)
         let lRef = isHumanBaseSkin ? img._skinRefLum : undefined;
-        if (lRef === undefined) {
-          const hist = new Uint32Array(256);
-          let cnt = 0;
-          const totalPx = w * h;
-          const pxStride = Math.max(1, Math.floor(totalPx / 12000));
+        let sampledTotal = 0;
+        let cnt = 0;
+        const hist = new Uint32Array(256);
+        const totalPx = w * h;
+        const pxStride = Math.max(1, Math.floor(totalPx / 12000));
+        if (lRef === undefined || (!isHumanBaseSkin && !isPetRig)) {
           for (let p = 0; p < totalPx; p += pxStride) {
+            sampledTotal++;
             const idx = p * 4;
             if (data[idx + 3] < 32) continue;
             if (!isPetRig) {
@@ -30162,7 +31109,15 @@ document.addEventListener('DOMContentLoaded', () => {
             hist[lum]++;
             cnt++;
           }
-          if (cnt > 0) {
+        }
+        const coverage = sampledTotal > 0 ? (cnt / sampledTotal) : 1.0;
+        const isLocalizedDetail = !isHumanBaseSkin && !isPetRig && cnt > 0 && coverage < 0.22;
+        if (lRef === undefined) {
+          if (isLocalizedDetail) {
+            // Localized grayscale overlays (nipples, moles, creases, nostrils) cover a tiny fraction of the UV sheet
+            // and would otherwise self-normalize to their own dark shadow luminance. Anchor to neutral skin ~215.
+            lRef = 215;
+          } else if (cnt > 0) {
             let acc = 0;
             const half = cnt >> 1;
             lRef = 170;
@@ -30173,6 +31128,8 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             lRef = 170;
           }
+        } else if (isLocalizedDetail) {
+          lRef = 215;
         }
         // Preserve wide dynamic range for grayscale/B&W CC skin overlays (median up to ~240, deep shades down to ~48)
         if (isHumanBaseSkin || isPetRig) {
@@ -30293,7 +31250,7 @@ document.addEventListener('DOMContentLoaded', () => {
           lutB[l] = Math.round(Math.max(0, Math.min(255, lb)));
         }
 
-        const useToneTex = Boolean(!isPetRig && this.humanToneTexImg && this.humanToneTexImg._medRgb01);
+        const useToneTex = Boolean(!ignoreHumanTone && !isPetRig && this.humanToneTexImg && this.humanToneTexImg._medRgb01);
         let toneData = null;
         let fbR = 0.83, fbG = 0.60, fbB = 0.48;
         if (useToneTex) {
@@ -30348,10 +31305,13 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             // Pegtop Soft Light: (1 - 2*B)*A^2 + 2*B*A
             // Normalize base HumanSkin shading (median ~132) to Sims 4 canonical ~0.745 gray level;
-            // B&W CC skin overlays already author around ~190/255 (0.745).
+            // Localized details (nipples, moles, creases) also normalize against 215 so shading keeps crisp contrast;
+            // Full-body B&W CC skin overlays already author around ~190/255 (0.745).
             const shade = isHumanBaseSkin
               ? Math.max(0.0, Math.min(1.0, (lum / Math.max(1, lRef)) * 0.745))
-              : (lum / 255.0);
+              : (isLocalizedDetail
+                ? Math.max(0.0, Math.min(1.0, (lum / 215.0) * 0.745))
+                : (lum / 255.0));
             nr = Math.round(Math.max(0, Math.min(255, ((1.0 - 2.0 * shade) * ar * ar + 2.0 * shade * ar) * 255.0)));
             ng = Math.round(Math.max(0, Math.min(255, ((1.0 - 2.0 * shade) * ag * ag + 2.0 * shade * ag) * 255.0)));
             nb = Math.round(Math.max(0, Math.min(255, ((1.0 - 2.0 * shade) * ab * ab + 2.0 * shade * ab) * 255.0)));
@@ -30625,7 +31585,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (skinColor && skinColor.hex) {
         const rawHex = skinColor.hex;
         const hex = rawHex.startsWith('#') ? rawHex : ('#' + rawHex);
-        const cacheKey = (this.currentGender || 'female') + '_' + (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '') + (this.currentRigKind === 'json' ? '_json' : '') + '_v3';
+        const cacheKey = (this.currentGender || 'female') + '_' + (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '') + (this.currentRigKind === 'json' ? '_json' : '') + '_v4';
         if (!this.skinBlendCache.has(cacheKey)) {
           if (this.skinBlendCache.size >= 20) {
             const oldestKey = this.skinBlendCache.keys().next().value;
@@ -30742,16 +31702,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const ccItem = mesh.userData.ccItem;
         const part = mesh.userData.part;
         const itemCat = getClothingCategory(ccItem);
+        const isHeadOverride = (itemCat === 'head') ||
+          Number(ccItem && (ccItem.slotCode !== undefined ? ccItem.slotCode : ccItem.bodyType)) === 3 ||
+          Boolean(ccItem && (ccItem.isHeadOverride || ccItem.isGeomOverride));
         const isBodyHair = (itemCat === 'body_hair') || isBodyHairItem(ccItem, part);
         const itemText = ((ccItem.slotName || '') + ' ' + (ccItem.slotNameRu || '') + ' ' + (ccItem.bodyTypeName || '') + ' ' + (ccItem.name || '') + ' ' + (ccItem.modName || '')).toLowerCase();
-        const isEyelashItem = (itemCat === 'eyelashes') ||
+        const isEyelashItem = !isHeadOverride && (
+          (itemCat === 'eyelashes') ||
           Number(ccItem.slotCode !== undefined ? ccItem.slotCode : ccItem.bodyType) === 37 ||
           Boolean(mesh.userData && mesh.userData.isEyelash) ||
           /\b(?:eyelash|eyelashes|mascara|lashes|lash)\b/i.test(itemText) ||
           itemText.includes('ресниц') ||
-          itemText.includes('тушь');
+          itemText.includes('тушь')
+        );
         const shouldBlend = shouldItemBlendWithSkinTone(ccItem, part);
-        if (!rawTex || isClothing || itemCat === 'hair' || itemCat === 'facial_hair' || isBodyHair || isEyelashItem || !shouldBlend) continue;
+        if (!rawTex || isHeadOverride || rawTex === this.geomSkinTex || (isClothing && !mesh.userData.isNudeMesh) || mesh.userData.isBodyFittedAccessory || itemCat === 'hair' || itemCat === 'facial_hair' || isBodyHair || isEyelashItem || !shouldBlend) continue;
 
         let finalTex = rawTex;
         const skinColor = this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
@@ -30818,24 +31783,44 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    compositeClothingSkinTexture(clothingTex, compKey) {
-      if (!clothingTex || !clothingTex.image || clothingTex.isCompressedTexture) {
+    _isDrawableImgReady(img) {
+      if (!img) return false;
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      if (w <= 0 || h <= 0) return false;
+      if (typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement && !img.complete) {
+        return false;
+      }
+      return true;
+    },
+
+    compositeClothingSkinTexture(clothingTex, compKey, isBodyPartMesh = false) {
+      if (!clothingTex || clothingTex.isCompressedTexture) {
+        return clothingTex;
+      }
+      const isGeomSkinDummy = (clothingTex === this.geomSkinTex);
+      if (!isGeomSkinDummy && (!clothingTex.image || !this._isDrawableImgReady(clothingTex.image))) {
         return clothingTex;
       }
       const skinImg = this.getSimSkinImg();
-      if (!skinImg) {
+      if (!this._isDrawableImgReady(skinImg)) {
         return clothingTex;
       }
 
-      const compCache = (typeof skinCompositeCache !== 'undefined' ? skinCompositeCache : window.skinCompositeCache);
+      const compCache = (typeof skinCompositeCache !== 'undefined' ? skinCompositeCache : (typeof window !== 'undefined' ? window.skinCompositeCache : null));
       if (compKey && compCache && compCache.has(compKey)) {
         return compCache.get(compKey);
       }
 
       try {
-        const isDummy = (clothingTex.image.width <= 4 && clothingTex.image.height <= 4);
-        const rawW = isDummy ? (skinImg.width || 1024) : (clothingTex.image.width || 1024);
-        const rawH = isDummy ? (skinImg.height || 2048) : (clothingTex.image.height || 2048);
+        const imgObj = clothingTex.image;
+        const clothW = imgObj ? (imgObj.naturalWidth || imgObj.width || 0) : 0;
+        const clothH = imgObj ? (imgObj.naturalHeight || imgObj.height || 0) : 0;
+        const skinW = skinImg.naturalWidth || skinImg.width || 1024;
+        const skinH = skinImg.naturalHeight || skinImg.height || 2048;
+        const isDummy = isGeomSkinDummy || (clothW <= 4 && clothH <= 4);
+        const rawW = isDummy ? skinW : (clothW || 1024);
+        const rawH = isDummy ? skinH : (clothH || 2048);
         const cWidth = Math.min(1024, rawW > 0 ? rawW : 1024);
         const cHeight = Math.min(2048, rawH > 0 ? rawH : 2048);
         const canvas = document.createElement('canvas');
@@ -30845,15 +31830,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Draw skin base underneath (just like in package mod viewer)
         ctx.drawImage(skinImg, 0, 0, cWidth, cHeight);
-        // Draw clothing texture on top of skin only if it contains real graphics
+        // Draw clothing/body-part texture on top of skin only if it contains real graphics
         if (!isDummy) {
           ctx.drawImage(clothingTex.image, 0, 0, cWidth, cHeight);
+        }
+        // For custom anatomical body-part replacements (e.g. vagina/boobs/bodeii/nude meshes with own diffuse),
+        // draw active scars & tattoos on top so body-part meshes never hide anatomical tattoos
+        if (isBodyPartMesh && !isDummy && Array.isArray(this._activeTattooOverlays) && this._activeTattooOverlays.length > 0) {
+          for (const ov of this._activeTattooOverlays) {
+            if (!this._isDrawableImgReady(ov && ov.img)) continue;
+            try {
+              ctx.drawImage(ov.img, 0, 0, cWidth, cHeight);
+            } catch (eOv) { }
+          }
         }
 
         const combinedTex = new THREE.CanvasTexture(canvas);
         this.configureCcTexture(combinedTex, true);
+        combinedTex.needsUpdate = true;
         if (compKey && compCache) {
-          if (compCache.size >= 60) {
+          if (compCache.size >= 96) {
             const oldestKey = compCache.keys().next().value;
             if (oldestKey) {
               const oldTex = compCache.get(oldestKey);
@@ -30874,38 +31870,56 @@ document.addEventListener('DOMContentLoaded', () => {
 
     refreshClothingSkinComposites() {
       this.skinVersion = (this.skinVersion || 0) + 1;
-      for (const [inst, mesh] of this.equippedMeshes.entries()) {
+      const targets = Array.from(this.equippedMeshes.entries());
+      if (this.wwFallbackMesh && this.wwFallbackMesh.userData && this.wwFallbackMesh.userData.ccItem) {
+        targets.push([this.wwFallbackMesh.userData.instanceHex || 'ww_fallback', this.wwFallbackMesh]);
+      }
+      for (const [inst, mesh] of targets) {
         if (!mesh || mesh.isOverlay || !mesh.userData) continue;
         const item = mesh.userData.ccItem;
         if (!item) continue;
         const cat = getClothingCategory(item);
+        const isHeadOverride = (cat === 'head') ||
+          Number(item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) === 3 ||
+          Boolean(item && (item.isHeadOverride || item.isGeomOverride));
         const itemText = ((item.slotName || '') + ' ' + (item.slotNameRu || '') + ' ' + (item.bodyTypeName || '') + ' ' + (item.name || '') + ' ' + (item.modName || '')).toLowerCase();
-        const isEyelashItem = (cat === 'eyelashes') ||
+        const isEyelashItem = !isHeadOverride && (
+          (cat === 'eyelashes') ||
           Number(item.slotCode !== undefined ? item.slotCode : item.bodyType) === 37 ||
           Boolean(mesh.userData && mesh.userData.isEyelash) ||
           /\b(?:eyelash|eyelashes|mascara|lashes|lash)\b/i.test(itemText) ||
           itemText.includes('ресниц') ||
-          itemText.includes('тушь');
-        if (isEyelashItem) continue;
+          itemText.includes('тушь')
+        );
+        if (isEyelashItem || cat === 'hair' || cat === 'facial_hair' || cat === 'wings' || mesh.userData.isEyeMesh || isEyeOrContactsItem(item, mesh.userData.part)) continue;
 
-        const isClothing = ['top', 'bottom', 'fullbody', 'shoes'].includes(cat);
-        const isSkinMesh = !!(mesh.userData && (mesh.userData.isSkinMesh || mesh.userData.isNudeMesh || mesh.userData.hasSkinMat));
-        if (!isClothing && !isSkinMesh) continue;
+        const isNudeMesh = Boolean(mesh.userData && mesh.userData.isNudeMesh);
+        const isClothing = ['top', 'bottom', 'fullbody', 'shoes'].includes(cat) || Boolean(mesh.userData.isClothing);
+        const isSkinMesh = (!isClothing && !!(mesh.userData && (mesh.userData.isSkinMesh || mesh.userData.hasSkinMat))) || isNudeMesh;
+        const isBodyPartMesh = Boolean(mesh.userData && mesh.userData.isBodyPartMesh) ||
+          isAnatomicalBodyPartMesh(item, mesh.userData && mesh.userData.part ? { part: mesh.userData.part } : null, isNudeMesh);
+        if (!isClothing && !isSkinMesh && !isBodyPartMesh) continue;
+        if (mesh.userData.rawClothingTex === undefined && !mesh.userData.rawTexArray && !isSkinMesh && !isBodyPartMesh) continue;
 
         if (mesh.material) {
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const hasDistinctSubTex = Array.isArray(mesh.userData.rawTexArray) && mats.length > 1 && new Set(mesh.userData.rawTexArray.filter(Boolean)).size > 1;
           mats.forEach((m, mIdx) => {
             if (!m) return;
             if (m.userData && m.userData.isGlass) return;
             const isSubSkin = Boolean(m.userData && m.userData.isSkinShader);
-            if (!isClothing && !isSkinMesh && !isSubSkin) return;
+            const isMatClothing = isClothing || Boolean(m.userData && m.userData.isClothing);
+            if (!isMatClothing && !isSkinMesh && !isSubSkin && !isBodyPartMesh) return;
 
             let rawSubTex = (mesh.userData.rawTexArray && mesh.userData.rawTexArray[mIdx]) || mesh.userData.rawClothingTex;
-            if (!rawSubTex && (isSkinMesh || isSubSkin) && this.geomSkinTex) {
+            if (!rawSubTex && (isNudeMesh || isBodyPartMesh || (!isMatClothing && (isSkinMesh || isSubSkin))) && this.geomSkinTex) {
               rawSubTex = this.geomSkinTex;
             }
-            if (rawSubTex && rawSubTex.image && !rawSubTex.isCompressedTexture && !isClothing && !isEyelashItem && this.blendSkinTone && this.currentSimSkinColor) {
-              const part = mesh.userData.part || null;
+            const part = mesh.userData.part || null;
+            const partCompMethod = Number(part && part.compositionMethod !== undefined ? part.compositionMethod : -1);
+            const slotNum = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (part && part.bodyType) ?? -1);
+            const isSkinCompositedBodyPart = (partCompMethod === 3 || partCompMethod === 1) && (slotNum === 3 || slotNum === 4 || slotNum === 5 || slotNum === 6 || slotNum === 7 || slotNum === 8);
+            if (rawSubTex && rawSubTex !== this.geomSkinTex && rawSubTex.image && !rawSubTex.isCompressedTexture && (!isMatClothing || isNudeMesh || isSkinCompositedBodyPart) && !isEyelashItem && !mesh.userData.isBodyFittedAccessory && this.blendSkinTone && this.currentSimSkinColor) {
               const isBodyHair = (cat === 'body_hair') || isBodyHairItem(item, part);
               if (!isBodyHair && shouldItemBlendWithSkinTone(item, part) && this.isTextureGrayscale(rawSubTex.image)) {
                 rawSubTex = this.blendGrayscaleTextureWithSkin(rawSubTex, this.currentSimSkinColor, inst);
@@ -30914,15 +31928,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let subFinalTex = null;
             if (rawSubTex && rawSubTex.image && !rawSubTex.isCompressedTexture) {
-              const isSubIdxKey = mats.length > 1 ? `_sub${mIdx}` : '';
-              const rawSrc = (rawSubTex.source && rawSubTex.source.data ? rawSubTex.source.data.src : (rawSubTex.image.src || inst)) + isSubIdxKey;
+              const isSubIdxKey = hasDistinctSubTex ? `_sub${mIdx}` : '';
+              const rawSrc = ((rawSubTex.source && rawSubTex.source.data && rawSubTex.source.data.src) || (rawSubTex.image && rawSubTex.image.src) || inst) + isSubIdxKey;
               const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
               const skinKey = (this.blendSkinTone && this.currentSimSkinColor ? ('_' + this.currentSimSkinColor.hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '')) : '');
-              const compKey = rawSrc + '_' + (this.currentGender || 'female') + (this.currentSimSkinCanvas ? '_with_overlays' : '') + skinKey + '_v' + this.skinVersion + ((isSkinMesh || isSubSkin) ? '_skinmesh' : '');
-              subFinalTex = this.compositeClothingSkinTexture(rawSubTex, compKey);
+              const compKey = rawSrc + '_' + (this.currentGender || 'female') + (this.currentSimSkinCanvas ? '_with_overlays' : '') + skinKey + '_v' + this.skinVersion + ((isSkinMesh || isSubSkin) ? '_skinmesh' : '') + (isBodyPartMesh ? '_bp' : '');
+              subFinalTex = this.compositeClothingSkinTexture(rawSubTex, compKey, isBodyPartMesh);
             } else if (rawSubTex) {
               subFinalTex = rawSubTex;
-            } else if (isSkinMesh || isSubSkin) {
+            } else if (isNudeMesh || (!isMatClothing && (isSkinMesh || isSubSkin))) {
               subFinalTex = this.geomSkinTex;
             }
 
@@ -30939,6 +31953,7 @@ document.addEventListener('DOMContentLoaded', () => {
           });
         }
       }
+      if (typeof this.requestRender === 'function') this.requestRender(15);
     },
 
     init(containerEl) {
@@ -30958,7 +31973,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       this.scene = new THREE.Scene();
 
-      this.camera = new THREE.PerspectiveCamera(34, width / height, 0.05, 50);
+      this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
       this.camera.position.set(0, 1.15, 3.9);
 
       this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -31096,6 +32111,374 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     },
 
+    async fetchWwAnatomyInfo() {
+      if (this.wwAnatomyInfo) return this.wwAnatomyInfo;
+      if (this._wwAnatomyPromise) return this._wwAnatomyPromise;
+      this._wwAnatomyPromise = fetch('/api/sim/ww_anatomy')
+        .then(r => (r && r.ok ? r.json() : null))
+        .then(data => {
+          this.wwAnatomyInfo = (data && typeof data === 'object') ? data : { installed: false, parts: {}, rigBones: [] };
+          this._wwAnatomyPromise = null;
+          return this.wwAnatomyInfo;
+        })
+        .catch(() => {
+          this.wwAnatomyInfo = { installed: false, parts: {}, rigBones: [] };
+          this._wwAnatomyPromise = null;
+          return this.wwAnatomyInfo;
+        });
+      return this._wwAnatomyPromise;
+    },
+
+    injectWwBonesIntoSkeleton(rigBones) {
+      if (!this.skeleton || !this.baseRigModel || !Array.isArray(rigBones) || rigBones.length === 0) return false;
+      const byName = new Map();
+      for (const b of this.skeleton.bones) {
+        if (b && b.name) byName.set(b.name, b);
+      }
+      let added = 0;
+      for (const wb of rigBones) {
+        const bname = wb && wb.name;
+        const pname = wb && wb.parentName;
+        if (!bname || byName.has(bname)) continue;
+        const parentBone = byName.get(pname);
+        if (!parentBone) continue;
+
+        const bone = new THREE.Bone();
+        bone.name = bname;
+        const p = wb.pos || [0, 0, 0];
+        const q = wb.quat || [0, 0, 0, 1];
+        const s = wb.scale || [1, 1, 1];
+        bone.position.set(p[0], p[1], p[2]);
+        bone.quaternion.set(q[0], q[1], q[2], q[3]);
+        bone.scale.set(s[0], s[1], s[2]);
+        bone.userData.bindPosition = bone.position.clone();
+        bone.userData.bindQuaternion = bone.quaternion.clone();
+        bone.userData.bindScale = bone.scale.clone();
+        bone.userData.boneHash = wb.hash ? ('0x' + Number(wb.hash).toString(16).padStart(8, '0')) : '';
+        bone.userData.isWwBone = true;
+
+        parentBone.add(bone);
+        this.baseRigModel.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+        this.skeleton.bones.push(bone);
+        this.skeleton.boneInverses.push(inv);
+        byName.set(bname, bone);
+        added++;
+      }
+      if (added > 0) {
+        this.skeleton.boneMatrices = new Float32Array(this.skeleton.bones.length * 16);
+        if (this.skeleton.boneTexture && typeof this.skeleton.boneTexture.dispose === 'function') {
+          try { this.skeleton.boneTexture.dispose(); } catch (e) { }
+          this.skeleton.boneTexture = null;
+        }
+        this.skeleton.update();
+      }
+      return added > 0;
+    },
+
+    disposeWwFallbackMeshes() {
+      this._wwFallbackToken++;
+      this._wwFallbackPendingKey = null;
+      if (this.wwFallbackCache && this.wwFallbackCache.size > 0) {
+        for (const m of this.wwFallbackCache.values()) {
+          if (m) disposeMeshAndTextures(m, this);
+        }
+        this.wwFallbackCache.clear();
+      }
+      if (this.wwFallbackMesh && (!this.wwFallbackCache || !this.wwFallbackCache.size)) {
+        disposeMeshAndTextures(this.wwFallbackMesh, this);
+      }
+      this.wwFallbackMesh = null;
+      this.wwFallbackKey = null;
+    },
+
+    async _parseMeshResponse(meshRes) {
+      if (!meshRes || !meshRes.ok) return null;
+      const ct = meshRes.headers.get('content-type');
+      if (ct && ct.includes('application/octet-stream')) {
+        const buf = await meshRes.arrayBuffer();
+        const dv = new DataView(buf);
+        const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+        if (magic === 'ZSM1') {
+          const jsonLen = dv.getUint32(4, true);
+          const headerJson = new TextDecoder().decode(new Uint8Array(buf, 8, jsonLen));
+          const meshData = JSON.parse(headerJson);
+          let offset = 8 + jsonLen;
+          const vCount = meshData.vertexCount;
+          const fCount = meshData.faceCount;
+          const safeTyped = (Type, byteOffset, len) => {
+            const bpe = Type.BYTES_PER_ELEMENT || 1;
+            if (byteOffset % bpe === 0) {
+              return new Type(buf, byteOffset, len);
+            }
+            const slice = buf.slice(byteOffset, byteOffset + len * bpe);
+            return new Type(slice, 0, len);
+          };
+          meshData.positions = safeTyped(Float32Array, offset, vCount * 3);
+          offset += vCount * 3 * 4;
+          meshData.normals = safeTyped(Float32Array, offset, vCount * 3);
+          offset += vCount * 3 * 4;
+          meshData.uvs = safeTyped(Float32Array, offset, vCount * 2);
+          offset += vCount * 2 * 4;
+          if (meshData.hasUv2) {
+            meshData.uv2s = safeTyped(Float32Array, offset, vCount * 2);
+            offset += vCount * 2 * 4;
+          }
+          meshData.indices = safeTyped(Uint32Array, offset, fCount * 3);
+          offset += fCount * 3 * 4;
+          if (meshData.hasSkinning) {
+            meshData.skinIndices = safeTyped(Uint16Array, offset, vCount * 4);
+            offset += vCount * 4 * 2;
+            meshData.skinWeights = safeTyped(Float32Array, offset, vCount * 4);
+            offset += vCount * 4 * 4;
+          }
+          return meshData;
+        }
+      }
+      return await meshRes.json();
+    },
+
+    _hasBottomCoverage() {
+      for (const mesh of this.equippedMeshes.values()) {
+        if (!mesh || mesh.isOverlay || (mesh.userData && mesh.userData.isOverlay)) continue;
+        const item = mesh.userData && mesh.userData.ccItem;
+        if (item && typeof isBaseAnatomicalItem === 'function' && isBaseAnatomicalItem(item)) continue;
+        const vertCount = (mesh.geometry && mesh.geometry.attributes && mesh.geometry.attributes.position)
+          ? mesh.geometry.attributes.position.count
+          : 0;
+        if (vertCount < 15) continue;
+        const cat = (mesh.userData && mesh.userData.category) ||
+          (typeof getClothingCategory === 'function' ? getClothingCategory(item) : '');
+        if (cat === 'bottom' || cat === 'fullbody') return true;
+      }
+      return false;
+    },
+
+    setWwErectMode(enabled) {
+      this.wwErectMode = Boolean(enabled);
+      document.querySelectorAll('.chk-household-ww-erect').forEach(el => {
+        if (el.checked !== this.wwErectMode) el.checked = this.wwErectMode;
+      });
+      this.syncWwDefaultGenitalia();
+    },
+
+    async syncWwDefaultGenitalia() {
+      if (!this.showMannequin || !this.baseRigModel || !this.mannequinGroup || (this.currentRigId !== 'yf' && this.currentRigId !== 'ym')) {
+        this._wwFallbackToken++;
+        this._wwFallbackPendingKey = null;
+        if (this.wwFallbackMesh) {
+          this.wwFallbackMesh.visible = false;
+          this.wwFallbackMesh = null;
+          this.wwFallbackKey = null;
+        }
+        return;
+      }
+      if (this._hasBottomCoverage()) {
+        this._wwFallbackToken++;
+        this._wwFallbackPendingKey = null;
+        if (this.wwFallbackMesh) {
+          this.wwFallbackMesh.visible = false;
+          this.wwFallbackMesh = null;
+          this.wwFallbackKey = null;
+        }
+        this.updateBaseMannequinVisibility(false);
+        if (typeof this.requestRender === 'function') this.requestRender(10);
+        return;
+      }
+      if (!this.wwAnatomyInfo) {
+        await this.fetchWwAnatomyInfo();
+        if (typeof updateAllOutfitBarsUI === 'function' && this.currentSim) {
+          updateAllOutfitBarsUI(this.currentSim);
+        }
+        if (!this.showMannequin || !this.baseRigModel || !this.mannequinGroup || (this.currentRigId !== 'yf' && this.currentRigId !== 'ym') || this._hasBottomCoverage()) {
+          return;
+        }
+      }
+      const info = this.wwAnatomyInfo;
+      if (!info || !info.installed || !info.parts) {
+        if (this.wwFallbackMesh) {
+          this.wwFallbackMesh.visible = false;
+          this.wwFallbackMesh = null;
+          this.wwFallbackKey = null;
+        }
+        return;
+      }
+      this.injectWwBonesIntoSkeleton(info.rigBones || []);
+
+      const targetPart = (this.currentRigId === 'ym')
+        ? (this.wwErectMode ? (info.parts.male_hard || info.parts.male_soft) : info.parts.male_soft)
+        : info.parts.female_bottom;
+      if (!targetPart || !targetPart.relPath || !targetPart.instanceHex) return;
+
+      const key = `${this.currentRigId}_${targetPart.instanceHex}`;
+      if (this.wwFallbackKey === key && this.wwFallbackMesh && this.wwFallbackMesh.visible && this.wwFallbackMesh.parent === this.mannequinGroup) {
+        this.updateBaseMannequinVisibility(false);
+        return;
+      }
+      if (this._wwFallbackPendingKey === key) {
+        return;
+      }
+
+      const token = ++this._wwFallbackToken;
+      this._wwFallbackPendingKey = key;
+      try {
+        const cachedMesh = this.wwFallbackCache ? this.wwFallbackCache.get(key) : null;
+        if (cachedMesh && cachedMesh.parent === this.mannequinGroup) {
+          if (this.wwFallbackMesh && this.wwFallbackMesh !== cachedMesh) {
+            this.wwFallbackMesh.visible = false;
+          }
+          cachedMesh.visible = true;
+          this.wwFallbackMesh = cachedMesh;
+          this.wwFallbackKey = key;
+          this.refreshClothingSkinComposites();
+          this.updateBaseMannequinVisibility(false);
+          if ((this.equippedDeformers && this.equippedDeformers.size > 0) || this.gameDeformData) {
+            await this.applyAllEquippedDeformers();
+          }
+          if (typeof this.requestRender === 'function') this.requestRender(20);
+          return;
+        }
+
+        const inst = normalizeHex(targetPart.instanceHex);
+        const cacheKey = `${targetPart.relPath}#${inst}`;
+        let meshData = this.meshDataCache ? this.meshDataCache.get(cacheKey) : null;
+        let texRes = this.textureCache ? this.textureCache.get(cacheKey) : null;
+        if (!meshData) {
+          const meshUrl = `/api/package/mesh?path=${encodeURIComponent(targetPart.relPath)}&instance=${encodeURIComponent(inst)}&lod=0`;
+          const texUrl = `/api/package/textures?path=${encodeURIComponent(targetPart.relPath)}&instance=${encodeURIComponent(inst)}&lod=0&max_dim=2048`;
+          const [mRes, tRes] = await Promise.all([
+            fetch(meshUrl),
+            fetch(texUrl).then(r => r.json()).catch(() => null),
+          ]);
+          if (token !== this._wwFallbackToken) return;
+          meshData = await this._parseMeshResponse(mRes);
+          if (token !== this._wwFallbackToken) return;
+          if (!texRes && tRes) texRes = tRes;
+          if (meshData && this.meshDataCache) this.meshDataCache.set(cacheKey, meshData);
+          if (texRes && this.textureCache) this.textureCache.set(cacheKey, texRes);
+        }
+        if (!meshData || !meshData.positions || meshData.positions.length === 0 || !this.mannequinGroup || !this.skeleton) return;
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(meshData.positions, 3));
+        if (meshData.normals && meshData.normals.length > 0) {
+          geometry.setAttribute('normal', new THREE.Float32BufferAttribute(meshData.normals, 3));
+        } else {
+          geometry.computeVertexNormals();
+        }
+        if (meshData.uvs && meshData.uvs.length > 0) {
+          geometry.setAttribute('uv', new THREE.Float32BufferAttribute(meshData.uvs, 2));
+        }
+        if (meshData.hasUv2 && meshData.uv2s && meshData.uv2s.length > 0) {
+          geometry.setAttribute('uv2', new THREE.Float32BufferAttribute(meshData.uv2s, 2));
+          geometry.userData.morphUv = geometry.attributes.uv2.clone();
+        } else if (geometry.attributes.uv) {
+          geometry.userData.morphUv = geometry.attributes.uv.clone();
+        }
+        geometry.attributes.position.usage = THREE.DynamicDrawUsage;
+        if (meshData.indices && meshData.indices.length > 0) {
+          geometry.setIndex(new THREE.Uint32BufferAttribute(meshData.indices, 1));
+        }
+        if (meshData.groups && meshData.groups.length > 0) {
+          meshData.groups.forEach(g => geometry.addGroup(g.start, g.count, g.materialIndex || 0));
+        }
+        geometry.userData.bindPositions = new Float32Array(meshData.positions);
+
+        const diffuseUrl = (texRes && texRes.maps && texRes.maps.DiffuseMap && (texRes.maps.DiffuseMap.httpUrl || texRes.maps.DiffuseMap.url)) ||
+          (texRes && texRes.mapsArray && texRes.mapsArray[0] && texRes.mapsArray[0].DiffuseMap && (texRes.mapsArray[0].DiffuseMap.httpUrl || texRes.mapsArray[0].DiffuseMap.url));
+        const rawTex = diffuseUrl ? await this.loadCcTextureAsync(diffuseUrl, diffuseUrl.toLowerCase().includes('.dds')) : null;
+        if (token !== this._wwFallbackToken || !this.mannequinGroup || !this.skeleton) {
+          geometry.dispose();
+          return;
+        }
+
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.78,
+          metalness: 0.02,
+          wireframe: this.isWireframe,
+          side: THREE.DoubleSide,
+          transparent: false,
+          opacity: 1.0,
+          alphaTest: 0.05,
+          depthWrite: true,
+          depthTest: true,
+          skinning: true,
+        });
+        mat.userData = { shader: 'SimSkin', isSkinShader: true, isClothing: true };
+
+        const geomBoneIdxToSkelIdx = remapGeomBonesToSkeleton(meshData.boneNames, this.skeleton);
+        const totalVerts = meshData.positions.length / 3;
+        const remappedIndices = new Uint16Array(totalVerts * 4);
+        for (let i = 0; i < totalVerts * 4; i++) {
+          const rawIdx = meshData.skinIndices[i];
+          remappedIndices[i] = rawIdx < geomBoneIdxToSkelIdx.length ? geomBoneIdxToSkelIdx[rawIdx] : 0;
+        }
+        geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(remappedIndices, 4));
+        geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(meshData.skinWeights, 4));
+
+        if (this.baseRigModel) {
+          this.baseRigModel.traverse(child => {
+            if (child.isBone && child.userData.bindPosition) {
+              child.position.copy(child.userData.bindPosition);
+              child.quaternion.copy(child.userData.bindQuaternion);
+              child.scale.copy(child.userData.bindScale);
+              child.updateMatrix();
+            }
+          });
+          this.baseRigModel.updateMatrixWorld(true);
+          this.skeleton.update();
+        }
+
+        const mesh = new THREE.SkinnedMesh(geometry, mat);
+        mesh.scale.set(1, 1, 1);
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.set(0, 0, 0);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+
+        mesh.userData = {
+          ccItem: targetPart,
+          instanceHex: inst,
+          part: (meshData && meshData.part) || targetPart,
+          category: 'bottom',
+          isClothing: true,
+          isNudeMesh: true,
+          isBodyPartMesh: true,
+          isSkinMesh: true,
+          hasSkinMat: true,
+          isWwFallback: true,
+          rawClothingTex: rawTex || this.geomSkinTex || null,
+          rawTexArray: [rawTex || this.geomSkinTex || null],
+        };
+
+        this.mannequinGroup.add(mesh);
+        mesh.bind(this.skeleton, mesh.matrixWorld);
+        if (mesh.skeleton) mesh.skeleton.update();
+
+        if (this.wwFallbackCache) this.wwFallbackCache.set(key, mesh);
+        if (this.wwFallbackMesh && this.wwFallbackMesh !== mesh) {
+          this.wwFallbackMesh.visible = false;
+        }
+        this.wwFallbackMesh = mesh;
+        this.wwFallbackKey = key;
+
+        this.refreshClothingSkinComposites();
+        this.updateBaseMannequinVisibility(false);
+        await this.applyAllEquippedDeformers();
+        if (typeof this.requestRender === 'function') this.requestRender(25);
+      } catch (wwErr) {
+        console.warn('[Household3D] Could not equip WW default genitalia:', wwErr);
+      } finally {
+        if (token === this._wwFallbackToken) {
+          this._wwFallbackPendingKey = null;
+        }
+      }
+    },
+
     async setSim(sim, genderKey) {
       if (!sim) return;
 
@@ -31120,6 +32503,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.currentSimSkinCanvas = null;
         this.humanToneTexImg = null;
         this.humanToneTexKey = '';
+        this.wwErectMode = false;
         this.unequipAll(false, false);
         this.skinToneBlendStrength = 100;
 
@@ -31292,15 +32676,28 @@ document.addEventListener('DOMContentLoaded', () => {
           ? this.loadHumanSkinToneTexture(sim, rigTarget.id, simSignal).then(loaded => {
               if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
                 this.updateMannequinSkinTone();
-                this.scheduleMannequinOverlaysUpdate(true);
+                if (!this._isBatchEquipping) {
+                  this.scheduleMannequinOverlaysUpdate(true);
+                }
                 if (typeof this.requestRender === 'function') this.requestRender(8);
               }
               return loaded;
             })
           : this.loadPetCoatTexture(sim, rigTarget.id, simSignal);
 
+        const wwAnatomyPromise = isHumanSim
+          ? this.fetchWwAnatomyInfo().then(wwInfo => {
+              if (wwInfo && wwInfo.installed && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
+                this.injectWwBonesIntoSkeleton(wwInfo.rigBones || []);
+                if (typeof updateAllOutfitBarsUI === 'function') updateAllOutfitBarsUI(this.currentSim);
+              }
+              return wwInfo;
+            })
+          : Promise.resolve(null);
+
         await Promise.all([
           petVariantPromise,
+          wwAnatomyPromise,
           Promise.race([skinOrCoatPromise, new Promise(r => setTimeout(r, 2500))])
         ]);
         if (this.currentSimLoadId !== simLoadId || simSignal.aborted) return;
@@ -31318,6 +32715,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (this.currentSimLoadId !== simLoadId || simSignal.aborted) return;
         await this.applyAllEquippedDeformers();
+        this.updateBaseMannequinVisibility(false);
+        await this.syncWwDefaultGenitalia();
+        if (typeof this.requestRender === 'function') this.requestRender(25);
         this.syncAllTableButtons();
         this.updateWornCounters();
         const isWaitingCcScan = Boolean(typeof currentHouseholdData !== 'undefined' && currentHouseholdData && currentHouseholdData.ccLoading);
@@ -31469,7 +32869,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const formSkinPromise = this.loadHumanSkinToneTexture(sim, this.currentRigId || 'yf', simSignal).then(loaded => {
           if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
             this.updateMannequinSkinTone();
-            this.scheduleMannequinOverlaysUpdate(true);
+            if (!this._isBatchEquipping) {
+              this.scheduleMannequinOverlaysUpdate(true);
+            }
             if (typeof this.requestRender === 'function') this.requestRender(8);
           }
           return loaded;
@@ -31489,6 +32891,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (this.currentSimLoadId !== simLoadId || simSignal.aborted) return;
         await this.applyAllEquippedDeformers();
+        this.updateBaseMannequinVisibility(false);
+        await this.syncWwDefaultGenitalia();
+        if (typeof this.requestRender === 'function') this.requestRender(25);
         this.syncAllTableButtons();
         this.updateWornCounters();
         this.showLoading(false);
@@ -31525,17 +32930,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const applied = sim.appliedMods || [];
       const toEquip = applied.filter(m => {
         if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-        if (isBaseAnatomicalItem(m, sim)) return false;
+        if (isBaseAnatomicalItem(m, sim) || isHiddenGameOccultWing(m, sim)) return false;
         const mHex = normalizeHex(m.instanceHex || m.instance);
         return outfitPartsSet.has(mHex);
       });
 
       // Deduplicate mutually exclusive categories (top + bottom vs fullbody, shoes, hair, hat, facial_hair)
+      const hasFullbodyItem = toEquip.some(i => getClothingCategory(i) === 'fullbody');
       const equippedCats = new Set();
       const finalToEquip = [];
       for (const item of toEquip) {
         const cat = getClothingCategory(item);
-        const isExclusive = ['top', 'bottom', 'fullbody', 'shoes', 'hair', 'hat', 'facial_hair'].includes(cat);
+        if (hasFullbodyItem && (cat === 'top' || cat === 'bottom')) continue;
+        const isExclusive = ['head', 'top', 'bottom', 'fullbody', 'shoes', 'hair', 'hat', 'facial_hair'].includes(cat);
         if (isExclusive) {
           if (!equippedCats.has(cat)) {
             equippedCats.add(cat);
@@ -31550,217 +32957,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // If the outfit doesn't specify head hair, inherit hair from Everyday 1 or the Sim's available hair
-      const hasHeadHair = finalToEquip.some(i => getClothingCategory(i) === 'hair');
-      if (!hasHeadHair) {
-        const everydayHair = applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          if (getClothingCategory(m) !== 'hair') return false;
-          return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-        }) || applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          return getClothingCategory(m) === 'hair';
-        });
-        if (everydayHair) {
-          finalToEquip.push(everydayHair);
-        }
-      }
-
-      // If the outfit doesn't specify facial hair, inherit from Everyday or Sim's available facial hair
-      const hasFacialHair = finalToEquip.some(i => getClothingCategory(i) === 'facial_hair');
-      if (!hasFacialHair) {
-        const fallbackFacial = applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          if (getClothingCategory(m) !== 'facial_hair') return false;
-          return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-        }) || applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          return getClothingCategory(m) === 'facial_hair';
-        });
-        if (fallbackFacial) {
-          finalToEquip.push(fallbackFacial);
-        }
-      }
-
-      // Fallback for body hair slots (Arm: 78, Leg: 79, TorsoFront: 80, TorsoBack: 81): inherit body hair per slot
-      const bodyHairSlots = [78, 79, 80, 81];
-      for (const bSlot of bodyHairSlots) {
-        const hasSlot = finalToEquip.some(i => {
-          const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-          return bt === bSlot;
-        });
-        if (!hasSlot) {
-          const bItem = applied.find(m => {
-            if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-            if (isBaseAnatomicalItem(m, sim)) return false;
-            const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-            if (bt !== bSlot) return false;
-            return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-          }) || applied.find(m => {
-            if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-            if (isBaseAnatomicalItem(m, sim)) return false;
-            const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-            return bt === bSlot;
-          });
-          if (bItem) {
-            finalToEquip.push(bItem);
-          }
-        }
-      }
-
-      // Fallback for bracelets (BraceletLeft: 14, BraceletRight: 15): inherit bracelet per wrist
-      const braceletSlots = [14, 15];
-      for (const brSlot of braceletSlots) {
-        const hasBr = finalToEquip.some(i => {
-          const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-          return bt === brSlot;
-        });
-        if (!hasBr) {
-          const brItem = applied.find(m => {
-            if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-            if (isBaseAnatomicalItem(m, sim)) return false;
-            const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-            if (bt !== brSlot) return false;
-            return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-          }) || applied.find(m => {
-            if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-            if (isBaseAnatomicalItem(m, sim)) return false;
-            const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-            return bt === brSlot;
-          });
-          if (brItem) {
-            finalToEquip.push(brItem);
-          }
-        }
-      }
-
-      // Fallback for animals (dogs, cats, horses): inherit hat, collar, body sweater, shoes, horse gear
-      if (!isSimHuman(sim)) {
-        const animalSlots = [1, 5, 8, 12, 101, 102, 103, 104, 106, 107, 108, 110];
-        for (const aSlot of animalSlots) {
-          const hasSlot = finalToEquip.some(i => {
-            const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-            return bt === aSlot;
-          });
-          if (!hasSlot) {
-            const aItem = applied.find(m => {
-              if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-              if (isBaseAnatomicalItem(m, sim)) return false;
-              const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-              if (bt !== aSlot) return false;
-              return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-            }) || applied.find(m => {
-              if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-              if (isBaseAnatomicalItem(m, sim)) return false;
-              const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-              return bt === aSlot;
-            });
-            if (aItem) {
-              finalToEquip.push(aItem);
-            }
-          }
-        }
-      }
-
-      // Fallback for eyebrows (slot 34): inherit eyebrows if not in current outfit
-      const hasEyebrows = finalToEquip.some(i => {
-        const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-        return bt === 34;
-      });
-      if (!hasEyebrows) {
-        const ebItem = applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
+      // Global fallback for CC / GEOM default head replacements (e.g. No Lashes Default): apply across every outfit
+      const hasHeadOverride = finalToEquip.some(i => getClothingCategory(i) === 'head');
+      if (!hasHeadOverride) {
+        const headOvItem = applied.find(m => {
+          if (m.status !== 'found') return false;
           if (isBaseAnatomicalItem(m, sim)) return false;
           const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-          if (bt !== 34) return false;
-          return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-        }) || applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-          return bt === 34;
+          return Boolean(m.isHeadOverride || m.isGeomOverride || (m.isCustomContent && bt === 3));
         });
-        if (ebItem) finalToEquip.push(ebItem);
-      }
-
-      // Fallback for eyelashes/mascara (slot 37 or eyelashes category): inherit eyelashes if not in current outfit
-      const hasEyelashes = finalToEquip.some(i => {
-        const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-        return bt === 37 || getClothingCategory(i) === 'eyelashes';
-      });
-      if (!hasEyelashes) {
-        const lashItem = applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-          if (bt !== 37 && getClothingCategory(m) !== 'eyelashes') return false;
-          return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-        }) || applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-          return bt === 37 || getClothingCategory(m) === 'eyelashes';
-        });
-        if (lashItem) finalToEquip.push(lashItem);
-      }
-
-      // Fallback for eye color (slots 35, 63): inherit eyecolor if not in current outfit
-      const hasEyeColor = finalToEquip.some(i => {
-        const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-        return bt === 35 || bt === 63;
-      });
-      if (!hasEyeColor) {
-        const eyeItem = applied.find(m => {
-          if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-          if (isBaseAnatomicalItem(m, sim)) return false;
-          const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-          return bt === 35 || bt === 63;
-        });
-        if (eyeItem) finalToEquip.push(eyeItem);
-      }
-
-      // Fallback for makeup slots (Lipstick: 29, Eyeshadow: 30, Eyeliner: 31, Blush: 32, Facepaint: 33): inherit from Everyday
-      const makeupSlots = [29, 30, 31, 32, 33];
-      for (const muSlot of makeupSlots) {
-        const hasMu = finalToEquip.some(i => {
-          const bt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-          return bt === muSlot;
-        });
-        if (!hasMu) {
-          const muItem = applied.find(m => {
-            if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') return false;
-            if (isBaseAnatomicalItem(m, sim)) return false;
-            const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-            if (bt !== muSlot) return false;
-            return (m.outfits && m.outfits.some(o => o.categoryKey === 'everyday'));
-          });
-          if (muItem) finalToEquip.push(muItem);
-        }
-      }
-
-      // Fallback for skin details (freckles, moles, scars, skin overlays) and tattoos (genetics): inherit if worn by Sim
-      for (const m of applied) {
-        if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') continue;
-        if (isBaseAnatomicalItem(m, sim)) continue;
-        const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
-        const isSkinOrTattoo = (bt >= 38 && bt <= 44) || (bt >= 45 && bt <= 54) || (bt >= 55 && bt <= 58) || (bt >= 64 && bt <= 72) || (bt >= 82 && bt <= 100) || bt === 105 || bt === 112 || bt === 113 || bt === 116;
-        if (isSkinOrTattoo) {
-          const already = finalToEquip.some(i => {
-            const iBt = Number(i.slotCode !== undefined ? i.slotCode : i.bodyType);
-            return iBt === bt;
-          });
-          if (!already) finalToEquip.push(m);
-        }
+        if (headOvItem) finalToEquip.push(headOvItem);
       }
 
       if (categoryKey === 'all_outfits') {
         for (const m of applied) {
           if (m.status !== 'found' && m.status !== 'game_base' && m.status !== 'game_dlc') continue;
-          if (isBaseAnatomicalItem(m, sim)) continue;
+          if (isBaseAnatomicalItem(m, sim) || isHiddenGameOccultWing(m, sim)) continue;
           const bt = Number(m.slotCode !== undefined ? m.slotCode : m.bodyType);
           if ([1, 5, 8, 12, 14, 15, 28, 78, 79, 80, 81, 101, 102, 103, 104, 106, 107, 108, 110].includes(bt)) {
             const already = finalToEquip.some(i => {
@@ -31792,6 +33004,7 @@ document.addEventListener('DOMContentLoaded', () => {
         payloadItems.push({
           relPath: item.relPath,
           instanceHex: inst,
+          geomInstanceHex: item.geomInstanceHex || '',
           priority: getOutfitLoadPriority(item)
         });
       }
@@ -31851,7 +33064,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.updateWornCounters();
           this.syncAllTableButtons();
         }
-      }, 45000);
+      }, 90000);
 
       try {
         const finalToEquip = this.buildOutfitEquipList(this.currentSim, categoryKey, this.activeOutfitIndex);
@@ -31880,7 +33093,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (this.mannequinGroup) {
             const staleMeshes = [];
             this.mannequinGroup.traverse(child => {
-              if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem) {
+              if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem && !child.userData.isWwFallback) {
                 const cInst = normalizeHex(child.userData.instanceHex || (child.userData.ccItem && (child.userData.ccItem.instanceHex || child.userData.ccItem.instance)));
                 if (!cInst || !desiredSet.has(cInst)) {
                   staleMeshes.push(child);
@@ -31916,7 +33129,7 @@ document.addEventListener('DOMContentLoaded', () => {
             this.showLoading(true, window.t ? window.t('household.3d_loading') : 'Загрузка 3D одежды...');
             let equippedCount = 0;
             let isWorkersCancelled = false;
-            const poolLimit = 6;
+            const poolLimit = 4;
             const equipQueue = [...itemsToLoad];
             this._isBatchEquipping = true;
 
@@ -31948,7 +33161,7 @@ document.addEventListener('DOMContentLoaded', () => {
               }
               await Promise.race([
                 Promise.all(workers),
-                new Promise(resolve => setTimeout(resolve, 45000))
+                new Promise(resolve => setTimeout(resolve, 90000))
               ]);
             } finally {
               isWorkersCancelled = true;
@@ -31971,9 +33184,16 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
+        // Hide covered base mannequin meshes before & after overlay/composite passes
+        this.updateBaseMannequinVisibility();
         // Single final overlay + skin composite pass across mannequin and clothing
-        this.scheduleMannequinOverlaysUpdate(true);
-        if (!keepLoading && ((this.equippedDeformers && this.equippedDeformers.size > 0) || this.gameDeformData)) {
+        try {
+          this.scheduleMannequinOverlaysUpdate(true);
+        } catch (ovErr) {
+          console.warn('[Household3D] Overlay/composite update warning:', ovErr);
+          try { this.refreshClothingSkinComposites(); } catch (e2) { }
+        }
+        if (!keepLoading) {
           await this.applyAllEquippedDeformers();
         }
         if (!keepLoading) {
@@ -32079,6 +33299,7 @@ document.addEventListener('DOMContentLoaded', () => {
       this.showLoading(true, window.t ? (window.t('household.3d_loading_rig', { name: rig.label || rig.id }) || window.t('household.3d_loading')) : 'Загрузка манекена...');
 
       try {
+        this.disposeWwFallbackMeshes();
         if (this.baseRigModel) {
           if (this.baseRigModel.parent) this.baseRigModel.parent.remove(this.baseRigModel);
           this.baseRigModel = null;
@@ -32204,10 +33425,21 @@ document.addEventListener('DOMContentLoaded', () => {
             this.baseSkinTex = skinTex;
             this.updateMannequinSkinTone();
           } else if (skinUrl) {
-            skinTex = new THREE.TextureLoader().load(skinUrl);
+            const onFallbackSkinLoad = (tex) => {
+              if (!tex || !tex.image || (simSignal && simSignal.aborted)) return;
+              if (!this.rawBaseSkinImg) {
+                this.rawBaseSkinImg = tex.image;
+                this.updateMannequinSkinTone();
+                if (!this._isBatchEquipping) this.scheduleMannequinOverlaysUpdate(true);
+                if (typeof this.requestRender === 'function') this.requestRender(15);
+              }
+            };
+            skinTex = new THREE.TextureLoader().load(skinUrl, onFallbackSkinLoad);
             skinTex.flipY = false;
             if (THREE.sRGBEncoding) skinTex.encoding = THREE.sRGBEncoding;
-            const gSkin = new THREE.TextureLoader().load(skinUrl);
+            const gSkin = new THREE.TextureLoader().load(skinUrl, (t) => {
+              if (t && this.geomSkinTex === t) this.configureCcTexture(t, true);
+            });
             this.configureCcTexture(gSkin, true);
             this.geomSkinTex = gSkin;
             this.baseSkinTex = skinTex;
@@ -32238,7 +33470,9 @@ document.addEventListener('DOMContentLoaded', () => {
             m.alphaTest = 0.0;
             m.skinning = true;
             m.color.setHex(0xffffff);
-            m.polygonOffset = false;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = 1.0;
+            m.polygonOffsetUnits = 1.0;
             if (!isExcluded) {
               const activeTex = this.tintedBaseSkinTex || skinTex;
               if (activeTex) {
@@ -32302,6 +33536,9 @@ document.addEventListener('DOMContentLoaded', () => {
               this.skeleton = child.skeleton;
             }
           });
+          if (this.wwAnatomyInfo && this.wwAnatomyInfo.installed) {
+            this.injectWwBonesIntoSkeleton(this.wwAnatomyInfo.rigBones || []);
+          }
 
           this.mannequinGroup.add(this.baseRigModel);
           this.baseRigModel.updateMatrixWorld(true);
@@ -32390,14 +33627,25 @@ document.addEventListener('DOMContentLoaded', () => {
         this.geomSkinTex = gSkin;
         this.updateMannequinSkinTone();
       } else if (skinUrl) {
-        skinTex = new THREE.TextureLoader().load(skinUrl);
+        const onJsonFallbackSkinLoad = (tex) => {
+          if (!tex || !tex.image || (simSignal && simSignal.aborted)) return;
+          if (!this.rawBaseSkinImg) {
+            this.rawBaseSkinImg = tex.image;
+            this.updateMannequinSkinTone();
+            if (!this._isBatchEquipping) this.scheduleMannequinOverlaysUpdate(true);
+            if (typeof this.requestRender === 'function') this.requestRender(15);
+          }
+        };
+        skinTex = new THREE.TextureLoader().load(skinUrl, onJsonFallbackSkinLoad);
         if (THREE.sRGBEncoding) skinTex.encoding = THREE.sRGBEncoding;
         skinTex.flipY = true;
         skinTex.wrapS = THREE.RepeatWrapping;
         skinTex.wrapT = THREE.RepeatWrapping;
         this.baseSkinTex = skinTex;
 
-        const gSkin = new THREE.TextureLoader().load(skinUrl);
+        const gSkin = new THREE.TextureLoader().load(skinUrl, (t) => {
+          if (t && this.geomSkinTex === t) this.configureCcTexture(t, true);
+        });
         this.configureCcTexture(gSkin, true);
         this.geomSkinTex = gSkin;
       }
@@ -32521,6 +33769,9 @@ document.addEventListener('DOMContentLoaded', () => {
         side: THREE.FrontSide,
         depthWrite: true,
         depthTest: true,
+        polygonOffset: true,
+        polygonOffsetFactor: 1.0,
+        polygonOffsetUnits: 1.0,
         skinning: hasPartSkinning
       });
 
@@ -32708,6 +33959,19 @@ document.addEventListener('DOMContentLoaded', () => {
               isHairScalp: true
             });
           }
+        } else if (item.userData && item.userData.isSocksOrTights && item.userData.socksDiffuseImg) {
+          const uImg = (typeof usableImage === 'function') ? usableImage(item.userData.socksDiffuseImg) : item.userData.socksDiffuseImg;
+          if (uImg) {
+            const ccItem = (item.userData && item.userData.ccItem) || null;
+            const part = (item.userData && item.userData.part) || null;
+            const priority = getOverlayLayerPriority(ccItem, part) || 1100;
+            activeOverlays.push({
+              img: uImg,
+              priority: priority,
+              inst: (item.userData && item.userData.instanceHex) || '',
+              isSocksUnderlayer: true
+            });
+          }
         }
       }
 
@@ -32716,10 +33980,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (a.priority !== b.priority) return a.priority - b.priority;
         return a.inst.localeCompare(b.inst);
       });
+      this._activeTattooOverlays = activeOverlays.filter(ov => !ov.isHairScalp && !ov.isSocksUnderlayer && ov.priority >= 600 && ov.priority < 800);
 
       const activeBaseTex = this.tintedBaseSkinTex || this.baseSkinTex;
 
       if (activeOverlays.length === 0) {
+        this._activeTattooOverlays = [];
         if (this.currentSimSkinTex) {
           try { this.currentSimSkinTex.dispose(); } catch (e) { }
           this.currentSimSkinTex = null;
@@ -32738,30 +34004,61 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
         this.refreshClothingSkinComposites();
+        if (typeof this.requestRender === 'function') this.requestRender(15);
         return;
       }
 
-      const skinImg = activeBaseTex ? activeBaseTex.image : (this.baseSkinTex ? this.baseSkinTex.image : null);
-      if (!skinImg) return;
+      const rawSkinImg = activeBaseTex ? activeBaseTex.image : (this.baseSkinTex ? this.baseSkinTex.image : null);
+      const skinImg = this._isDrawableImgReady(rawSkinImg) ? rawSkinImg : this.getSimSkinImg();
+      if (!this._isDrawableImgReady(skinImg)) {
+        this.refreshClothingSkinComposites();
+        if (typeof this.requestRender === 'function') this.requestRender(15);
+        return;
+      }
 
-      const sWidth = Math.min(1024, skinImg.width || 1024);
-      const sHeight = Math.min(2048, skinImg.height || 2048);
+      const sWidth = Math.min(1024, skinImg.naturalWidth || skinImg.width || 1024);
+      const sHeight = Math.min(2048, skinImg.naturalHeight || skinImg.height || 2048);
       const canvas = document.createElement('canvas');
       canvas.width = sWidth;
       canvas.height = sHeight;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(skinImg, 0, 0, sWidth, sHeight);
+      try {
+        ctx.drawImage(skinImg, 0, 0, sWidth, sHeight);
+      } catch (skinDrawErr) {
+        console.warn('[Household3D] Could not draw base skin for overlays:', skinDrawErr);
+        this.refreshClothingSkinComposites();
+        if (typeof this.requestRender === 'function') this.requestRender(15);
+        return;
+      }
 
       for (const ov of activeOverlays) {
-        if (ov.isHairScalp && ov.img) {
-          // Hair scalp underlayer is strictly located in the head portion of TS4 UV space (V <= 0.50).
-          // Clip drawing to the head region so it renders the scalp completely while avoiding any bleeding onto the neck or body.
-          const srcW = ov.img.width || sWidth;
-          const srcH = Math.floor((ov.img.height || sHeight) * 0.50);
-          const dstH = Math.floor(sHeight * 0.50);
-          ctx.drawImage(ov.img, 0, 0, srcW, srcH, 0, 0, sWidth, dstH);
-        } else {
-          ctx.drawImage(ov.img, 0, 0, sWidth, sHeight);
+        if (!this._isDrawableImgReady(ov && ov.img)) continue;
+        try {
+          if (ov.isHairScalp) {
+            // Hair scalp underlayer is strictly located in the head portion of TS4 UV space (V <= 0.50).
+            // Clip drawing to the head region so it renders the scalp completely while avoiding any bleeding onto the neck or body.
+            const ovW = ov.img.naturalWidth || ov.img.width || sWidth;
+            const ovH = ov.img.naturalHeight || ov.img.height || sHeight;
+            const srcH = Math.max(1, Math.floor(ovH * 0.50));
+            const dstH = Math.max(1, Math.floor(sHeight * 0.50));
+            ctx.drawImage(ov.img, 0, 0, ovW, srcH, 0, 0, sWidth, dstH);
+          } else if (ov.isSocksUnderlayer) {
+            // 3D socks/tights paint their fitted foot/leg underlayer in the lower-left TS4 UV region (U <= 0.51, V >= 0.66).
+            // Clip strictly to this leg/foot region so 3D cuff/accessory UV islands (U > 0.51 or V < 0.66) never bleed onto arms/torso/head.
+            const ovW = ov.img.naturalWidth || ov.img.width || sWidth;
+            const ovH = ov.img.naturalHeight || ov.img.height || sHeight;
+            const srcW = Math.max(1, Math.floor(ovW * 0.51));
+            const srcY = Math.floor(ovH * 0.66);
+            const srcH = Math.max(1, ovH - srcY);
+            const dstW = Math.max(1, Math.floor(sWidth * 0.51));
+            const dstY = Math.floor(sHeight * 0.66);
+            const dstH = Math.max(1, sHeight - dstY);
+            ctx.drawImage(ov.img, 0, srcY, srcW, srcH, 0, dstY, dstW, dstH);
+          } else {
+            ctx.drawImage(ov.img, 0, 0, sWidth, sHeight);
+          }
+        } catch (ovDrawErr) {
+          console.warn('[Household3D] Skipping unreadable overlay image:', ov.inst, ovDrawErr);
         }
       }
 
@@ -32800,6 +34097,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       });
       this.refreshClothingSkinComposites();
+      if (typeof this.requestRender === 'function') this.requestRender(15);
     },
 
     scheduleMannequinOverlaysUpdate(immediate = false) {
@@ -32817,61 +34115,100 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    loadCcTextureAsync(url, isDds, signal = null, retries = 2) {
-      return new Promise((resolve) => {
-        if (!url) return resolve(null);
-        if (signal && signal.aborted) return resolve(null);
-        if (householdImageCache.has(url)) {
-          return resolve(householdImageCache.get(url));
+    loadCcTextureAsync(url, isDds, signal = null, retries = 4) {
+      if (!url) return Promise.resolve(null);
+      if (signal && signal.aborted) return Promise.resolve(null);
+      if (householdImageCache.has(url)) {
+        const cachedTex = householdImageCache.get(url);
+        if (cachedTex && (cachedTex.isCompressedTexture || this._isDrawableImgReady(cachedTex.image))) {
+          return Promise.resolve(cachedTex);
         }
-        let resolved = false;
-        let hardWatchdog = null;
-        const safeResolve = (val) => {
-          if (!resolved) {
-            resolved = true;
-            if (hardWatchdog) clearTimeout(hardWatchdog);
+        householdImageCache.delete(url);
+      }
+
+      const maxRetries = Math.max(0, Number.isFinite(retries) ? retries : 4);
+      const inFlightKey = (isDds ? 'dds|' : 'img|') + url;
+      let sharedPromise = householdInFlightTextures.get(inFlightKey);
+
+      if (!sharedPromise) {
+        sharedPromise = new Promise((resolve) => {
+          let settled = false;
+          let hardWatchdog = null;
+          let retryTimer = null;
+          const safeResolve = (val) => {
+            if (!settled) {
+              settled = true;
+              if (hardWatchdog) clearTimeout(hardWatchdog);
+              if (retryTimer) clearTimeout(retryTimer);
+              householdInFlightTextures.delete(inFlightKey);
+              resolve(val);
+            }
+          };
+          hardWatchdog = setTimeout(() => safeResolve(null), 45000);
+
+          const backoffMs = [600, 1200, 2000, 3000];
+          const doLoad = (attempt) => {
+            if (settled) return;
+            const retryNum = maxRetries - attempt;
+            const reqUrl = retryNum > 0
+              ? (url + (url.includes('?') ? '&' : '?') + '_r=' + retryNum + '_' + Date.now())
+              : url;
+
+            const scheduleRetryOrFail = () => {
+              if (attempt > 0 && !settled) {
+                const waitMs = backoffMs[Math.min(retryNum, backoffMs.length - 1)] || 1500;
+                retryTimer = setTimeout(() => doLoad(attempt - 1), waitMs);
+              } else {
+                safeResolve(null);
+              }
+            };
+
+            const onSuccess = (tex) => {
+              if (settled) return;
+              const isValidTex = Boolean(tex && (tex.isCompressedTexture || this._isDrawableImgReady(tex.image)));
+              if (!isValidTex) {
+                scheduleRetryOrFail();
+                return;
+              }
+              addHouseholdTextureToCache(url, tex);
+              safeResolve(tex);
+            };
+
+            if (isDds) {
+              const ddsLoader = new THREE.DDSLoader();
+              if (ddsLoader.setCrossOrigin) ddsLoader.setCrossOrigin('anonymous');
+              ddsLoader.load(reqUrl, onSuccess, undefined, scheduleRetryOrFail);
+            } else {
+              const loader = new THREE.TextureLoader();
+              loader.setCrossOrigin('anonymous');
+              loader.load(reqUrl, onSuccess, undefined, scheduleRetryOrFail);
+            }
+          };
+          doLoad(maxRetries);
+        });
+        householdInFlightTextures.set(inFlightKey, sharedPromise);
+      }
+
+      if (!signal) {
+        return sharedPromise;
+      }
+
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (val) => {
+          if (!done) {
+            done = true;
+            signal.removeEventListener('abort', onAbort);
             resolve(val);
           }
         };
-        // Hard watchdog: abort hanging texture downloads after 25s
-        hardWatchdog = setTimeout(() => safeResolve(null), 25000);
-
-        if (signal) {
-          signal.addEventListener('abort', () => safeResolve(null), { once: true });
-        }
-        const doLoad = (attempt) => {
-          if (signal && signal.aborted || resolved) return safeResolve(null);
-          if (isDds) {
-            const ddsLoader = new THREE.DDSLoader();
-            if (ddsLoader.setCrossOrigin) ddsLoader.setCrossOrigin('anonymous');
-            ddsLoader.load(url, (tex) => {
-              if (signal && signal.aborted) return safeResolve(null);
-              addHouseholdTextureToCache(url, tex);
-              safeResolve(tex);
-            }, undefined, () => {
-              if (attempt > 0 && !(signal && signal.aborted) && !resolved) {
-                setTimeout(() => doLoad(attempt - 1), 600);
-              } else {
-                safeResolve(null);
-              }
-            });
-          } else {
-            const loader = new THREE.TextureLoader();
-            loader.setCrossOrigin('anonymous');
-            loader.load(url, (tex) => {
-              if (signal && signal.aborted) return safeResolve(null);
-              addHouseholdTextureToCache(url, tex);
-              safeResolve(tex);
-            }, undefined, () => {
-              if (attempt > 0 && !(signal && signal.aborted) && !resolved) {
-                setTimeout(() => doLoad(attempt - 1), 600);
-              } else {
-                safeResolve(null);
-              }
-            });
-          }
-        };
-        doLoad(retries);
+        const onAbort = () => finish(null);
+        if (signal.aborted) return finish(null);
+        signal.addEventListener('abort', onAbort, { once: true });
+        sharedPromise.then(
+          (tex) => finish(signal.aborted ? null : tex),
+          () => finish(null)
+        );
       });
     },
 
@@ -32903,36 +34240,51 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const newCat = getClothingCategory(item);
 
-      // Unequip existing conflicting items in the same exclusive slot
-      if (['top', 'bottom', 'fullbody', 'shoes', 'hair', 'hat', 'facial_hair'].includes(newCat)) {
-        for (const [exInst, exMesh] of Array.from(this.equippedMeshes.entries())) {
-          if (exInst === inst) continue;
-          const exCat = getClothingCategory(exMesh.userData && exMesh.userData.ccItem);
-          if (exCat === newCat || (newCat === 'fullbody' && (exCat === 'top' || exCat === 'bottom')) || (exCat === 'fullbody' && (newCat === 'top' || newCat === 'bottom'))) {
-            this.unequipCcItem(exInst);
-          }
-        }
-      }
-
-      // Unequip existing conflicting items by specific slot code (e.g. replacing a left bracelet with another left bracelet, lipstick with lipstick, mascara with mascara, collar with collar, etc.)
       const itemSlotCode = Number(item.slotCode !== undefined ? item.slotCode : item.bodyType);
-      if ([12, 14, 15, 29, 30, 31, 32, 33, 34, 35, 36, 37, 42, 63, 78, 79, 80, 81, 101, 102, 103, 104, 106, 107, 108, 110].includes(itemSlotCode)) {
-        for (const [exInst, exMesh] of Array.from(this.equippedMeshes.entries())) {
-          if (exInst === inst) continue;
-          const exItem = exMesh.userData && exMesh.userData.ccItem;
-          const exSlotCode = Number(exItem && (exItem.slotCode !== undefined ? exItem.slotCode : exItem.bodyType));
-          if (exSlotCode === itemSlotCode) {
-            this.unequipCcItem(exInst);
+      const removeConflictingEquipped = () => {
+        if (['head', 'top', 'bottom', 'fullbody', 'shoes', 'hair', 'hat', 'facial_hair'].includes(newCat)) {
+          for (const [exInst, exMesh] of Array.from(this.equippedMeshes.entries())) {
+            if (exInst === inst) continue;
+            const exCat = getClothingCategory(exMesh.userData && exMesh.userData.ccItem);
+            if (exCat === newCat || (newCat === 'fullbody' && (exCat === 'top' || exCat === 'bottom')) || (exCat === 'fullbody' && (newCat === 'top' || newCat === 'bottom'))) {
+              if (this._isBatchEquipping) {
+                disposeMeshAndTextures(exMesh, this);
+                this.equippedMeshes.delete(exInst);
+                this.wornState.set(exInst, false);
+              } else {
+                this.unequipCcItem(exInst);
+              }
+            }
           }
         }
-      }
+        // Unequip existing conflicting items by specific slot code (e.g. replacing a left bracelet with another left bracelet, lipstick with lipstick, mascara with mascara, collar with collar, etc.)
+        if ([12, 14, 15, 29, 30, 31, 32, 33, 34, 35, 36, 37, 42, 63, 78, 79, 80, 81, 101, 102, 103, 104, 106, 107, 108, 110].includes(itemSlotCode)) {
+          for (const [exInst, exMesh] of Array.from(this.equippedMeshes.entries())) {
+            if (exInst === inst) continue;
+            const exItem = exMesh.userData && exMesh.userData.ccItem;
+            const exSlotCode = Number(exItem && (exItem.slotCode !== undefined ? exItem.slotCode : exItem.bodyType));
+            if (exSlotCode === itemSlotCode) {
+              if (this._isBatchEquipping) {
+                disposeMeshAndTextures(exMesh, this);
+                this.equippedMeshes.delete(exInst);
+                this.wornState.set(exInst, false);
+              } else {
+                this.unequipCcItem(exInst);
+              }
+            }
+          }
+        }
+      };
+
+      // Unequip existing conflicting items in the same exclusive slot
+      removeConflictingEquipped();
 
       const abortCtrl = new AbortController();
       this.activeAbortControllers.set(inst, abortCtrl);
 
       const itemTimeout = setTimeout(() => {
         try { abortCtrl.abort(); } catch (e) { }
-      }, 35000);
+      }, 60000);
 
       const onParentAbort = () => {
         try { abortCtrl.abort(); } catch (e) { }
@@ -32949,7 +34301,8 @@ document.addEventListener('DOMContentLoaded', () => {
       let mesh = null;
 
       try {
-        const cacheKey = `${item.relPath}#${inst}`;
+        const cacheKey = `${item.relPath}#${inst}${item.geomInstanceHex ? ('#g_' + item.geomInstanceHex) : ''}`;
+        const geomParam = item.geomInstanceHex ? `&geom_instance=${encodeURIComponent(item.geomInstanceHex)}` : '';
         let meshData = null;
         let texRes = null;
         let preloadedDiffPromise = null;
@@ -32974,7 +34327,7 @@ document.addEventListener('DOMContentLoaded', () => {
               positions: []
             };
           } else {
-            const meshUrl = `/api/package/mesh?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0`;
+            const meshUrl = `/api/package/mesh?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0${geomParam}`;
             let meshRes = null;
             for (let attempt = 0; attempt < 2; attempt++) {
               if (abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return;
@@ -33035,6 +34388,9 @@ document.addEventListener('DOMContentLoaded', () => {
               meshData = await meshRes.json();
             }
           }
+          if (meshData && !meshData.part && pwEntry && pwEntry.part) {
+            meshData.part = pwEntry.part;
+          }
           if (meshData && this.meshDataCache) {
             if (this.meshDataCache.size >= 250) {
               const oldestKey = this.meshDataCache.keys().next().value;
@@ -33051,8 +34407,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         } else {
           const fetchMeshAndTex = async () => {
-            const meshUrl = `/api/package/mesh?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0`;
-            const texUrl = `/api/package/textures?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0&max_dim=2048`;
+            const meshUrl = `/api/package/mesh?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0${geomParam}`;
+            const texUrl = `/api/package/textures?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0&max_dim=2048${geomParam}`;
 
             for (let attempt = 0; attempt < 2; attempt++) {
               if (abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return [null, null];
@@ -33151,6 +34507,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!meshData || !meshData.positions || meshData.positions.length === 0 || meshData.isOverlay) {
           if (diffuseUrl) {
             const img = new Image();
+            if (!diffuseUrl.startsWith('blob:') && !diffuseUrl.startsWith('data:')) {
+              img.crossOrigin = 'anonymous';
+            }
+            let triedRawFallback = false;
             await new Promise((resolve) => {
               let settled = false;
               let timeoutId = null;
@@ -33184,6 +34544,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 finish();
               };
               img.onerror = () => {
+                if (!triedRawFallback && item && item.relPath && !diffuseUrl.includes('/api/package/texture_raw')) {
+                  triedRawFallback = true;
+                  img.src = `/api/package/texture_raw?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&role=DiffuseMap&max_dim=2048`;
+                  return;
+                }
                 this.equippedMeshes.set(inst, {
                   isOverlay: true,
                   overlayImg: null,
@@ -33241,8 +34606,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const isClothing = ['top', 'bottom', 'fullbody', 'shoes'].includes(newCat);
         const sName = ((item.slotName || '') + ' ' + (item.slotNameRu || '')).toLowerCase();
         const itemSlotText = ((item && (item.slotName || '')) + ' ' + (item && (item.slotNameRu || '')) + ' ' + (item && (item.bodyTypeName || '')) + ' ' + (item && (item.name || '')) + ' ' + (item && (item.modName || ''))).toLowerCase();
+        const isHeadOverrideMesh = (newCat === 'head') ||
+          Number(item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) === 3 ||
+          Boolean(item && (item.isHeadOverride || item.isGeomOverride));
         const isItemWings = newCat === 'wings' || (meshData && (meshData.shader === 'SimWings' || (meshData.materials && meshData.materials.some(d => d && (d.isWings || d.shader === 'SimWings'))))) || /wing|крыл/i.test(itemSlotText);
-        const isEyelash = !isItemWings && (
+        const isEyelash = !isItemWings && !isHeadOverrideMesh && (
           newCat === 'eyelashes' ||
           Number(item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) === 37 ||
           (meshData && meshData.part && Number(meshData.part.bodyType !== undefined ? meshData.part.bodyType : meshData.part.slotCode) === 37) ||
@@ -33251,8 +34619,26 @@ document.addEventListener('DOMContentLoaded', () => {
           itemSlotText.includes('тушь')
         );
         const isEar = !isItemWings && !isEyelash && (/ear|уш|ух|elf|эльф/i.test(itemSlotText) || /ear/i.test((item && (item.slotName || item.bodyTypeName)) || '') || Boolean(meshData && meshData.part && /ear/i.test(meshData.part.bodyTypeName || '')));
+        const isSocksOrTights = !isItemWings && !isEyelash && isSocksOrTightsItem(item, meshData && meshData.part);
+        const itemSlotCode = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (meshData && meshData.part && meshData.part.bodyType) ?? -1);
+        const isHeadAcc = (itemSlotCode === 10 || itemSlotCode === 11 || itemSlotCode === 1 || /\b(?:earrings?|glasses|eyewear|piercings?|nosering|lipring|browring|hat|headdeco)\b|серьг|очки|пирсинг|шляп/i.test(itemSlotText));
+        let hasBodyMorphUv2 = false;
+        if (newCat === 'accessory' && !isItemWings && !isEyelash && !isHeadAcc && meshData && meshData.uv2s && meshData.uv2s.length >= 2) {
+          const uvLen = meshData.uv2s.length;
+          const vCountUv = Math.floor(uvLen / 2);
+          const stride = Math.max(1, Math.floor(vCountUv / 100));
+          for (let vi = 0; vi < vCountUv; vi += stride) {
+            const u2 = meshData.uv2s[vi * 2];
+            const v2 = meshData.uv2s[vi * 2 + 1];
+            if ((Math.abs(u2) > 1e-4 || Math.abs(v2) > 1e-4) && v2 >= 0.30 && v2 <= 1.05) {
+              hasBodyMorphUv2 = true;
+              break;
+            }
+          }
+        }
+        const isBodyFittedAccessory = !isItemWings && !isEyelash && (isSocksOrTights || isBodyFittedAccessoryItem(item, meshData && meshData.part) || hasBodyMorphUv2);
         const isHeadOrFace = !isEyelash && (sName.includes('head') || sName.includes('голов') || sName.includes('teeth') || sName.includes('зуб') || sName.includes('face') || sName.includes('лиц') || item.bodyType === 3 || item.bodyType === 4 || isEar);
-        const isBodyOrFeet = isClothing || isHeadOrFace || newCat === 'body' || sName.includes('feet') || sName.includes('обув') || isEar;
+        const isBodyOrFeet = isClothing || isHeadOrFace || newCat === 'body' || sName.includes('feet') || sName.includes('обув') || isEar || isBodyFittedAccessory;
 
         const matDefs = (meshData.materials && meshData.materials.length > 0)
           ? meshData.materials
@@ -33270,7 +34656,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const isClothing = !isEyelash && (['top', 'bottom', 'fullbody', 'shoes'].includes(newCat) || (!isWings && Boolean(item && /верх|низ|платье|костюм|обувь|ботинки|туфли|одежда|юбка|брюки|штаны|top|bottom|fullbody|shoes|dress|suit|skirt|pants|shirt/i.test(itemSlotText))));
           // Only actual eyewear lenses / glass accessories with transparency are treated as optical glass with disabled depthWrite
           const isRealGlass = !isWings && !isHair && !isClothing && !isEyelash && !isSubSkin && Boolean(hasSimGlassShader || (Boolean(matDef && matDef.transparent) && item && /glass|очки|линз/i.test(itemSlotText)));
-          const usePolygonOffset = (isClothing || isHair || isEyelash) && !isRealGlass && !isWings;
+          const usePolygonOffset = (isEyelash || isSocksOrTights || isBodyFittedAccessory) && !isRealGlass && !isWings;
 
           let roughness = 0.78;
           let metalness = 0.02;
@@ -33278,7 +34664,13 @@ document.addEventListener('DOMContentLoaded', () => {
           let depthWrite = true;
           let alphaTest = 0.05;
 
-          if (isWings) {
+          if (isHeadOverrideMesh && !hasSimGlassShader && !isWings) {
+            roughness = 0.80;
+            metalness = 0.0;
+            transparent = false;
+            depthWrite = true;
+            alphaTest = 0.0;
+          } else if (isWings) {
             roughness = 0.45;
             metalness = 0.05;
             transparent = true;
@@ -33323,19 +34715,19 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           const mat = new THREE.MeshStandardMaterial({
-            color: (isBodyOrFeet || isHair || isWings || isEar || isEyelash || isSubSkin) ? 0xffffff : 0xcccccc,
+            color: (isBodyOrFeet || isHair || isWings || isEar || isEyelash || isSubSkin || isHeadOverrideMesh) ? 0xffffff : 0xcccccc,
             roughness,
             metalness,
             wireframe: this.isWireframe,
-            side: (isHair || isClothing || isRealGlass || isWings || isEar || isEyelash || isSubSkin) ? THREE.DoubleSide : THREE.FrontSide,
+            side: (isHeadOverrideMesh && !hasSimGlassShader && !isWings) ? THREE.FrontSide : ((isHair || isClothing || isRealGlass || isWings || isEar || isEyelash || isSubSkin) ? THREE.DoubleSide : THREE.FrontSide),
             transparent,
             opacity: 1.0,
             alphaTest,
             depthWrite,
             depthTest: true,
-            polygonOffset: usePolygonOffset,
-            polygonOffsetFactor: isEyelash ? -2.0 : (layerConfig.offsetFactor || (isHair ? -1.5 : (usePolygonOffset ? -2.5 : 0))),
-            polygonOffsetUnits: isEyelash ? -2.5 : (layerConfig.offsetUnits || (isHair ? -2.0 : (usePolygonOffset ? -2.5 : 0))),
+            polygonOffset: isHeadOverrideMesh || usePolygonOffset,
+            polygonOffsetFactor: isHeadOverrideMesh ? 1.0 : ((usePolygonOffset && !isEyelash) ? (isSocksOrTights ? -1.0 : -0.75) : 0),
+            polygonOffsetUnits: isHeadOverrideMesh ? 1.0 : (usePolygonOffset ? (isEyelash ? (layerConfig.offsetUnits || -2.0) : -1.5) : 0),
             skinning: hasSkinning
           });
           mat.userData = mat.userData || {};
@@ -33431,12 +34823,15 @@ document.addEventListener('DOMContentLoaded', () => {
           this.mannequinGroup.add(mesh);
         }
 
-        // Cache bind positions and morph UVs on CC clothing so body deformers (DMAP) can deform clothes
+        // Cache bind positions, vertexIds and morph UVs on CC clothing so body deformers (BGEO/DMAP) can deform clothes/head overrides
         if (!geometry.userData) geometry.userData = {};
         if (geometry.attributes && geometry.attributes.position && !geometry.userData.bindPositions) {
           geometry.userData.bindPositions = new Float32Array(geometry.attributes.position.array);
         }
-        if (isClothing) {
+        if (Array.isArray(meshData.vertexIds) && geometry.attributes && geometry.attributes.position && meshData.vertexIds.length === geometry.attributes.position.count) {
+          geometry.userData.vertexIds = meshData.vertexIds;
+        }
+        if (isClothing || isBodyFittedAccessory || newCat === 'head' || (geometry.attributes.uv2 && !isItemWings && !isEyelash && newCat !== 'hair' && newCat !== 'facial_hair' && newCat !== 'hat')) {
           if (geometry.attributes.uv2 && !geometry.userData.morphUv) {
             geometry.userData.morphUv = geometry.attributes.uv2.clone();
           } else if (geometry.attributes.uv && !geometry.userData.morphUv) {
@@ -33447,15 +34842,19 @@ document.addEventListener('DOMContentLoaded', () => {
         mesh.userData.ccItem = item;
         mesh.userData.instanceHex = inst;
         mesh.userData.category = newCat;
+        mesh.userData.isBodyFittedAccessory = isBodyFittedAccessory;
+        mesh.userData.isSocksOrTights = isSocksOrTights;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
 
+        // Re-check conflicts after async mesh load so parallel batch workers cannot both equip exclusive slots
+        removeConflictingEquipped();
         this.equippedMeshes.set(inst, mesh);
         this.wornState.set(inst, true);
 
         if (!this._isBatchEquipping) {
           // If body deformers or sliders are active, reapply them to shape the newly equipped clothing
-          if ((this.equippedDeformers && this.equippedDeformers.size > 0) || this.gameDeformData) {
+          if ((this.equippedDeformers && this.equippedDeformers.size > 0) || this.gameDeformData || isClothing || isBodyFittedAccessory || newCat === 'body' || isHeadOrFace) {
             this.applyAllEquippedDeformers();
           }
           this.updateBaseMannequinVisibility();
@@ -33468,18 +34867,33 @@ document.addEventListener('DOMContentLoaded', () => {
           if (abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return;
 
           const matCount = Array.isArray(mesh.material) ? mesh.material.length : 1;
+          const mDiffUrls = [];
           const texPromises = [];
+          const localUrlPromises = new Map();
 
           for (let mIdx = 0; mIdx < matCount; mIdx++) {
-            let mDiffUrl = (texRes && texRes.mapsArray && texRes.mapsArray[mIdx] && texRes.mapsArray[mIdx].DiffuseMap && (texRes.mapsArray[mIdx].DiffuseMap.httpUrl || texRes.mapsArray[mIdx].DiffuseMap.url)) || diffuseUrl;
-            if (mIdx === 0 && preloadedDiffPromise && mDiffUrl === diffuseUrl) {
-              texPromises.push(preloadedDiffPromise);
-            } else if (mDiffUrl) {
-              const isDds = mDiffUrl.toLowerCase().includes('.dds');
-              texPromises.push(this.loadCcTextureAsync(mDiffUrl, isDds, abortCtrl.signal));
-            } else {
+            const mDiffUrl = (texRes && texRes.mapsArray && texRes.mapsArray[mIdx] && texRes.mapsArray[mIdx].DiffuseMap && (texRes.mapsArray[mIdx].DiffuseMap.httpUrl || texRes.mapsArray[mIdx].DiffuseMap.url)) || diffuseUrl || '';
+            mDiffUrls.push(mDiffUrl);
+            if (!mDiffUrl) {
               texPromises.push(Promise.resolve(null));
+              continue;
             }
+            if (localUrlPromises.has(mDiffUrl)) {
+              texPromises.push(localUrlPromises.get(mDiffUrl));
+              continue;
+            }
+            const isDds = mDiffUrl.toLowerCase().includes('.dds');
+            let p;
+            if (preloadedDiffPromise && mDiffUrl === diffuseUrl) {
+              p = preloadedDiffPromise.then(tex => {
+                if (tex || abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return tex;
+                return this.loadCcTextureAsync(mDiffUrl, isDds, abortCtrl.signal, 3);
+              });
+            } else {
+              p = this.loadCcTextureAsync(mDiffUrl, isDds, abortCtrl.signal);
+            }
+            localUrlPromises.set(mDiffUrl, p);
+            texPromises.push(p);
           }
           const loadedTexArray = await Promise.all(texPromises);
 
@@ -33488,24 +34902,43 @@ document.addEventListener('DOMContentLoaded', () => {
           const isEar = !isItemWings && !isEyelash && (/ear|уш|ух|elf|эльф/i.test(itemSlotText) || /ear/i.test((item && (item.slotName || item.bodyTypeName)) || '') || Boolean(meshData && meshData.part && /ear/i.test(meshData.part.bodyTypeName || '')));
           const isSkinDetail = !isItemWings && !isEyelash && (/skindetail|skin_detail|occultbrow|mole|freckle|bodyblush|blush|scar|родинк|веснушк|румян|шрам/i.test(itemSlotText) || /skindetail|skin_detail|occultbrow/i.test((item && (item.slotName || item.bodyTypeName)) || ''));
           const isAccessory = isItemWings || newCat === 'wings' || (!isEar && !isSkinDetail && !isEyelash && (newCat === 'accessory' || /ring|bracelet|wrist|necklace|glass|nail|hat|headdeco|glove|tail|horn|back|backpack|pierc|кольц|браслет|ожерель|очки|аксессуар|перчат|ногти|шляп|хвост|рог/i.test(itemSlotText)));
+          const isHairOrBeard = (newCat === 'hair' || newCat === 'facial_hair');
 
           // Check if mesh has ANY material that uses SimSkin shader (e.g. tails with body connection, custom body parts, ears)
           const hasSkinShaderMaterial = Boolean(meshData && meshData.materials && meshData.materials.some(d => d && (d.shader === 'SimSkin' || d.isSkin)));
 
-          // Composite skin under texture for actual clothing, custom ears, skin details, and nude/skin meshes (SimSkin)
+          // Composite skin under texture for actual clothing, custom ears, skin details, and genuine nude/skin meshes (never classify clothing/hair as nude!)
           const shaderName = (meshData && (meshData.shader || (meshData.materials && meshData.materials[0] && meshData.materials[0].shader))) || '';
-          const isNudeMesh = (shaderName === 'SimSkin' && !isAccessory) || /_nude|top_nude|bottom_nude|shoes_nude|body_nude|_naked|bodeii/i.test(itemSlotText);
-          const isSkinMesh = !isItemWings && !isEyelash && newCat !== 'hair' && newCat !== 'facial_hair' && newCat !== 'wings' && newCat !== 'eyelashes' && (
+          const partNameText = ((meshData && meshData.part && meshData.part.name) || '').toLowerCase();
+          const partHasNudeTag = Boolean(meshData && meshData.part && Array.isArray(meshData.part.tagList) && meshData.part.tagList.some(t => /^nudepart:/i.test(String(t))));
+          const partCompMethod = Number((meshData && meshData.part && meshData.part.compositionMethod !== undefined) ? meshData.part.compositionMethod : -1);
+          const itemSlotNum = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (meshData && meshData.part && meshData.part.bodyType) ?? -1);
+          const isSkinCompositedBodyPart = (partCompMethod === 3 || partCompMethod === 1) && (itemSlotNum === 3 || itemSlotNum === 4 || itemSlotNum === 5 || itemSlotNum === 6 || itemSlotNum === 7 || itemSlotNum === 8);
+          const isHeadOverrideItem = (newCat === 'head') || Boolean(item && (item.isHeadOverride || item.isGeomOverride));
+          const isEyeMesh = !isHeadOverrideItem && !isItemWings && !isEyelash && !isHairOrBeard && !isClothing && isEyeOrContactsItem(item, meshData && meshData.part);
+          const isExplicitNudeName = isHeadOverrideItem || partHasNudeTag || BASE_ANATOMICAL_INSTANCES.has(inst) || isSkinCompositedBodyPart || /_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes)/i.test(itemSlotText + ' ' + partNameText);
+          const isNudeMesh = !isEyeMesh && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory && (
+            isExplicitNudeName || (!isClothing && shaderName === 'SimSkin' && !diffuseUrl)
+          );
+          const isSkinMesh = (!isEyeMesh && !isClothing && !isItemWings && !isEyelash && !isHairOrBeard && (
             isEar ||
             isSkinDetail ||
-            isNudeMesh ||
-            hasSkinShaderMaterial ||
+            isHeadOverrideItem ||
+            (hasSkinShaderMaterial && !isAccessory) ||
             (!isAccessory && meshData && meshData.part && (meshData.part.compositionMethod === 3 || meshData.part.compositionMethod === 1))
-          );
+          )) || isNudeMesh;
+          const isBodyPartMesh = !isEyeMesh && (isHeadOverrideItem || isAnatomicalBodyPartMesh(item, meshData, isNudeMesh));
 
-          let loadedTex = loadedTexArray[0] || null;
+          let loadedTex = loadedTexArray.find(t => !!t) || null;
           if (abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return;
-          if (!loadedTex && (isSkinMesh || isNudeMesh || ((newCat === 'body' || isHeadOrFace) && !isClothing)) && this.geomSkinTex) {
+          if (loadedTex) {
+            for (let mIdx = 0; mIdx < matCount; mIdx++) {
+              if (!loadedTexArray[mIdx] && (!mDiffUrls[mIdx] || mDiffUrls[mIdx] === diffuseUrl)) {
+                loadedTexArray[mIdx] = loadedTex;
+              }
+            }
+          }
+          if (!loadedTex && (isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && (isSkinMesh || ((newCat === 'body' || isHeadOrFace) && !isClothing && !isHairOrBeard)))) && this.geomSkinTex) {
             loadedTex = this.geomSkinTex;
             loadedTexArray[0] = loadedTex;
           }
@@ -33518,22 +34951,26 @@ document.addEventListener('DOMContentLoaded', () => {
           mesh.userData.part = (meshData && meshData.part) || null;
           mesh.userData.isClothing = isClothing;
           mesh.userData.isEyelash = isEyelash;
+          mesh.userData.isEyeMesh = isEyeMesh;
           mesh.userData.isSkinMesh = isSkinMesh;
           mesh.userData.isNudeMesh = isNudeMesh;
+          mesh.userData.isBodyPartMesh = isBodyPartMesh;
           mesh.userData.hasSkinMat = hasSkinShaderMaterial;
           mesh.userData.isEar = isEar;
 
-          const hasAnyTex = loadedTexArray.some(t => !!t) || !!loadedTex || isSkinMesh || isNudeMesh || hasSkinShaderMaterial;
+          const hasAnyTex = loadedTexArray.some(t => !!t) || !!loadedTex || isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && isSkinMesh);
 
           if (hasAnyTex && this.equippedMeshes.get(inst) === mesh) {
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            const hasDistinctSubTex = mats.length > 1 && new Set(loadedTexArray.filter(Boolean)).size > 1;
             mats.forEach((m, mIdx) => {
               const matDef = (meshData && meshData.materials && meshData.materials[mIdx]) || (m.userData && m.userData.matDef) || {};
               const subShader = (m.userData && m.userData.shader) || matDef.shader || '';
               const isSubSkin = !isItemWings && !isEyelash && (Boolean(m.userData && m.userData.isSkinShader) || subShader === 'SimSkin' || Boolean(matDef && matDef.isSkin));
 
-              let mFinalTex = loadedTexArray[mIdx] || loadedTex || this.geomSkinTex;
-              if (isSubSkin && !mFinalTex && this.geomSkinTex) {
+              const subDiffUrl = mDiffUrls[mIdx] || diffuseUrl || '';
+              let mFinalTex = loadedTexArray[mIdx] || loadedTex || null;
+              if (!mFinalTex && (isNudeMesh || isBodyPartMesh || (isSubSkin && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!subDiffUrl && !isClothing && !isHairOrBeard && !isEyelash && !isItemWings && isSkinMesh)) && this.geomSkinTex) {
                 mFinalTex = this.geomSkinTex;
               }
 
@@ -33541,15 +34978,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 const skinColor = this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
                 const isBodyHair = (newCat === 'body_hair') || isBodyHairItem(item, meshData && meshData.part);
                 const shouldBlend = shouldItemBlendWithSkinTone(item, meshData && meshData.part);
-                if (this.blendSkinTone && skinColor && !isClothing && !isEyelash && newCat !== 'hair' && newCat !== 'facial_hair' && newCat !== 'eyelashes' && !isBodyHair && !isItemWings && !isAccessory && shouldBlend && this.isTextureGrayscale(mFinalTex.image)) {
+                if (this.blendSkinTone && skinColor && mFinalTex !== this.geomSkinTex && (!isClothing || isNudeMesh || isSkinCompositedBodyPart) && !isEyelash && !isHairOrBeard && !isBodyHair && !isItemWings && !isAccessory && !isBodyFittedAccessory && shouldBlend && this.isTextureGrayscale(mFinalTex.image)) {
                   mFinalTex = this.blendGrayscaleTextureWithSkin(mFinalTex, skinColor, inst);
                 }
-                if (!this._isBatchEquipping && (isClothing || isSkinMesh || isNudeMesh || isSubSkin) && !isEyelash && mFinalTex) {
-                  const isSubIdxKey = mats.length > 1 ? `_sub${mIdx}` : '';
-                  const rawSrc = (mFinalTex.source && mFinalTex.source.data ? mFinalTex.source.data.src : (mFinalTex.image.src || diffuseUrl || inst)) + isSubIdxKey;
-                  const skinKey = (this.blendSkinTone && this.currentSimSkinColor ? ('_' + this.currentSimSkinColor.hex + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '')) : '');
-                  const compKey = rawSrc + '_' + (this.currentGender || 'female') + (this.currentSimSkinCanvas ? '_with_overlays' : '') + skinKey + '_v' + (this.skinVersion || 0) + ((isSkinMesh || isSubSkin) ? '_skinmesh' : '');
-                  mFinalTex = this.compositeClothingSkinTexture(mFinalTex, compKey);
+                if (!this._isBatchEquipping && !isEyeMesh && !isHairOrBeard && (isClothing || isSkinMesh || isNudeMesh || isSubSkin || isBodyPartMesh) && !isEyelash && mFinalTex) {
+                  const isSubIdxKey = hasDistinctSubTex ? `_sub${mIdx}` : '';
+                  const rawSrc = ((mFinalTex.source && mFinalTex.source.data && mFinalTex.source.data.src) || (mFinalTex.image && mFinalTex.image.src) || diffuseUrl || inst) + isSubIdxKey;
+                  const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
+                  const skinKey = (this.blendSkinTone && this.currentSimSkinColor ? ('_' + this.currentSimSkinColor.hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '')) : '');
+                  const compKey = rawSrc + '_' + (this.currentGender || 'female') + (this.currentSimSkinCanvas ? '_with_overlays' : '') + skinKey + '_v' + (this.skinVersion || 0) + ((isSkinMesh || isSubSkin) ? '_skinmesh' : '') + (isBodyPartMesh ? '_bp' : '');
+                  mFinalTex = this.compositeClothingSkinTexture(mFinalTex, compKey, isBodyPartMesh);
                 }
               }
 
@@ -33567,7 +35005,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 m.opacity = 1.0;
                 m.depthTest = true;
 
-                if (isWingsMat) {
+                if (isHeadOverrideMesh && !hasSimGlassShader && !isWingsMat) {
+                  m.roughness = 0.80;
+                  m.metalness = 0.0;
+                  m.transparent = false;
+                  m.depthWrite = true;
+                  m.alphaTest = 0.0;
+                  m.side = THREE.FrontSide;
+                } else if (isWingsMat) {
                   m.roughness = 0.45;
                   m.metalness = 0.05;
                   m.transparent = true;
@@ -33585,6 +35030,13 @@ document.addEventListener('DOMContentLoaded', () => {
                   m.roughness = 0.96;
                   m.metalness = 0.0;
                   m.transparent = true;
+                  m.depthWrite = true;
+                  m.alphaTest = 0.05;
+                  m.side = THREE.DoubleSide;
+                } else if (isEyeMesh) {
+                  m.roughness = 0.25;
+                  m.metalness = 0.0;
+                  m.transparent = false;
                   m.depthWrite = true;
                   m.alphaTest = 0.05;
                   m.side = THREE.DoubleSide;
@@ -33628,6 +35080,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 m.needsUpdate = true;
               }
             });
+            if (!this._isBatchEquipping) {
+              this.updateBaseMannequinVisibility();
+              if (typeof this.requestRender === 'function') this.requestRender(15);
+            }
 
             if (newCat === 'hair' || newCat === 'facial_hair') {
               mesh.userData.isHair = true;
@@ -33642,6 +35098,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 preImg.onload = () => {
                   if (this.equippedMeshes.get(inst) === mesh) {
                     mesh.userData.hairDiffuseImg = preImg;
+                    this.scheduleMannequinOverlaysUpdate(false);
+                  }
+                };
+                preImg.src = diffuseUrl;
+              }
+            }
+            if (isSocksOrTights) {
+              mesh.userData.isSocksOrTights = true;
+              const sTex = loadedTexArray[0] || loadedTex;
+              const sImg = sTex && (sTex.image || (sTex.source && sTex.source.data));
+              if (sImg && ((typeof usableImage === 'function') ? usableImage(sImg) : true)) {
+                mesh.userData.socksDiffuseImg = sImg;
+                if (!this._isBatchEquipping) this.scheduleMannequinOverlaysUpdate(false);
+              } else if (diffuseUrl && !diffuseUrl.toLowerCase().includes('.dds')) {
+                const preImg = new Image();
+                preImg.crossOrigin = 'anonymous';
+                preImg.onload = () => {
+                  if (this.equippedMeshes.get(inst) === mesh) {
+                    mesh.userData.socksDiffuseImg = preImg;
                     this.scheduleMannequinOverlaysUpdate(false);
                   }
                 };
@@ -33664,7 +35139,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Await texture loading and application before completing equipment, ensuring the progress bar accurately represents fully rendered items
         await Promise.race([
           applyTextureAsync(),
-          new Promise(r => setTimeout(r, 25000))
+          new Promise(r => setTimeout(r, 45000))
         ]).catch(e => {
           if (e.name !== 'AbortError') console.warn('[Household3D] Texture apply error:', e);
         });
@@ -34133,6 +35608,96 @@ document.addEventListener('DOMContentLoaded', () => {
       const vidsKey = isMaleSim ? 'male' : 'female';
       const bgeoFaceMult = 1.0; // Standard 1:1 scale for BGEO vertex morphs (matches TS4MorphMaker and Sims 4 CAS)
 
+      let baseVidsArr = null;
+      let baseHeadMorphUv = null;
+      const directRemapCache = new Map();
+      const getDirectVidRemap = (numBgeoVerts) => {
+        if (directRemapCache.has(numBgeoVerts)) return directRemapCache.get(numBgeoVerts);
+        let entry = null;
+        if (baseVidsArr && baseVidsArr.length === numBgeoVerts) {
+          const vidToBase = new Map();
+          const vidSignToBase = new Map();
+          for (let j = 0; j < baseVidsArr.length; j++) {
+            const vid = baseVidsArr[j];
+            if (!vidToBase.has(vid)) vidToBase.set(vid, j);
+            const signBit = (baseHeadMorphUv && baseHeadMorphUv.getX(j) < 0) ? 1 : 0;
+            const sKey = vid * 2 + signBit;
+            if (!vidSignToBase.has(sKey)) vidSignToBase.set(sKey, j);
+          }
+          entry = { vidToBase, vidSignToBase: baseHeadMorphUv ? vidSignToBase : null };
+        }
+        directRemapCache.set(numBgeoVerts, entry);
+        return entry;
+      };
+
+      const applyBgeoToHeadMeshes = (bgeo, deltas, mult) => {
+        const numBgeoVerts = bgeo.numVertices;
+        const bgeoLOD0Base = bgeo.indexBase || 0;
+        const bgeoLOD0Count = bgeo.numVertices || 0;
+        const isDirect = !!bgeo.isDirectVertexDeltas;
+        if (!isDirect && bgeoLOD0Base === 0 && numBgeoVerts === 1650) return;
+
+        this.mannequinGroup.traverse(child => {
+          if (!child.isMesh || !child.geometry || !child.geometry.attributes || !child.geometry.attributes.position) return;
+          const posAttr = child.geometry.attributes.position;
+          const bind = child.geometry.userData.bindPositions;
+          if (!bind) return;
+          const count = posAttr.count;
+
+          const isHeadMesh = Boolean(child.userData && child.userData.category === 'head') || (count >= 1400 && count <= 1700);
+          if (!isHeadMesh) return;
+
+          const vids = child.geometry.userData.vertexIds || baseVidsArr;
+          const childMorphUv = child.geometry.userData.morphUv || (child.geometry.attributes.uv2 ? child.geometry.attributes.uv2 : null);
+          const needDirectRemap = isDirect && numBgeoVerts !== count;
+          let directRemap = null;
+          if (needDirectRemap) {
+            directRemap = getDirectVidRemap(numBgeoVerts);
+            if (!directRemap || !vids || vids.length < count) return;
+          }
+
+          for (let i = 0; i < count; i++) {
+            let bIdx = i;
+            if (needDirectRemap) {
+              const vid = vids[i];
+              let mapped;
+              if (childMorphUv && directRemap.vidSignToBase) {
+                mapped = directRemap.vidSignToBase.get(vid * 2 + (childMorphUv.getX(i) < 0 ? 1 : 0));
+              }
+              if (mapped === undefined) mapped = directRemap.vidToBase.get(vid);
+              if (mapped === undefined) continue;
+              bIdx = mapped;
+            } else if (!isDirect && vids && vids[i] !== undefined) {
+              const vid = vids[i];
+              if (vid >= bgeoLOD0Base && vid < bgeoLOD0Base + bgeoLOD0Count) {
+                bIdx = vid - bgeoLOD0Base;
+              } else {
+                continue;
+              }
+            }
+
+            if (bIdx >= numBgeoVerts) continue;
+
+            const curX = posAttr.getX(i);
+            const curY = posAttr.getY(i);
+            const curZ = posAttr.getZ(i);
+
+            const dIdx = bIdx * 3;
+            const dx = deltas[dIdx];
+            const dy = deltas[dIdx + 1];
+            const dz = deltas[dIdx + 2];
+
+            posAttr.setXYZ(
+              i,
+              curX + dx * mult,
+              curY + dy * mult,
+              curZ + dz * mult
+            );
+          }
+          posAttr.needsUpdate = true;
+        });
+      };
+
       if (!isAnimalRig) {
         if (typeof mannequinVidsCache !== 'undefined' && !mannequinVidsCache[vidsKey]) {
           const vidsFile = isMaleSim ? '/rig/Man_head_vids.json' : '/rig/Woman_head_vids.json';
@@ -34144,15 +35709,24 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        // Ensure head mesh has vertexIds assigned
+        // Ensure head mesh has vertexIds assigned (never overwrite custom GEOM/CAS head vertexIds)
         this.mannequinGroup.traverse(child => {
           if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
             const count = child.geometry.attributes.position.count;
-            if (count >= 1400 && count <= 1700 && typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[vidsKey]) {
+            if (!child.geometry.userData.vertexIds && count >= 1400 && count <= 1700 && typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[vidsKey]) {
               child.geometry.userData.vertexIds = mannequinVidsCache[vidsKey];
             }
           }
         });
+
+        baseVidsArr = (typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[vidsKey]) ? mannequinVidsCache[vidsKey] : null;
+        if (this.baseRigModel && baseVidsArr) {
+          this.baseRigModel.traverse(ch => {
+            if (!baseHeadMorphUv && ch.isMesh && ch.geometry && ch.geometry.attributes && ch.geometry.attributes.position && ch.geometry.attributes.position.count === baseVidsArr.length) {
+              baseHeadMorphUv = ch.geometry.userData.morphUv || ch.geometry.attributes.uv2 || null;
+            }
+          });
+        }
 
         // 3a. Game BGEO (EA ear presets/sliders, face morphs, head sculpts)
         if (this.gameDeformData && this.gameDeformData.hasBgeo && this.gameDeformData.bgeo && typeof getBgeoDeltas === 'function') {
@@ -34160,57 +35734,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const deltas = await getBgeoDeltas(this.gameDeformData.bgeo);
             if (thisToken !== this.currentDeformToken || simLoadId !== this.currentSimLoadId || !this.mannequinGroup) return;
             if (deltas) {
-              const bgeo = this.gameDeformData.bgeo;
-              const numBgeoVerts = bgeo.numVertices;
-              const isDirect = !!bgeo.isDirectVertexDeltas;
-              this.mannequinGroup.traverse(child => {
-                if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
-                  const posAttr = child.geometry.attributes.position;
-                  const bind = child.geometry.userData.bindPositions;
-                  if (!bind) return;
-                  const count = posAttr.count;
-
-                  const isHeadMesh = (count >= 1400 && count <= 1700);
-                  if (!isHeadMesh) return;
-                  if (isDirect && numBgeoVerts !== count) return;
-                  if (!isDirect && (bgeo.indexBase || 0) === 0 && numBgeoVerts === 1650) return;
-
-                  const vids = child.geometry.userData.vertexIds || (typeof mannequinVidsCache !== 'undefined' ? mannequinVidsCache[vidsKey] : null);
-                  const bgeoLOD0Base = bgeo.indexBase || 0;
-                  const bgeoLOD0Count = bgeo.numVertices || 0;
-
-                  for (let i = 0; i < count; i++) {
-                    let bIdx = i;
-                    if (!isDirect && vids && vids[i] !== undefined) {
-                      const vid = vids[i];
-                      if (vid >= bgeoLOD0Base && vid < bgeoLOD0Base + bgeoLOD0Count) {
-                        bIdx = vid - bgeoLOD0Base;
-                      } else {
-                        continue;
-                      }
-                    }
-
-                    if (bIdx >= numBgeoVerts) continue;
-
-                    const curX = posAttr.getX(i);
-                    const curY = posAttr.getY(i);
-                    const curZ = posAttr.getZ(i);
-
-                    const dIdx = bIdx * 3;
-                    const dx = deltas[dIdx];
-                    const dy = deltas[dIdx + 1];
-                    const dz = deltas[dIdx + 2];
-
-                    posAttr.setXYZ(
-                      i,
-                      curX + dx * bgeoFaceMult,
-                      curY + dy * bgeoFaceMult,
-                      curZ + dz * bgeoFaceMult
-                    );
-                  }
-                  posAttr.needsUpdate = true;
-                }
-              });
+              applyBgeoToHeadMeshes(this.gameDeformData.bgeo, deltas, bgeoFaceMult);
             }
           } catch (err) {
             console.warn('[Household3D] Game BGEO deform error:', err);
@@ -34234,13 +35758,15 @@ document.addEventListener('DOMContentLoaded', () => {
                   const count = posAttr.count;
 
                   const cat = (child.userData && child.userData.category) || '';
-                  if (cat === 'hat' || cat === 'accessory' || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return;
-                  if (!isAnimalRig && count >= 1400 && count <= 1700) return;
-                  if (!isAnimalRig && count < 100) return;
+                  const isBodyFittedAcc = Boolean(child.userData && child.userData.isBodyFittedAccessory);
+                  if (cat === 'hat' || (cat === 'accessory' && !isBodyFittedAcc) || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return;
+                  if (!isAnimalRig && (cat === 'head' || (count >= 1400 && count <= 1700))) return;
+                  const hasRealUv2 = Boolean(child.geometry.attributes.uv2);
+                  const minVerts = (isBodyFittedAcc && hasRealUv2) ? 15 : 100;
+                  if (!isAnimalRig && count < minVerts) return;
 
                   const morphUv = child.geometry.userData.morphUv || (child.geometry.attributes.uv2 ? child.geometry.attributes.uv2 : null);
                   if (!morphUv) return;
-                  const hasRealUv2 = Boolean(child.geometry.attributes.uv2);
 
                   for (let i = 0; i < count; i++) {
                     const u1 = morphUv.getX(i);
@@ -34309,16 +35835,18 @@ document.addEventListener('DOMContentLoaded', () => {
                   const count = posAttr.count;
 
                   const cat = (child.userData && child.userData.category) || '';
-                  if (cat === 'hat' || cat === 'accessory' || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return;
-                  if (count < 100) return;
+                  const isBodyFittedAcc = Boolean(child.userData && child.userData.isBodyFittedAccessory);
+                  if (cat === 'hat' || (cat === 'accessory' && !isBodyFittedAcc) || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return;
+                  const hasRealUv2 = Boolean(child.geometry.attributes.uv2);
+                  const minVerts = (isBodyFittedAcc && hasRealUv2) ? 15 : 100;
+                  if (count < minVerts) return;
 
-                  const isHeadMesh = (count >= 1400 && count <= 1700);
+                  const isHeadMesh = Boolean(child.userData && child.userData.category === 'head') || (count >= 1400 && count <= 1700);
                   if (isFaceDmap && !isHeadMesh) return;
                   if (!isFaceDmap && isHeadMesh) return;
 
                   const morphUv = child.geometry.userData.morphUv || (child.geometry.attributes.uv2 ? child.geometry.attributes.uv2 : null);
                   if (!morphUv) return;
-                  const hasRealUv2 = Boolean(child.geometry.attributes.uv2);
 
                   for (let i = 0; i < count; i++) {
                     const u1 = morphUv.getX(i);
@@ -34373,62 +35901,70 @@ document.addEventListener('DOMContentLoaded', () => {
             const deltas = await getBgeoDeltas(bgeo);
             if (thisToken !== this.currentDeformToken || simLoadId !== this.currentSimLoadId || !this.mannequinGroup) return;
             if (deltas) {
-              const numBgeoVerts = bgeo.numVertices;
-              const bgeoLOD0Base = bgeo.indexBase || 0;
-              const bgeoLOD0Count = bgeo.numVertices || 0;
-              const isDirect = !!bgeo.isDirectVertexDeltas;
-
-              this.mannequinGroup.traverse(child => {
-                if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
-                  const posAttr = child.geometry.attributes.position;
-                  const bind = child.geometry.userData.bindPositions;
-                  if (!bind) return;
-                  const count = posAttr.count;
-
-                  const isHeadMesh = (count >= 1400 && count <= 1700);
-                  if (!isHeadMesh) return;
-                  if (isDirect && numBgeoVerts !== count) return;
-                  if (!isDirect && bgeoLOD0Base === 0 && numBgeoVerts === 1650) return;
-
-                  const vids = child.geometry.userData.vertexIds || (typeof mannequinVidsCache !== 'undefined' ? mannequinVidsCache[vidsKey] : null);
-
-                  for (let i = 0; i < count; i++) {
-                    let bIdx = i;
-                    if (!isDirect && vids && vids[i] !== undefined) {
-                      const vid = vids[i];
-                      if (vid >= bgeoLOD0Base && vid < bgeoLOD0Base + bgeoLOD0Count) {
-                        bIdx = vid - bgeoLOD0Base;
-                      } else {
-                        continue;
-                      }
-                    }
-
-                    if (bIdx >= numBgeoVerts) continue;
-
-                    const curX = posAttr.getX(i);
-                    const curY = posAttr.getY(i);
-                    const curZ = posAttr.getZ(i);
-
-                    const dIdx = bIdx * 3;
-                    const dx = deltas[dIdx];
-                    const dy = deltas[dIdx + 1];
-                    const dz = deltas[dIdx + 2];
-
-                    posAttr.setXYZ(
-                      i,
-                      curX + dx * bStr * bgeoFaceMult,
-                      curY + dy * bStr * bgeoFaceMult,
-                      curZ + dz * bStr * bgeoFaceMult
-                    );
-                  }
-                  posAttr.needsUpdate = true;
-                }
-              });
+              applyBgeoToHeadMeshes(bgeo, deltas, bStr * bgeoFaceMult);
             }
           } catch (err) {
             console.warn('[Household3D] BGEO deform error:', err);
           }
         }
+      }
+
+      // Keep base mannequin visibility up-to-date so active body/clothing seams weld together cleanly
+      if (typeof this.updateBaseMannequinVisibility === 'function') {
+        this.updateBaseMannequinVisibility(false);
+      }
+
+      // Weld intra-mesh UV seam splits caused by DMAP lookups across mirror/UV seams
+      this.mannequinGroup.traverse(child => {
+        if (child.isMesh && child.geometry && child.geometry.userData && child.geometry.userData.bindPositions) {
+          if (typeof weldGeometrySeamPositionsByBind === 'function') {
+            weldGeometrySeamPositionsByBind(child.geometry);
+          }
+        }
+      });
+
+      // Weld cross-mesh seam vertices (e.g. head <-> torso/top neck ring, top <-> bottom waist)
+      const visibleBodyMeshes = [];
+      const hiddenBaseMeshes = [];
+      let headMesh = null;
+      if (this.baseRigModel) {
+        this.baseRigModel.traverse(child => {
+          if (!child.isMesh || !child.geometry || !child.geometry.attributes || !child.geometry.attributes.position) return;
+          const bn = (child.name || '').toLowerCase();
+          const count = child.geometry.attributes.position.count;
+          const isEyeOrTeeth = bn.includes('teeth') || bn.includes('eye') || (bn.startsWith('head') && count < 400);
+          if (isEyeOrTeeth) return;
+          if (!headMesh && (bn === 'head' || bn === 'head_2' || bn === 'rig_head' || (count >= 1400 && count <= 1700))) {
+            headMesh = child;
+          }
+          if (this.baseRigModel.visible && child.visible) {
+            visibleBodyMeshes.push(child);
+          } else {
+            hiddenBaseMeshes.push(child);
+          }
+        });
+      }
+      if (this.equippedMeshes) {
+        for (const mesh of this.equippedMeshes.values()) {
+          if (!mesh || mesh.isOverlay || !mesh.isMesh || !mesh.visible || !mesh.geometry) continue;
+          if (!mesh.geometry.userData || !mesh.geometry.userData.bindPositions) continue;
+          const cat = (mesh.userData && mesh.userData.category) || '';
+          if (cat === 'head') {
+            headMesh = mesh;
+          }
+          if (['head', 'top', 'bottom', 'fullbody', 'shoes', 'body'].includes(cat)) {
+            visibleBodyMeshes.push(mesh);
+          }
+        }
+      }
+      if (this.wwFallbackMesh && this.wwFallbackMesh.visible && this.wwFallbackMesh.geometry && this.wwFallbackMesh.geometry.userData && this.wwFallbackMesh.geometry.userData.bindPositions) {
+        visibleBodyMeshes.push(this.wwFallbackMesh);
+      }
+      if (typeof weldConnectedMeshSeamsByBind === 'function' && visibleBodyMeshes.length >= 2) {
+        weldConnectedMeshSeamsByBind(visibleBodyMeshes, 0.002, 0.06, headMesh);
+      }
+      if (typeof snapSeamPositionsToReferenceMesh === 'function' && headMesh && hiddenBaseMeshes.length > 0) {
+        snapSeamPositionsToReferenceMesh(headMesh, hiddenBaseMeshes, 0.002, 0.06);
       }
 
       // Update skeleton GPU matrices and normals for all meshes
@@ -34449,12 +35985,16 @@ document.addEventListener('DOMContentLoaded', () => {
           child.geometry.computeBoundingSphere();
         }
       });
-      if (typeof weldConnectedMeshesNormals === 'function' && this.baseRigModel) {
-        const baseMeshes = [];
-        this.baseRigModel.traverse(child => {
-          if (child.isMesh && child.geometry) baseMeshes.push(child);
-        });
-        weldConnectedMeshesNormals(baseMeshes);
+      if (typeof weldConnectedMeshesNormals === 'function') {
+        if (visibleBodyMeshes.length >= 2) {
+          weldConnectedMeshesNormals(visibleBodyMeshes);
+        } else if (this.baseRigModel) {
+          const baseMeshes = [];
+          this.baseRigModel.traverse(child => {
+            if (child.isMesh && child.geometry) baseMeshes.push(child);
+          });
+          weldConnectedMeshesNormals(baseMeshes);
+        }
       }
       if (typeof this.requestRender === 'function') this.requestRender(25);
     },
@@ -34499,7 +36039,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.mannequinGroup) {
         const toRemove = [];
         this.mannequinGroup.traverse(child => {
-          if (child.isMesh && child !== this.baseRigModel && normalizeHex(child.userData && child.userData.instanceHex) === inst) {
+          if (child.isMesh && child !== this.baseRigModel && !(child.userData && child.userData.isWwFallback) && normalizeHex(child.userData && child.userData.instanceHex) === inst) {
             toRemove.push(child);
           }
         });
@@ -34609,65 +36149,92 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.disabledGameModifiers) {
         this.disabledGameModifiers.clear();
       }
+      if (!this.wornState) this.wornState = new Map();
+      // Restore wornState for all game presets and sliders (official modifiers)
+      if (this.currentSim.appliedMods) {
+        for (const m of this.currentSim.appliedMods) {
+          if (isGamePresetOrSlider(m)) {
+            const mInst = normalizeHex(m.instanceHex || m.instance);
+            if (mInst) this.wornState.set(mInst, true);
+          }
+        }
+      }
+      if (this.currentSim.modifiers) {
+        for (const mod of this.currentSim.modifiers) {
+          const modInst = normalizeHex(mod.instance);
+          if (modInst) this.wornState.set(modInst, true);
+        }
+      }
+
       const cat = this.activeOutfitCategory || activeOutfitCategory || 'everyday';
       const idx = this.activeOutfitIndex || activeOutfitIndex || 1;
 
       // 1. Re-apply the active outfit cleanly (in the exact canonical CAS order as first load)
       await this.applyOutfit(cat, idx, false);
 
-      // 2. Ensure official game deformers are intact and not lost
       const hasAllPhysFat = hasSimPhysiqueWeight(this.currentSim);
-      if (!this.gameDeformData && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasAllPhysFat)) {
-        try {
-          const gRes = await fetch('/api/sim/game_deformers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              modifiers: this.serializeModifiersPayload(this.currentSim.modifiers),
-              gender: this.currentGender || 'female',
-              rigId: this.currentRigId || null,
-              physiqueInfo: this.currentSim.physiqueInfo || null
-            })
-          });
-          if (gRes.ok) {
-            const gData = await gRes.json();
-            if (gData && gData.success) {
-              this.gameDeformData = gData;
-            }
-          }
-        } catch (e) {
-          console.warn('[Household3D] Error re-fetching game deformers in equipAll:', e);
-        }
+      const psItems = (this.currentSim.appliedMods || []).filter(m =>
+        !isGamePresetOrSlider(m) &&
+        (m.isPreset || m.isSlider || isBodyPresetItem(m)) &&
+        m.status === 'found'
+      );
+
+      if ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasAllPhysFat || psItems.length > 0) {
+        this.showLoading(true, window.t ? window.t('household.3d_applying_deformers') : 'Применение пропорций персонажа...');
       }
 
-      // 3. Ensure all Sim presets and sliders from Tray (CC) are equipped
-      if (this.currentSim.appliedMods) {
-        const psItems = this.currentSim.appliedMods.filter(m => {
-          if (!((m.isPreset || m.isSlider) && m.status === 'found')) return false;
-          const mInst = normalizeHex(m.instanceHex || m.instance);
-          if (this.wornState && this.wornState.has(mInst)) {
-            return !!this.wornState.get(mInst);
+      try {
+        // 2. Ensure official game deformers are intact and not lost
+        if (!this.gameDeformData && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasAllPhysFat)) {
+          try {
+            const gRes = await fetch('/api/sim/game_deformers', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                modifiers: this.serializeModifiersPayload(this.currentSim.modifiers),
+                gender: this.currentGender || 'female',
+                rigId: this.currentRigId || null,
+                physiqueInfo: this.currentSim.physiqueInfo || null
+              })
+            });
+            if (gRes.ok) {
+              const gData = await gRes.json();
+              if (gData && gData.success) {
+                this.gameDeformData = gData;
+              }
+            }
+          } catch (e) {
+            console.warn('[Household3D] Error re-fetching game deformers in equipAll:', e);
           }
-          return true;
-        });
+        }
+
+        // 3. Re-equip all Sim CC presets and sliders from Tray regardless of prior unequipAll state
         for (const psItem of psItems) {
           const inst = normalizeHex(psItem.instanceHex || psItem.instance);
-          if (inst && (!this.equippedDeformers || !this.equippedDeformers.has(inst))) {
-            try {
-              await this.equipDeformerItem(psItem, null, true);
-            } catch (e) {
-              console.warn('[Household3D] Could not re-equip preset/slider in equipAll:', psItem.relPath, e);
-            }
-          }
+          if (inst) this.wornState.set(inst, true);
         }
-      }
+        const psToLoad = psItems.filter(psItem => {
+          const inst = normalizeHex(psItem.instanceHex || psItem.instance);
+          return inst && (!this.equippedDeformers || !this.equippedDeformers.has(inst));
+        });
+        const batchSize = 3;
+        for (let i = 0; i < psToLoad.length; i += batchSize) {
+          const batch = psToLoad.slice(i, i + batchSize);
+          await Promise.all(batch.map(psItem => this.equipDeformerItem(psItem, null, true).catch(e => {
+            console.warn('[Household3D] Could not re-equip preset/slider in equipAll:', psItem.relPath, e);
+          })));
+        }
 
-      // 4. Apply all deformers in one clean pass
-      await this.applyAllEquippedDeformers();
+        // 4. Apply all deformers in one clean pass
+        await this.applyAllEquippedDeformers();
+      } finally {
+        this.showLoading(false);
+      }
 
       this.syncAllTableButtons();
       this.updateBaseMannequinVisibility();
       this.updateWornCounters();
+      if (typeof this.requestRender === 'function') this.requestRender(25);
     },
 
     unequipAll(updateUI = true, keepDeformers = false) {
@@ -34727,11 +36294,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      // Safeguard: remove any clothing meshes left in mannequinGroup
+      // Safeguard: remove any clothing meshes left in mannequinGroup (preserve WW fallback until synced)
       if (this.mannequinGroup) {
         const toRemove = [];
         this.mannequinGroup.traverse(child => {
-          if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem) {
+          if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem && !child.userData.isWwFallback) {
             toRemove.push(child);
           }
         });
@@ -34742,8 +36309,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (updateUI) {
         this.syncAllTableButtons();
-        this.updateBaseMannequinVisibility();
+        this.updateBaseMannequinVisibility(false);
         this.updateWornCounters();
+        this.syncWwDefaultGenitalia();
       }
     },
 
@@ -34774,10 +36342,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
-    updateBaseMannequinVisibility() {
+    updateBaseMannequinVisibility(syncWw = true) {
       if (!this.baseRigModel) return;
       if (!this.showMannequin) {
         this.baseRigModel.visible = false;
+        if (this.wwFallbackMesh) this.wwFallbackMesh.visible = false;
         return;
       }
       this.baseRigModel.visible = true;
@@ -34786,6 +36355,7 @@ document.addEventListener('DOMContentLoaded', () => {
       let hasBottom = false;
       let hasFullbody = false;
       let hasShoes = false;
+      let hasHead = false;
 
       for (const mesh of this.equippedMeshes.values()) {
         if (!mesh) continue;
@@ -34812,15 +36382,23 @@ document.addEventListener('DOMContentLoaded', () => {
           hasFullbody = true;
         } else if (cat === 'shoes') {
           hasShoes = true;
+        } else if (cat === 'head') {
+          hasHead = true;
         }
       }
+
+      const wwActive = Boolean(this.wwFallbackMesh && this.wwFallbackMesh.visible && !(hasBottom || hasFullbody));
 
       this.baseRigModel.traverse(child => {
         if (!child.isMesh) return;
 
         const rawName = (child.name || '').toLowerCase();
         const n = rawName.replace(/^rig_/, '');
+        const vCount = (child.geometry && child.geometry.attributes && child.geometry.attributes.position)
+          ? child.geometry.attributes.position.count
+          : 0;
 
+        const isHeadMesh = (vCount >= 500) && (n === 'head' || n === 'head_2' || n.startsWith('head_') || n === 'cu_head' || n === 'pu_head' || n === 'iu_head');
         const isTopMesh = n === 'top' || n.startsWith('top_') || n === 'pu_top' || n === 'iu_top';
         const isBottomMesh = n === 'bottom' || n.startsWith('bottom_') || n.includes('bottom') || n === 'pu_bottom' || n === 'iu_bottom';
         const isShoesMesh = n === 'feet' || n.includes('feet') || n.includes('shoe') || n === 'pu_shoes' || n === 'iu_shoes';
@@ -34828,9 +36406,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         let visible = true;
 
-        if (isTopMesh && (hasTop || hasFullbody)) {
+        if (isHeadMesh && hasHead) {
           visible = false;
-        } else if (isBottomMesh && (hasBottom || hasFullbody)) {
+        } else if (isTopMesh && (hasTop || hasFullbody)) {
+          visible = false;
+        } else if (isBottomMesh && (hasBottom || hasFullbody || wwActive)) {
           visible = false;
         } else if (isShoesMesh && hasShoes) {
           visible = false;
@@ -34840,6 +36420,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         child.visible = visible;
       });
+
+      if (hasBottom || hasFullbody) {
+        this._wwFallbackToken++;
+        this._wwFallbackPendingKey = null;
+        if (this.wwFallbackMesh) this.wwFallbackMesh.visible = false;
+      } else if (syncWw) {
+        this.syncWwDefaultGenitalia();
+      }
     },
 
     applyCameraPreset(presetName) {
@@ -35111,6 +36699,7 @@ document.addEventListener('DOMContentLoaded', () => {
     destroy() {
       this.currentSimLoadId++;
       this.currentOutfitLoadId++;
+      this._isBatchEquipping = false;
       this.cancelPendingDeformers();
       if (this.equippedDeformers) this.equippedDeformers.clear();
       this.gameDeformData = null;
@@ -35135,6 +36724,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.resizeObserver = null;
       }
       this.unequipAll(false);
+      this.disposeWwFallbackMeshes();
       this.skinToneBlendStrength = 100;
 
       if (this.currentSimSkinTex) {
@@ -35191,6 +36781,11 @@ document.addEventListener('DOMContentLoaded', () => {
         this.tintedBaseSkinTex.dispose();
         this.tintedBaseSkinTex = null;
       }
+      if (this.petCoatTex && typeof this.petCoatTex.dispose === 'function') {
+        try { this.petCoatTex.dispose(); } catch (e) { }
+      }
+      this.petCoatTex = null;
+      this.petCoatImg = null;
       for (const tex of this.skinBlendCache.values()) {
         if (tex && typeof tex.dispose === 'function') {
           try { tex.dispose(); } catch (e) { }
@@ -35205,6 +36800,8 @@ document.addEventListener('DOMContentLoaded', () => {
       this.humanToneTexKey = '';
       if (this.humanToneTexCache) this.humanToneTexCache.clear();
       this.currentSimSkinColor = null;
+      this.wwAnatomyInfo = null;
+      this._wwAnatomyPromise = null;
 
       this.scene = null;
       this.camera = null;
@@ -35351,7 +36948,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function selectSim(index) {
+  function selectSim(index, preserveState = null) {
     if (!currentHouseholdData || !currentHouseholdData.sims || !currentHouseholdData.sims[index]) return;
     activeHouseholdSimIndex = index;
 
@@ -35384,22 +36981,43 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
       }
-      if (!sim.activeFormId) {
+      if (preserveState && preserveState.formId && sim.occultForms.some(f => f.formId === preserveState.formId)) {
+        sim.activeFormId = preserveState.formId;
+      } else if (!sim.activeFormId) {
         sim.activeFormId = sim.occultForms[0].formId;
       }
       const activeForm = sim.occultForms.find(f => f.formId === sim.activeFormId) || sim.occultForms[0];
       applyFormToSim(sim, activeForm);
     }
     const initialOutfits = (sim && sim.outfits) || [];
-    const bestStartOutfit = initialOutfits.find(o => o.categoryKey === 'everyday' && o.index === 1) ||
-      initialOutfits.find(o => o.categoryKey === 'everyday') ||
-      initialOutfits[0];
-    if (bestStartOutfit) {
-      activeOutfitCategory = bestStartOutfit.categoryKey;
-      activeOutfitIndex = bestStartOutfit.index || 1;
-    } else {
-      activeOutfitCategory = 'everyday';
-      activeOutfitIndex = 1;
+    let preservedOutfitApplied = false;
+    if (preserveState && preserveState.outfitCategory) {
+      if (preserveState.outfitCategory === 'all_outfits') {
+        activeOutfitCategory = 'all_outfits';
+        activeOutfitIndex = Number(preserveState.outfitIndex) || 1;
+        preservedOutfitApplied = true;
+      } else {
+        const targetIdx = Number(preserveState.outfitIndex);
+        const exactOutfit = initialOutfits.find(o => o.categoryKey === preserveState.outfitCategory && o.index === targetIdx)
+          || initialOutfits.find(o => o.categoryKey === preserveState.outfitCategory);
+        if (exactOutfit) {
+          activeOutfitCategory = exactOutfit.categoryKey;
+          activeOutfitIndex = exactOutfit.index || 1;
+          preservedOutfitApplied = true;
+        }
+      }
+    }
+    if (!preservedOutfitApplied) {
+      const bestStartOutfit = initialOutfits.find(o => o.categoryKey === 'everyday' && o.index === 1) ||
+        initialOutfits.find(o => o.categoryKey === 'everyday') ||
+        initialOutfits[0];
+      if (bestStartOutfit) {
+        activeOutfitCategory = bestStartOutfit.categoryKey;
+        activeOutfitIndex = bestStartOutfit.index || 1;
+      } else {
+        activeOutfitCategory = 'everyday';
+        activeOutfitIndex = 1;
+      }
     }
 
     renderSimDetails(sim, currentHouseholdData);
@@ -35841,6 +37459,7 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
 
               <button class="household-3d-tool-btn" id="btnHousehold3dResetCam" title="${window.t ? window.t('household.3d_reset_cam') : 'Сбросить ракурс'}">🎯</button>
+              <button class="household-3d-tool-btn btn-household-blender" id="btnHousehold3dExportBlender" title="${window.t ? window.t('household.blender_export_btn_title') : 'Экспортировать сима в текущем наряде и текстурах для Blender'}">${window.t ? window.t('household.blender_export_btn') : '🧊 В Blender'}</button>
             </div>
           </div>
 
@@ -35927,7 +37546,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div id="householdCcTableContainer" class="household-cc-table-container"></div>
         </div>
 
-        <div class="household-3d-resizer" id="household3dResizer" title="Изменить ширину 3D манекена"></div>
+        <div class="household-3d-resizer" id="household3dResizer" title="${window.t ? window.t('household.3d_resize_title') : 'Изменить ширину 3D манекена'}"></div>
 
         ${panel3dHtml}
       </div>
@@ -36349,6 +37968,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const btnResetCam = document.getElementById('btnHousehold3dResetCam');
       if (btnResetCam) btnResetCam.onclick = () => Household3DManager.resetCamera();
 
+      const btnExportBlender = document.getElementById('btnHousehold3dExportBlender');
+      if (btnExportBlender) {
+        btnExportBlender.onclick = () => {
+          if (typeof openBlenderExportModal === 'function') openBlenderExportModal();
+        };
+      }
+
       // Top Toolbar: Mannequin toggle
       const btnMannequin = document.getElementById('btnHousehold3dMannequin');
       if (btnMannequin) {
@@ -36451,7 +38077,8 @@ document.addEventListener('DOMContentLoaded', () => {
       m.slotCode === 997 ||
       m.slotNameRu === 'Черта характера (DATA)' ||
       m.slotName === 'Trait (DATA)' ||
-      isBaseGamePreset(m)
+      isBaseGamePreset(m) ||
+      isHiddenGameOccultWing(m, sim)
     ));
 
     // 1. Filter by active outfit (if not 'all_outfits')
@@ -36460,9 +38087,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? allMods
       : allMods.filter(m => {
         if (!m.outfits || m.outfits.length === 0) return true;
-        if (m.outfits.some(o => o.categoryKey === activeOutfitCategory && o.index === activeOutfitIndex)) return true;
-        if (typeof Household3DManager !== 'undefined' && Household3DManager.isEquipped(m.instanceHex)) return true;
-        return false;
+        return m.outfits.some(o => o.categoryKey === activeOutfitCategory && o.index === activeOutfitIndex);
       });
 
     if (outfitMods.length === 0 && allMods.length > 0 && activeOutfitCategory !== 'all_outfits') {
@@ -36687,12 +38312,21 @@ document.addEventListener('DOMContentLoaded', () => {
         `;
       }
 
+      const isMissing = (m.status === 'missing' || m.status === 'missing_dlc');
+      const canPreviewThumb = !isMissing && !isMissingDlc && Boolean(m.relPath) && !isGamePresetOrSlider(m);
+      const thumbClickClass = canPreviewThumb ? ' household-cc-thumb-clickable' : '';
+      const thumbPreviewTitle = canPreviewThumb
+        ? (m.isMerged
+            ? (window.t ? window.t('household.ctx_view_merge') : 'Просмотреть Merge-пак')
+            : (window.t ? window.t('household.ctx_view') : 'Посмотреть в 3D'))
+        : slotText;
+
       let thumbHtml = '';
       if (m.isPreset || m.isSlider) {
         const icon = m.isPreset ? '✨' : '🎛️';
         const bg = m.isPreset ? 'rgba(236, 72, 153, 0.15)' : 'rgba(168, 85, 247, 0.15)';
         const border = m.isPreset ? 'rgba(236, 72, 153, 0.3)' : 'rgba(168, 85, 247, 0.3)';
-        thumbHtml = `<div class="household-cc-thumb" style="display:flex;align-items:center;justify-content:center;background:${bg};border:1px solid ${border};font-size:24px;" title="${escapeHtml(slotText)}">${icon}</div>`;
+        thumbHtml = `<div class="household-cc-thumb${thumbClickClass}" style="display:flex;align-items:center;justify-content:center;background:${bg};border:1px solid ${border};font-size:24px;" title="${escapeHtml(thumbPreviewTitle)}">${icon}</div>`;
       } else if (isInstalled && m.relPath) {
         const instHexOnly = (m.instanceHex || '').replace('0x', '');
         let thumbUrl = `/api/package/thumbnail?path=${encodeURIComponent(m.relPath)}&instance=${instHexOnly}`;
@@ -36702,7 +38336,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof m.subIndex === 'number') {
           thumbUrl += `&sub_index=${m.subIndex}`;
         }
-        thumbHtml = `<img src="${thumbUrl}" class="household-cc-thumb" loading="lazy" onerror="this.src='/default_thumb.png'">`;
+        thumbHtml = `<img src="${thumbUrl}" class="household-cc-thumb${thumbClickClass}"${canPreviewThumb ? ` title="${escapeHtml(thumbPreviewTitle)}"` : ''} loading="lazy" onerror="this.src='/default_thumb.png'">`;
       } else {
         thumbHtml = `<div class="household-cc-thumb" style="display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.05);font-size:22px;">${isMissingDlc ? '📦' : '👗'}</div>`;
       }
@@ -36810,7 +38444,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     tableContainer.querySelectorAll('.household-cc-row').forEach(row => {
-      row.addEventListener('contextmenu', (e) => {
+      const findRowItem = () => {
         const idx = Number(row.dataset.idx);
         let item = (!isNaN(idx) && items[idx]) ? items[idx] : null;
         if (!item) {
@@ -36819,6 +38453,22 @@ document.addEventListener('DOMContentLoaded', () => {
           item = items.find(it => it.instanceHex === inst && (!rel || it.relPath === rel)) ||
             items.find(it => (it.instanceHex || '').toLowerCase() === (inst || '').toLowerCase());
         }
+        return item;
+      };
+
+      const thumbEl = row.querySelector('.household-cc-thumb-clickable');
+      if (thumbEl) {
+        thumbEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const item = findRowItem();
+          if (item && typeof previewHouseholdMod === 'function') {
+            previewHouseholdMod(item);
+          }
+        });
+      }
+
+      row.addEventListener('contextmenu', (e) => {
+        const item = findRowItem();
         if (item) {
           showHouseholdCcContextMenu(e, item, sim);
         }
@@ -37366,9 +39016,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const swatchCol = document.querySelector('.viewport-swatch-column');
       if (swatchCol) swatchCol.style.display = 'flex';
 
+      const updateBoundsSync = (typeof updateThreeCanvasBounds === 'function') ? updateThreeCanvasBounds : window.updateThreeCanvasBounds;
+      if (typeof updateBoundsSync === 'function') updateBoundsSync();
+      if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
       requestAnimationFrame(() => {
         const updateBounds = (typeof updateThreeCanvasBounds === 'function') ? updateThreeCanvasBounds : window.updateThreeCanvasBounds;
         if (typeof updateBounds === 'function') updateBounds();
+        if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
       });
 
       const open3d = (typeof open3DViewer === 'function') ? open3DViewer : window.open3DViewer;
@@ -37552,6 +39206,7 @@ document.addEventListener('DOMContentLoaded', () => {
               for (let k of frontendThumbsCache.keys()) {
                 if (k.startsWith(item.relPath)) frontendThumbsCache.delete(k);
               }
+              if (typeof window.clearTrayFrontendCaches === 'function') window.clearTrayFrontendCaches();
               const activeSim = sim || (currentHouseholdData && currentHouseholdData.sims && currentHouseholdData.sims[activeHouseholdSimIndex]);
               if (activeSim) {
                 renderSimCcTable(activeSim);
@@ -37711,6 +39366,531 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.closeHouseholdModal = closeHouseholdModal;
 
+  // ==========================================
+  // Export to Blender Module
+  // ==========================================
+  const BLENDER_EXPORT_PREFS_KEY = 'zs_blender_export_opts_v1';
+  let _blenderExportPollTimer = null;
+  let _blenderLastResult = null;
+
+  function _formatBytesHuman(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
+    if (b >= 1024) return Math.round(b / 1024) + ' KB';
+    return b + ' B';
+  }
+
+  function _sanitizeExportName(raw) {
+    return String(raw || 'Sim_Export').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_').replace(/\s+/g, '_').replace(/^[._-]+|[._-]+$/g, '').slice(0, 48) || 'Sim_Export';
+  }
+
+  function _loadBlenderExportPrefs() {
+    try {
+      const raw = localStorage.getItem(BLENDER_EXPORT_PREFS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function _saveBlenderExportPrefs(prefs) {
+    try {
+      localStorage.setItem(BLENDER_EXPORT_PREFS_KEY, JSON.stringify(prefs));
+    } catch (e) { }
+  }
+
+  function _syncBlenderFormatUI(fmt) {
+    const cards = document.querySelectorAll('#blenderFormatCards .blender-format-card');
+    cards.forEach(c => {
+      const isAct = c.getAttribute('data-fmt') === fmt;
+      c.classList.toggle('active', isAct);
+      const r = c.querySelector('input[type="radio"]');
+      if (r) r.checked = isAct;
+    });
+    const isObj = fmt === 'obj';
+    const rowRig = document.getElementById('blenderRowIncludeRig');
+    const rowRigMode = document.getElementById('blenderRowRigMode');
+    const rowRest = document.getElementById('blenderRowBakeRest');
+    const chkRig = document.getElementById('blenderOptIncludeRig');
+    const selRigMode = document.getElementById('blenderExportRigMode');
+    const chkRest = document.getElementById('blenderOptBakeRestPose');
+    if (rowRig) rowRig.classList.toggle('is-disabled', isObj);
+    if (chkRig) chkRig.disabled = isObj;
+    const rigOn = !isObj && Boolean(chkRig && chkRig.checked);
+    if (rowRigMode) rowRigMode.classList.toggle('is-disabled', !rigOn);
+    if (selRigMode) selRigMode.disabled = !rigOn;
+    const rigModeVal = selRigMode ? selRigMode.value : 'simple';
+    const forceBaked = rigOn && rigModeVal !== 'full';
+    if (forceBaked && chkRest) chkRest.checked = true;
+    if (rowRest) rowRest.classList.toggle('is-disabled', !rigOn || forceBaked);
+    if (chkRest) chkRest.disabled = !rigOn || forceBaked;
+  }
+
+  function _collectCurrentSimExportPayload() {
+    const sim = Household3DManager && Household3DManager.currentSim;
+    if (!sim) return null;
+
+    const itemMap = new Map();
+    if (Household3DManager.equippedMeshes) {
+      for (const [instKey, meshObj] of Household3DManager.equippedMeshes.entries()) {
+        const it = meshObj && meshObj.userData && meshObj.userData.ccItem;
+        if (!it || !it.relPath) continue;
+        const normI = normalizeHex(it.instanceHex || instKey);
+        if (normI && !itemMap.has(normI)) {
+          itemMap.set(normI, {
+            instanceHex: normI,
+            geomInstanceHex: it.geomInstanceHex || '',
+            isGeomOverride: Boolean(it.isGeomOverride),
+            isHeadOverride: Boolean(it.isHeadOverride),
+            slotCode: it.slotCode !== undefined ? it.slotCode : it.bodyType,
+            slotName: it.slotName || it.bodyTypeName || '',
+            slotNameRu: it.slotNameRu || '',
+            bodyType: it.bodyType,
+            bodyTypeName: it.bodyTypeName || '',
+            name: it.name || '',
+            modName: it.modName || '',
+            subModName: it.subModName || '',
+            relPath: it.relPath,
+          });
+        }
+      }
+    }
+    if (typeof Household3DManager.buildOutfitEquipList === 'function') {
+      const catK = Household3DManager.activeOutfitCategory || activeOutfitCategory || 'everyday';
+      const idxN = Household3DManager.activeOutfitIndex !== undefined ? Household3DManager.activeOutfitIndex : activeOutfitIndex;
+      const outfitList = Household3DManager.buildOutfitEquipList(sim, catK, idxN) || [];
+      for (const it of outfitList) {
+        if (!it || !it.relPath || it.isPreset || it.isSlider || it.slotCode === 998 || it.slotCode === 999) continue;
+        const normI = normalizeHex(it.instanceHex || it.instance);
+        if (!normI || itemMap.has(normI)) continue;
+        if (Household3DManager.wornState && Household3DManager.wornState.get(normI) === false) continue;
+        itemMap.set(normI, {
+          instanceHex: normI,
+          geomInstanceHex: it.geomInstanceHex || '',
+          isGeomOverride: Boolean(it.isGeomOverride),
+          isHeadOverride: Boolean(it.isHeadOverride),
+          slotCode: it.slotCode !== undefined ? it.slotCode : it.bodyType,
+          slotName: it.slotName || it.bodyTypeName || '',
+          slotNameRu: it.slotNameRu || '',
+          bodyType: it.bodyType,
+          bodyTypeName: it.bodyTypeName || '',
+          name: it.name || '',
+          modName: it.modName || '',
+          subModName: it.subModName || '',
+          relPath: it.relPath,
+        });
+      }
+    }
+
+    const deformersList = [];
+    const seenDef = new Set();
+    if (Household3DManager.equippedDeformers) {
+      for (const [instKey, entry] of Household3DManager.equippedDeformers.entries()) {
+        const it = entry && entry.item;
+        if (!it || !it.relPath) continue;
+        const normI = normalizeHex(it.instanceHex || instKey);
+        if (!normI || seenDef.has(normI)) continue;
+        seenDef.add(normI);
+        deformersList.push({
+          instanceHex: normI,
+          relPath: it.relPath,
+          subModName: it.subModName || '',
+          modifierInstances: Array.isArray(it.modifierInstances) ? it.modifierInstances : [],
+          strength: typeof entry.strength === 'number' ? entry.strength : 1.0,
+          slotCode: it.slotCode,
+        });
+      }
+    }
+
+    return {
+      sim: {
+        fullName: sim.fullName || sim.name || 'Sim',
+        gender: sim.gender || Household3DManager.currentGender || 'female',
+        age: sim.age || 'Adult',
+        species: sim.species || 'Human',
+        rigId: Household3DManager.currentRigId || 'yf',
+        skinTone: sim.skinTone || 0,
+        skinToneHex: sim.skinToneHex || '',
+        skinToneValShift: sim.skinToneValShift || 0,
+        skinToneInfo: sim.skinToneInfo || null,
+        physique: sim.physique || '',
+        physiqueInfo: sim.physiqueInfo || null,
+        modifiers: sim.modifiers || [],
+      },
+      previewState: {
+        rigId: Household3DManager.currentRigId || 'yf',
+        blendSkinTone: Boolean(Household3DManager.blendSkinTone),
+        skinToneBlendStrength: Household3DManager.skinToneBlendStrength !== undefined ? Household3DManager.skinToneBlendStrength : 100,
+        disabledGameModifiers: Array.from(Household3DManager.disabledGameModifiers || []),
+        wwErectMode: Boolean(Household3DManager.wwErectMode),
+        useWwAnatomy: Boolean(Household3DManager.wwAnatomyInfo && Household3DManager.wwAnatomyInfo.installed),
+      },
+      items: Array.from(itemMap.values()),
+      deformers: deformersList,
+    };
+  }
+
+  function closeBlenderScriptHelpModal() {
+    const helpModal = document.getElementById('blenderScriptHelpModal');
+    if (helpModal) helpModal.style.display = 'none';
+  }
+
+  function openBlenderScriptHelpModal() {
+    const helpModal = document.getElementById('blenderScriptHelpModal');
+    if (!helpModal) return;
+    if (window.i18n && typeof window.i18n.applyTranslations === 'function') {
+      window.i18n.applyTranslations(helpModal);
+    }
+    helpModal.style.display = 'flex';
+  }
+
+  function closeBlenderExportModal() {
+    closeBlenderScriptHelpModal();
+    if (_blenderExportPollTimer) {
+      clearTimeout(_blenderExportPollTimer);
+      _blenderExportPollTimer = null;
+    }
+    const modal = document.getElementById('blenderExportModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function openBlenderExportModal() {
+    const sim = Household3DManager && Household3DManager.currentSim;
+    if (!sim) {
+      if (typeof showToast === 'function') showToast(window.t ? window.t('household.blender_err_no_sim') : 'Нет активного 3D персонажа для экспорта', 'error');
+      return;
+    }
+    const modal = document.getElementById('blenderExportModal');
+    if (!modal) return;
+
+    const outfits = sim.outfits || [];
+    const curCat = Household3DManager.activeOutfitCategory || activeOutfitCategory || 'everyday';
+    const curIdx = Household3DManager.activeOutfitIndex !== undefined ? Household3DManager.activeOutfitIndex : activeOutfitIndex;
+    const outfitObj = outfits.find(o => o.categoryKey === curCat && o.index === curIdx) || outfits[0];
+    const isEn = window.i18n && window.i18n.getLang && window.i18n.getLang() === 'en';
+    const outfitLabel = outfitObj
+      ? (isEn ? (outfitObj.labelEn || outfitObj.categoryNameEn || curCat) : (outfitObj.labelRu || outfitObj.categoryNameRu || curCat))
+      : curCat;
+    const simName = sim.fullName || sim.name || 'Sim';
+
+    const subEl = document.getElementById('blenderExportModalSub');
+    if (subEl) {
+      const tpl = window.t ? window.t('household.blender_modal_sub') : '{sim} • {outfit}';
+      subEl.textContent = tpl.replace('{sim}', simName).replace('{outfit}', outfitLabel.replace(/^[^\wА-Яа-яЁё]+/, '').trim() || curCat);
+    }
+
+    const prefs = _loadBlenderExportPrefs();
+    const dirInput = document.getElementById('blenderExportDirInput');
+    if (dirInput) dirInput.value = prefs.outputDir || '';
+    const nameInput = document.getElementById('blenderExportNameInput');
+    if (nameInput) nameInput.value = _sanitizeExportName(`${simName}_${curCat}_${curIdx}`);
+
+    const fmt = prefs.format || 'glb';
+    const meshSel = document.getElementById('blenderExportMeshMode');
+    if (meshSel) meshSel.value = prefs.meshMode || 'separate';
+    const rigModeSel = document.getElementById('blenderExportRigMode');
+    if (rigModeSel) rigModeSel.value = prefs.rigMode || 'simple';
+    const resSel = document.getElementById('blenderExportTexRes');
+    if (resSel) resSel.value = prefs.textureResolution || 'hq';
+
+    const setChk = (id, defVal) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = prefs[id] !== undefined ? Boolean(prefs[id]) : defVal;
+    };
+    setChk('blenderOptSeparateGlass', true);
+    setChk('blenderOptHiddenBody', false);
+    setChk('blenderOptWeldSeams', true);
+    setChk('blenderOptIncludeRig', true);
+    setChk('blenderOptApplyDeformers', true);
+    setChk('blenderOptBakeRestPose', true);
+    setChk('blenderOptMapNormal', true);
+    setChk('blenderOptMapRough', true);
+    setChk('blenderOptMapEmission', true);
+    setChk('blenderOptConvertPbr', true);
+    setChk('blenderOptRawLayers', false);
+    setChk('blenderOptOvSkin', true);
+    setChk('blenderOptOvMakeup', true);
+    setChk('blenderOptOvTattoos', true);
+    setChk('blenderOptOvBodyHair', true);
+    setChk('blenderOptGenScript', true);
+    setChk('blenderOptOpenAfter', true);
+
+    _syncBlenderFormatUI(fmt);
+
+    const progBox = document.getElementById('blenderExportProgressBox');
+    const resBox = document.getElementById('blenderExportResultBox');
+    const btnStart = document.getElementById('btnBlenderExportStart');
+    if (progBox) progBox.style.display = 'none';
+    if (resBox) resBox.style.display = 'none';
+    if (btnStart) {
+      btnStart.disabled = false;
+      btnStart.textContent = window.t ? window.t('household.blender_btn_export') : 'Экспортировать';
+    }
+    _blenderLastResult = null;
+    if (window.i18n && typeof window.i18n.applyTranslations === 'function') {
+      window.i18n.applyTranslations(modal);
+    }
+    modal.style.display = 'flex';
+  }
+
+  function _readBlenderModalOptions() {
+    const checkedFmt = document.querySelector('#blenderFormatCards input[name="blenderExportFmt"]:checked');
+    const fmt = checkedFmt ? checkedFmt.value : 'glb';
+    const chk = (id) => Boolean(document.getElementById(id) && document.getElementById(id).checked);
+    return {
+      format: fmt,
+      meshMode: (document.getElementById('blenderExportMeshMode') || {}).value || 'separate',
+      separateGlass: chk('blenderOptSeparateGlass'),
+      includeHiddenBody: chk('blenderOptHiddenBody'),
+      weldSeams: chk('blenderOptWeldSeams'),
+      includeRig: chk('blenderOptIncludeRig') && fmt !== 'obj',
+      rigMode: (document.getElementById('blenderExportRigMode') || {}).value || 'simple',
+      applyDeformers: chk('blenderOptApplyDeformers'),
+      bakeBoneRestPose: chk('blenderOptBakeRestPose'),
+      textureResolution: (document.getElementById('blenderExportTexRes') || {}).value || 'hq',
+      maps: {
+        normal: chk('blenderOptMapNormal'),
+        roughness: chk('blenderOptMapRough'),
+        emission: chk('blenderOptMapEmission'),
+      },
+      convertPbr: chk('blenderOptConvertPbr'),
+      saveRawLayers: chk('blenderOptRawLayers'),
+      overlays: {
+        skin: chk('blenderOptOvSkin'),
+        makeup: chk('blenderOptOvMakeup'),
+        tattoos: chk('blenderOptOvTattoos'),
+        bodyHair: chk('blenderOptOvBodyHair'),
+      },
+      generateBlenderScript: chk('blenderOptGenScript'),
+      openAfter: chk('blenderOptOpenAfter'),
+    };
+  }
+
+  async function startBlenderExport() {
+    const dirInput = document.getElementById('blenderExportDirInput');
+    const nameInput = document.getElementById('blenderExportNameInput');
+    const outputDir = (dirInput ? dirInput.value : '').trim();
+    if (!outputDir) {
+      if (typeof showToast === 'function') showToast(window.t ? window.t('household.blender_err_no_folder') : 'Укажите папку сохранения', 'warning');
+      return;
+    }
+    const basePayload = _collectCurrentSimExportPayload();
+    if (!basePayload) {
+      if (typeof showToast === 'function') showToast(window.t ? window.t('household.blender_err_no_sim') : 'Нет активного 3D персонажа для экспорта', 'error');
+      return;
+    }
+
+    const opts = _readBlenderModalOptions();
+    const prefsToSave = {
+      outputDir,
+      format: opts.format,
+      meshMode: opts.meshMode,
+      textureResolution: opts.textureResolution,
+      blenderOptSeparateGlass: opts.separateGlass,
+      blenderOptHiddenBody: opts.includeHiddenBody,
+      blenderOptWeldSeams: opts.weldSeams,
+      blenderOptIncludeRig: Boolean(document.getElementById('blenderOptIncludeRig') && document.getElementById('blenderOptIncludeRig').checked),
+      rigMode: opts.rigMode || 'simple',
+      blenderOptApplyDeformers: opts.applyDeformers,
+      blenderOptBakeRestPose: opts.bakeBoneRestPose,
+      blenderOptMapNormal: opts.maps.normal,
+      blenderOptMapRough: opts.maps.roughness,
+      blenderOptMapEmission: opts.maps.emission,
+      blenderOptConvertPbr: opts.convertPbr,
+      blenderOptRawLayers: opts.saveRawLayers,
+      blenderOptOvSkin: opts.overlays.skin,
+      blenderOptOvMakeup: opts.overlays.makeup,
+      blenderOptOvTattoos: opts.overlays.tattoos,
+      blenderOptOvBodyHair: opts.overlays.bodyHair,
+      blenderOptGenScript: opts.generateBlenderScript,
+      blenderOptOpenAfter: opts.openAfter,
+    };
+    _saveBlenderExportPrefs(prefsToSave);
+
+    const payload = {
+      ...basePayload,
+      outputDir,
+      exportName: _sanitizeExportName((nameInput ? nameInput.value : '') || 'Sim_Export'),
+      options: opts,
+    };
+
+    const progBox = document.getElementById('blenderExportProgressBox');
+    const resBox = document.getElementById('blenderExportResultBox');
+    const stageEl = document.getElementById('blenderExportStageText');
+    const pctEl = document.getElementById('blenderExportPercentText');
+    const fillEl = document.getElementById('blenderExportProgressFill');
+    const btnStart = document.getElementById('btnBlenderExportStart');
+
+    if (resBox) resBox.style.display = 'none';
+    if (progBox) progBox.style.display = 'block';
+    if (fillEl) fillEl.style.width = '3%';
+    if (pctEl) pctEl.textContent = '3%';
+    if (stageEl) stageEl.textContent = window.t ? window.t('household.blender_stage_starting') : 'Подготовка экспорта...';
+    if (btnStart) {
+      btnStart.disabled = true;
+      btnStart.textContent = window.t ? window.t('household.blender_btn_exporting') : 'Экспорт...';
+    }
+
+    try {
+      const startRes = await fetch('/api/household/export_blender', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+
+      if (!startRes || !startRes.success || !startRes.jobId) {
+        throw new Error((startRes && startRes.error) || 'Failed to start export');
+      }
+      const jobId = startRes.jobId;
+
+      const poll = async () => {
+        try {
+          const st = await fetch('/api/household/export_blender/status?jobId=' + encodeURIComponent(jobId)).then(r => r.json());
+          if (!st || !st.success) throw new Error((st && st.error) || 'Status failed');
+          const pct = Math.max(0, Math.min(100, Number(st.percent || 0)));
+          if (fillEl) fillEl.style.width = pct + '%';
+          if (pctEl) pctEl.textContent = pct + '%';
+          if (stageEl) {
+            const skKey = 'household.blender_stage_' + (st.stageKey || 'starting');
+            const translated = window.t ? window.t(skKey) : '';
+            stageEl.textContent = (translated && translated !== skKey) ? translated : (st.stage || '');
+          }
+          if (st.done) {
+            _blenderExportPollTimer = null;
+            if (btnStart) {
+              btnStart.disabled = false;
+              btnStart.textContent = window.t ? window.t('household.blender_btn_export') : 'Экспортировать';
+            }
+            if (st.status === 'error' || st.error) {
+              const errMsg = st.error || 'Unknown error';
+              const errTpl = window.t ? window.t('household.blender_err_failed') : 'Ошибка экспорта в Blender: {error}';
+              if (typeof showToast === 'function') showToast(errTpl.replace('{error}', errMsg), 'error');
+              return;
+            }
+            _blenderLastResult = st;
+            if (resBox) resBox.style.display = 'flex';
+            const resTextEl = document.getElementById('blenderExportResultText');
+            if (resTextEl && st.stats) {
+              const sumTpl = window.t ? window.t('household.blender_result_summary') : 'Готово: мешей {meshes}, материалов {mats}, вершин {verts}, размер {size}';
+              resTextEl.textContent = sumTpl
+                .replace('{meshes}', st.stats.meshCount || 0)
+                .replace('{mats}', st.stats.materialCount || 0)
+                .replace('{verts}', (st.stats.vertexCount || 0).toLocaleString())
+                .replace('{size}', _formatBytesHuman(st.stats.totalBytes || 0));
+            }
+            if (typeof showToast === 'function') showToast(window.t ? window.t('household.blender_success_toast') : 'Экспорт в Blender завершён!', 'success');
+            if (opts.openAfter) {
+              fetch('/api/household/export_blender/open', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ outputDir: st.outputDir, mainFile: st.mainFile }),
+              }).catch(() => {});
+            }
+            return;
+          }
+          _blenderExportPollTimer = setTimeout(poll, 220);
+        } catch (pollErr) {
+          _blenderExportPollTimer = null;
+          if (btnStart) {
+            btnStart.disabled = false;
+            btnStart.textContent = window.t ? window.t('household.blender_btn_export') : 'Экспортировать';
+          }
+          const errTpl = window.t ? window.t('household.blender_err_failed') : 'Ошибка экспорта в Blender: {error}';
+          if (typeof showToast === 'function') showToast(errTpl.replace('{error}', pollErr.message || String(pollErr)), 'error');
+        }
+      };
+      _blenderExportPollTimer = setTimeout(poll, 180);
+    } catch (err) {
+      if (btnStart) {
+        btnStart.disabled = false;
+        btnStart.textContent = window.t ? window.t('household.blender_btn_export') : 'Экспортировать';
+      }
+      const errTpl = window.t ? window.t('household.blender_err_failed') : 'Ошибка экспорта в Blender: {error}';
+      if (typeof showToast === 'function') showToast(errTpl.replace('{error}', err.message || String(err)), 'error');
+    }
+  }
+
+  // Wire Blender export modal events
+  (() => {
+    const btnClose = document.getElementById('btnCloseBlenderExportModal');
+    const btnCancel = document.getElementById('btnBlenderExportCancel');
+    const btnStart = document.getElementById('btnBlenderExportStart');
+    const btnBrowse = document.getElementById('btnBlenderExportBrowse');
+    const btnOpenFolder = document.getElementById('btnBlenderExportOpenFolder');
+    const chkRig = document.getElementById('blenderOptIncludeRig');
+    const selRigMode = document.getElementById('blenderExportRigMode');
+    const btnScriptHelp = document.getElementById('btnBlenderScriptHelp');
+    const helpModal = document.getElementById('blenderScriptHelpModal');
+    const btnCloseScriptHelp = document.getElementById('btnCloseBlenderScriptHelpModal');
+    const btnOkScriptHelp = document.getElementById('btnBlenderScriptHelpOk');
+
+    if (btnClose) btnClose.addEventListener('click', closeBlenderExportModal);
+    if (btnCancel) btnCancel.addEventListener('click', closeBlenderExportModal);
+    if (btnScriptHelp) btnScriptHelp.addEventListener('click', openBlenderScriptHelpModal);
+    if (btnCloseScriptHelp) btnCloseScriptHelp.addEventListener('click', closeBlenderScriptHelpModal);
+    if (btnOkScriptHelp) btnOkScriptHelp.addEventListener('click', closeBlenderScriptHelpModal);
+    if (helpModal) {
+      helpModal.addEventListener('click', (e) => {
+        if (e.target === helpModal) closeBlenderScriptHelpModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && helpModal && helpModal.style.display !== 'none') {
+        closeBlenderScriptHelpModal();
+        e.stopImmediatePropagation();
+      }
+    });
+    if (btnStart) btnStart.addEventListener('click', startBlenderExport);
+    if (btnOpenFolder) {
+      btnOpenFolder.addEventListener('click', () => {
+        if (!_blenderLastResult) return;
+        fetch('/api/household/export_blender/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ outputDir: _blenderLastResult.outputDir, mainFile: _blenderLastResult.mainFile }),
+        }).catch(() => {});
+      });
+    }
+    if (btnBrowse) {
+      btnBrowse.addEventListener('click', async () => {
+        const dirInput = document.getElementById('blenderExportDirInput');
+        const initDir = (dirInput ? dirInput.value : '').trim();
+        try {
+          const r = await fetch('/api/select_folder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'export',
+              initialdir: initDir,
+              title: window.t ? window.t('household.blender_folder_label') : 'Папка сохранения',
+            }),
+          }).then(res => res.json());
+          if (r && r.success && r.path && dirInput) {
+            dirInput.value = r.path;
+          }
+        } catch (e) { }
+      });
+    }
+    document.querySelectorAll('#blenderFormatCards input[name="blenderExportFmt"]').forEach(r => {
+      r.addEventListener('change', () => _syncBlenderFormatUI(r.value));
+    });
+    if (chkRig) {
+      chkRig.addEventListener('change', () => {
+        const checkedFmt = document.querySelector('#blenderFormatCards input[name="blenderExportFmt"]:checked');
+        _syncBlenderFormatUI(checkedFmt ? checkedFmt.value : 'glb');
+      });
+    }
+    if (selRigMode) {
+      selRigMode.addEventListener('change', () => {
+        const checkedFmt = document.querySelector('#blenderFormatCards input[name="blenderExportFmt"]:checked');
+        _syncBlenderFormatUI(checkedFmt ? checkedFmt.value : 'glb');
+      });
+    }
+  })();
+
+  window.openBlenderExportModal = openBlenderExportModal;
+  window.closeBlenderExportModal = closeBlenderExportModal;
+
   // Close & Maximize handlers
   if (btnCloseHouseholdModal) {
     btnCloseHouseholdModal.addEventListener('click', closeHouseholdModal);
@@ -37736,13 +39916,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (householdModal) {
-    householdModal.addEventListener('click', (e) => {
-      if (e.target === householdModal) {
-        closeHouseholdModal();
-      }
-    });
-  }
 
   // ==========================================
   // Lot Viewer Module (Tray Lots & Rooms)
@@ -42603,8 +44776,7 @@ document.addEventListener('DOMContentLoaded', () => {
         e.stopPropagation();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
         if (dropContainer) {
-          dropContainer.style.borderColor = '#38bdf8';
-          dropContainer.style.background = 'rgba(56, 189, 248, 0.08)';
+          dropContainer.classList.add('is-dragover');
         }
       });
       targetEl.addEventListener('dragover', (e) => {
@@ -42616,16 +44788,14 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         e.stopPropagation();
         if (dropContainer) {
-          dropContainer.style.borderColor = 'rgba(255,255,255,0.18)';
-          dropContainer.style.background = 'rgba(0,0,0,0.22)';
+          dropContainer.classList.remove('is-dragover');
         }
       });
       targetEl.addEventListener('drop', async (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (dropContainer) {
-          dropContainer.style.borderColor = 'rgba(255,255,255,0.18)';
-          dropContainer.style.background = 'rgba(0,0,0,0.22)';
+          dropContainer.classList.remove('is-dragover');
         }
         const droppedPaths = [];
         const dtFiles = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
@@ -42721,15 +44891,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const lbMeta = document.getElementById('mediaLightboxMeta');
     const lbImg = document.getElementById('mediaLightboxImage');
     const lbVid = document.getElementById('mediaLightboxVideo');
+    const lbVideoLoading = document.getElementById('mediaLightboxVideoLoading');
+    const lbVideoFallback = document.getElementById('mediaLightboxVideoFallback');
+    const lbFallbackThumb = document.getElementById('mediaLightboxFallbackThumb');
+    const lbFallbackTitle = document.getElementById('mediaLightboxFallbackTitle');
+    const btnLbFallbackPlay = document.getElementById('btnMediaLbFallbackPlay');
     const lbStage = document.getElementById('mediaLightboxStage');
     const lbDate = document.getElementById('mediaLightboxDate');
     const lbDesc = document.getElementById('mediaLightboxDesc');
     const lbTags = document.getElementById('mediaLightboxTags');
     const btnLbFav = document.getElementById('btnMediaLbFav');
+    const btnLbOpenPlayer = document.getElementById('btnMediaLbOpenPlayer');
     const btnLbCopy = document.getElementById('btnMediaLbCopy');
     const btnLbExternal = document.getElementById('btnMediaLbExternal');
     const btnLbExif = document.getElementById('btnMediaLbExif');
     const btnLbConvert = document.getElementById('btnMediaLbConvert');
+    const btnLbConvertVideo = document.getElementById('btnMediaLbConvertVideo');
     const btnLbRename = document.getElementById('btnMediaLbRename');
     const btnLbSaveAs = document.getElementById('btnMediaLbSaveAs');
     const btnLbDelete = document.getElementById('btnMediaLbDelete');
@@ -42753,6 +44930,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const convertModal = document.getElementById('mediaConvertModal');
     const convertModalTitle = document.getElementById('mediaConvertModalTitle');
     const convertBatchInfo = document.getElementById('mediaConvertBatchInfo');
+    const convertHint = document.getElementById('mediaConvertHint');
+    const convertFormatWrap = document.getElementById('mediaConvertFormatWrap');
     const convertFormat = document.getElementById('mediaConvertFormat');
     const convertQuality = document.getElementById('mediaConvertQuality');
     const convertQualityVal = document.getElementById('mediaConvertQualityVal');
@@ -42804,6 +44983,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let pendingExifPaths = [];
     let pendingConvertPaths = [];
+    let pendingConvertMode = 'image';
     let mediaConvertRunning = false;
     let pendingRenamePath = '';
     let pendingDeletePaths = [];
@@ -43090,16 +45270,74 @@ document.addEventListener('DOMContentLoaded', () => {
         btnLbFav.textContent = item.isFavorite ? '❤️' : '🤍';
         btnLbFav.classList.toggle('active', !!item.isFavorite);
       }
+      if (btnLbOpenPlayer) btnLbOpenPlayer.style.display = isVid ? '' : 'none';
       if (btnLbCopy) btnLbCopy.style.display = isVid ? 'none' : '';
       if (btnLbExif) btnLbExif.style.display = isVid ? 'none' : '';
       if (btnLbConvert) btnLbConvert.style.display = (!isVid && /\.png$/i.test(item.name || '')) ? '' : 'none';
+      if (btnLbConvertVideo) btnLbConvertVideo.style.display = (isVid && item.needsTranscode && item.canTranscode) ? '' : 'none';
 
-      const fileUrl = `/api/media/file?path=${encodeURIComponent(item.relPath)}&v=${Math.floor(item.mtime || Date.now())}`;
+      if (lbVideoLoading) lbVideoLoading.style.display = 'none';
+      if (lbVideoFallback) lbVideoFallback.style.display = 'none';
+
+      const ver = Math.floor(item.mtime || Date.now());
+      const fileUrl = `/api/media/file?path=${encodeURIComponent(item.relPath)}&v=${ver}`;
+      const streamUrl = `/api/media/video_stream?path=${encodeURIComponent(item.relPath)}&v=${ver}`;
+
+      const showVideoFallback = () => {
+        if (lbVideoLoading) lbVideoLoading.style.display = 'none';
+        if (lbVid) {
+          lbVid.pause();
+          lbVid.removeAttribute('src');
+          lbVid.load();
+          lbVid.style.display = 'none';
+        }
+        if (lbFallbackThumb) {
+          const thumbSrc = `/api/media/thumb?path=${encodeURIComponent(item.relPath)}&_t=${ver}`;
+          lbFallbackThumb.style.display = 'none';
+          lbFallbackThumb.onload = () => { lbFallbackThumb.style.display = 'block'; };
+          lbFallbackThumb.onerror = () => { lbFallbackThumb.style.display = 'none'; };
+          lbFallbackThumb.src = thumbSrc;
+        }
+        if (lbFallbackTitle) {
+          lbFallbackTitle.textContent = window.t ? window.t('media.video_unsupported_title') : 'Формат видео не воспроизводится во встроенном плеере';
+        }
+        if (lbVideoFallback) lbVideoFallback.style.display = 'flex';
+      };
+
       if (isVid) {
         if (lbImg) { lbImg.style.display = 'none'; lbImg.src = ''; }
-        if (lbVid) { lbVid.style.display = 'block'; lbVid.src = fileUrl; }
+        if (item.needsTranscode && !item.canTranscode) {
+          showVideoFallback();
+        } else if (lbVid) {
+          lbVid.pause();
+          lbVid.removeAttribute('src');
+          lbVid.style.display = 'block';
+          if (item.needsTranscode && lbVideoLoading) {
+            lbVideoLoading.style.display = 'flex';
+          }
+          lbVid.onloadeddata = () => {
+            if (lbVideoLoading) lbVideoLoading.style.display = 'none';
+          };
+          lbVid.onplaying = () => {
+            if (lbVideoLoading) lbVideoLoading.style.display = 'none';
+          };
+          lbVid.onerror = () => {
+            if (!lbModal || !lbModal.classList.contains('active')) return;
+            if (lbIndex < 0 || !lbList[lbIndex] || lbList[lbIndex].relPath !== item.relPath) return;
+            showVideoFallback();
+          };
+          lbVid.src = item.needsTranscode ? streamUrl : fileUrl;
+        }
       } else {
-        if (lbVid) { lbVid.pause(); lbVid.style.display = 'none'; lbVid.src = ''; }
+        if (lbVid) {
+          lbVid.onloadeddata = null;
+          lbVid.onplaying = null;
+          lbVid.onerror = null;
+          lbVid.pause();
+          lbVid.removeAttribute('src');
+          lbVid.load();
+          lbVid.style.display = 'none';
+        }
         if (lbImg) {
           lbImg.style.display = 'block';
           lbImg.draggable = false;
@@ -43133,7 +45371,17 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     function closeLightbox() {
-      if (lbVid) { lbVid.pause(); lbVid.src = ''; }
+      if (lbVideoLoading) lbVideoLoading.style.display = 'none';
+      if (lbVideoFallback) lbVideoFallback.style.display = 'none';
+      if (lbVid) {
+        lbVid.onloadeddata = null;
+        lbVid.onplaying = null;
+        lbVid.onerror = null;
+        lbVid.pause();
+        lbVid.removeAttribute('src');
+        lbVid.load();
+        lbVid.style.display = 'none';
+      }
       closeMediaModal(lbModal);
     }
 
@@ -43236,6 +45484,21 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(window.t ? window.t('media.copy_success') : 'Изображение скопировано в буфер обмена', 'success');
       } catch (e) {
         showToast(window.t ? window.t('media.copy_error') : 'Не удалось скопировать изображение', 'error');
+      }
+    }
+
+    async function openMediaInExternalPlayer(relPath) {
+      if (!relPath) return;
+      try {
+        const res = await fetch('/api/media/open_external', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: relPath }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) showToast((data && data.error) || 'Error', 'error');
+      } catch (e) {
+        showToast(String(e), 'error');
       }
     }
 
@@ -43368,8 +45631,39 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    function openConvertModal(pathsOrRelPath) {
+    function openConvertModal(pathsOrRelPath, mode = 'image') {
       const rawArr = Array.isArray(pathsOrRelPath) ? pathsOrRelPath : (pathsOrRelPath ? [pathsOrRelPath] : []);
+      if (mode === 'video') {
+        const vidPath = rawArr.find(rp => {
+          const it = currentPackages.find(x => x.relPath === rp);
+          return it && it.mediaType === 'video';
+        });
+        if (!vidPath) return;
+        const vidItem = currentPackages.find(x => x.relPath === vidPath);
+        pendingConvertMode = 'video';
+        pendingConvertPaths = [vidPath];
+        if (convertModalTitle) {
+          convertModalTitle.textContent = window.t ? window.t('media.convert_video_modal_title') : 'Сжатие видео в MP4 (H.264)';
+        }
+        if (convertHint) {
+          convertHint.textContent = window.t ? window.t('media.convert_video_hint') : 'Конвертация уменьшит размер тяжёлых записей .avi в десятки раз с сохранением совместимости.';
+        }
+        if (convertFormatWrap) convertFormatWrap.style.display = 'none';
+        if (convertBatchInfo) {
+          convertBatchInfo.style.display = 'block';
+          convertBatchInfo.textContent = `${(vidItem && vidItem.name) || vidPath}${(vidItem && vidItem.sizeFormatted) ? ' (' + vidItem.sizeFormatted + ')' : ''}`;
+        }
+        if (convertDeleteOrigLabel) {
+          convertDeleteOrigLabel.textContent = window.t ? window.t('media.convert_video_delete_orig') : 'Удалить исходный видеофайл после конвертации';
+        }
+        if (convertStatus) convertStatus.style.display = 'none';
+        if (btnConvertRun) btnConvertRun.disabled = false;
+        if (convertQuality && convertQualityVal) convertQualityVal.textContent = convertQuality.value;
+        if (convertDeleteOrig) convertDeleteOrig.checked = false;
+        openMediaModal(convertModal);
+        return;
+      }
+
       const imgPaths = rawArr.filter(rp => {
         const it = currentPackages.find(x => x.relPath === rp);
         return it && it.mediaType !== 'video';
@@ -43378,8 +45672,13 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(window.t ? window.t('media.convert_no_images') : 'Конвертация поддерживается только для изображений', 'warning');
         return;
       }
+      pendingConvertMode = 'image';
       pendingConvertPaths = imgPaths;
       const isBatch = imgPaths.length > 1;
+      if (convertFormatWrap) convertFormatWrap.style.display = 'flex';
+      if (convertHint) {
+        convertHint.textContent = window.t ? window.t('media.convert_hint') : 'EXIF-описание и теги будут сохранены в новом файле.';
+      }
       if (convertModalTitle) {
         convertModalTitle.textContent = isBatch
           ? (window.t ? window.t('media.convert_batch_modal_title') : 'Массовая конвертация изображений')
@@ -43412,27 +45711,39 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnConvertRun) {
       btnConvertRun.addEventListener('click', async () => {
         if (!pendingConvertPaths.length || mediaConvertRunning) return;
-        const isBatch = pendingConvertPaths.length > 1;
+        const isVideoMode = pendingConvertMode === 'video';
+        const isBatch = !isVideoMode && pendingConvertPaths.length > 1;
         mediaConvertRunning = true;
         btnConvertRun.disabled = true;
         if (convertStatus) {
           convertStatus.style.display = 'flex';
           if (convertStatusText) {
-            convertStatusText.textContent = isBatch
-              ? (window.t ? window.t('media.convert_in_progress', { count: pendingConvertPaths.length }) : `Конвертация изображений (${pendingConvertPaths.length})...`)
-              : (window.t ? window.t('media.convert_run') : 'Конвертация...');
+            convertStatusText.textContent = isVideoMode
+              ? (window.t ? window.t('media.convert_video_in_progress') : 'Сжатие видео в MP4...')
+              : (isBatch
+                ? (window.t ? window.t('media.convert_in_progress', { count: pendingConvertPaths.length }) : `Конвертация изображений (${pendingConvertPaths.length})...`)
+                : (window.t ? window.t('media.convert_run') : 'Конвертация...'));
           }
         }
         try {
-          const payload = {
-            format: convertFormat ? convertFormat.value : 'jpeg',
-            quality: parseInt(convertQuality && convertQuality.value, 10) || 90,
-            deleteOriginal: !!(convertDeleteOrig && convertDeleteOrig.checked),
-          };
-          if (isBatch) payload.paths = pendingConvertPaths.slice();
-          else payload.path = pendingConvertPaths[0];
+          const payload = isVideoMode
+            ? {
+                path: pendingConvertPaths[0],
+                quality: parseInt(convertQuality && convertQuality.value, 10) || 90,
+                deleteOriginal: !!(convertDeleteOrig && convertDeleteOrig.checked),
+              }
+            : {
+                format: convertFormat ? convertFormat.value : 'jpeg',
+                quality: parseInt(convertQuality && convertQuality.value, 10) || 90,
+                deleteOriginal: !!(convertDeleteOrig && convertDeleteOrig.checked),
+              };
+          if (!isVideoMode) {
+            if (isBatch) payload.paths = pendingConvertPaths.slice();
+            else payload.path = pendingConvertPaths[0];
+          }
 
-          const res = await fetch('/api/media/convert', {
+          const endpoint = isVideoMode ? '/api/media/convert_video' : '/api/media/convert';
+          const res = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -43458,7 +45769,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 showToast(window.t ? window.t('media.convert_batch_success', { count: okCnt }) : `Конвертировано изображений: ${okCnt}`, 'success');
               }
             } else {
-              showToast(window.t ? window.t('media.convert_success', { name: data.newName }) : `Создан файл: ${data.newName}`, 'success');
+              const msg = isVideoMode
+                ? (window.t ? window.t('media.convert_video_success', { name: data.newName }) : `Видео сжато: ${data.newName}`)
+                : (window.t ? window.t('media.convert_success', { name: data.newName }) : `Создан файл: ${data.newName}`);
+              showToast(msg, 'success');
             }
             mediaFolderCache = null;
             await loadFolder('__media__', null, true);
@@ -43596,6 +45910,14 @@ document.addEventListener('DOMContentLoaded', () => {
       const it = lbList[lbIndex];
       if (it) window.toggleMediaFavorite(it.relPath, it.mediaType);
     });
+    if (btnLbOpenPlayer) btnLbOpenPlayer.addEventListener('click', () => {
+      const it = lbList[lbIndex];
+      if (it) openMediaInExternalPlayer(it.relPath);
+    });
+    if (btnLbFallbackPlay) btnLbFallbackPlay.addEventListener('click', () => {
+      const it = lbList[lbIndex];
+      if (it) openMediaInExternalPlayer(it.relPath);
+    });
     if (btnLbCopy) btnLbCopy.addEventListener('click', () => copyMediaImageToClipboard(lbList[lbIndex]));
     if (btnLbExternal) btnLbExternal.addEventListener('click', () => {
       const it = lbList[lbIndex];
@@ -43607,7 +45929,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (btnLbConvert) btnLbConvert.addEventListener('click', () => {
       const it = lbList[lbIndex];
-      if (it) openConvertModal(it.relPath);
+      if (it) openConvertModal(it.relPath, 'image');
+    });
+    if (btnLbConvertVideo) btnLbConvertVideo.addEventListener('click', () => {
+      const it = lbList[lbIndex];
+      if (it) openConvertModal(it.relPath, 'video');
     });
     if (btnLbRename) btnLbRename.addEventListener('click', () => {
       const it = lbList[lbIndex];
