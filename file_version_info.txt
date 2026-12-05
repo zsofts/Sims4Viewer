@@ -4,8 +4,8 @@
 #
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 625, 0, 0),
-    prodvers=(1, 625, 0, 0),
+    filevers=(1, 674, 0, 0),
+    prodvers=(1, 674, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -21,12 +21,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'ZS'),
             StringStruct('FileDescription', 'Sims 4 Viewer Backend Server'),
-            StringStruct('FileVersion', '1.625.0.0'),
+            StringStruct('FileVersion', '1.674.0.0'),
             StringStruct('InternalName', 'SIMS4VIEWERZS'),
             StringStruct('LegalCopyright', 'Copyright (C) 2026 ZS'),
             StringStruct('OriginalFilename', 'SIMS4VIEWERZS.exe'),
             StringStruct('ProductName', 'Sims 4 Viewer'),
-            StringStruct('ProductVersion', '1.625.0.0')
+            StringStruct('ProductVersion', '1.674.0.0')
           ]
         )
       ]

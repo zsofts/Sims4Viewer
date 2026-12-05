@@ -53,7 +53,7 @@ THUMBNAIL_SEMAPHORE = threading.Semaphore(2)
 import queue
 from flask import Flask, jsonify, request, send_file, send_from_directory, Response, make_response, stream_with_context
 
-from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, game_status, media
+from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, game_status, media, blender_export, ww_anatomy
 
 def _get_media_dirs():
     """Возвращает пути к папкам Снимков экрана и Записанных видеороликов."""
@@ -1170,6 +1170,14 @@ def api_select_folder():
     elif kind == 'tray':
         title = custom_title or 'Выберите папку Tray'
         start = current_tray_dir or DEFAULT_TRAY_DIR or 'C:\\'
+    elif kind == 'export':
+        title = custom_title or 'Выберите папку для экспорта'
+        req_init = (request.args.get('initialdir') or ((request.json or {}).get('initialdir') if request.is_json else '') or '').strip()
+        if req_init and os.path.isdir(req_init):
+            start = req_init
+        else:
+            desk = os.path.join(os.path.expanduser('~'), 'Desktop')
+            start = desk if os.path.isdir(desk) else (os.path.expanduser('~') or 'C:\\')
     else:
         title = custom_title or 'Выберите папку с модами Sims 4'
         start = current_mods_dir if os.path.isdir(current_mods_dir) else 'C:\\'
@@ -1708,6 +1716,15 @@ def api_mods_checker_action():
         res = modcheck.delete_mod_file(current_mods_dir, rel_path, backup_dir=backup_dir)
         if res.get('success'):
             try:
+                cache_db.sync_mod_files_changed(deleted_rels=[rel_path])
+            except Exception:
+                pass
+            try:
+                modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
+            except Exception:
+                pass
+            invalidate_tree_cache()
+            try:
                 polyscan.poly_scanner.remove_deleted_target(rel_path)
             except Exception:
                 pass
@@ -1721,6 +1738,20 @@ def api_mods_checker_action():
         return jsonify(res)
     elif action == 'toggle_disable':
         res = modcheck.toggle_disable_mod(current_mods_dir, rel_path)
+        if res.get('success') and res.get('new_rel_path'):
+            try:
+                cache_db.sync_bb_file_renamed(
+                    rel_path,
+                    res['new_rel_path'],
+                    os.path.join(current_mods_dir, res['new_rel_path'])
+                )
+            except Exception:
+                pass
+            try:
+                modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
+            except Exception:
+                pass
+            invalidate_tree_cache()
         return jsonify(res)
     elif action == 'delete_submod':
         submod_name = data.get('submod_name')
@@ -1729,6 +1760,15 @@ def api_mods_checker_action():
         submod_index = data.get('submod_index')
         res = modcheck.delete_submod_from_merge(current_mods_dir, rel_path, submod_name, backup_dir=backup_dir, submod_index=submod_index)
         if res.get('success'):
+            try:
+                cache_db.sync_mod_files_changed(modified_rels=[rel_path])
+            except Exception:
+                pass
+            try:
+                modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
+            except Exception:
+                pass
+            invalidate_tree_cache()
             try:
                 polyscan.poly_scanner.remove_deleted_target(rel_path, submod_name=submod_name, submod_index=submod_index)
             except Exception:
@@ -1836,6 +1876,18 @@ def api_mods_checker_action():
                 _MODCHECK_DELETE_PROGRESS['stage'] = 'finalizing'
             try:
                 if deleted_items:
+                    del_rels = [it.get('file_path') for it in deleted_items if it.get('file_path') and not it.get('is_merged')]
+                    mod_rels = [it.get('file_path') for it in deleted_items if it.get('file_path') and it.get('is_merged')]
+                    try:
+                        cache_db.sync_mod_files_changed(deleted_rels=del_rels, modified_rels=mod_rels)
+                    except Exception:
+                        pass
+                    for rp in set(del_rels) | set(mod_rels):
+                        try:
+                            modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rp), rp)
+                        except Exception:
+                            pass
+                    invalidate_tree_cache()
                     modcheck.prune_deleted_items(current_mods_dir, deleted_items)
                 modcheck.save_scan_snapshot()
             except Exception:
@@ -1883,6 +1935,16 @@ def api_mods_checker_action():
         })
     else:
         return jsonify({'success': False, 'error': f'Неизвестное действие: {action}'}), 400
+
+
+@app.route('/api/mods/checker/check_backup_space', methods=['POST'])
+def api_mods_checker_check_backup_space():
+    """Проверяет свободное место на диске в папке резервной копии для выбранных модов."""
+    data = request.json or {}
+    backup_dir = (data.get('backup_dir') or '').strip()
+    items = data.get('items') or []
+    result = modcheck.check_backup_disk_space(current_mods_dir, backup_dir, items)
+    return jsonify(result)
 
 
 @app.route('/api/mods/checker/export')
@@ -2406,15 +2468,16 @@ def api_tray_household():
     raw_path = (request.args.get('path') or '').strip().replace('\\', '/')
     clean_path = raw_path.rstrip('/')
     fast = request.args.get('fast') in ('1', 'true', 'yes')
+    refresh = request.args.get('refresh') in ('1', 'true', 'yes')
 
     if clean_path == '__tray__':
         tray_dir = current_tray_dir or load_tray_dir()
         if not tray_dir or not os.path.isdir(tray_dir):
             return jsonify({'error': 'Папка Tray не найдена'}), 404
-        households = tray.get_all_tray_households(tray_dir, current_mods_dir)
+        households = tray.get_all_tray_households(tray_dir, current_mods_dir, force_refresh=refresh)
         if households:
             first_inst = households[0]['householdIdHex']
-            data = tray.get_household_full_data(tray_dir, current_mods_dir, instance_hex=first_inst, skip_cc=fast)
+            data = tray.get_household_full_data(tray_dir, current_mods_dir, instance_hex=first_inst, skip_cc=fast, force_refresh=refresh)
             if data:
                 data['relPath'] = f"__tray__/{first_inst}"
                 return jsonify(data)
@@ -2428,10 +2491,10 @@ def api_tray_household():
         if not tray_dir or not os.path.isdir(tray_dir):
             return jsonify({'error': 'Папка Tray не найдена'}), 404
         if not inst:
-            households = tray.get_all_tray_households(tray_dir, current_mods_dir)
+            households = tray.get_all_tray_households(tray_dir, current_mods_dir, force_refresh=refresh)
             if households:
                 inst = households[0]['householdIdHex']
-        data = tray.get_household_full_data(tray_dir, current_mods_dir, instance_hex=inst, skip_cc=fast)
+        data = tray.get_household_full_data(tray_dir, current_mods_dir, instance_hex=inst, skip_cc=fast, force_refresh=refresh)
         if not data:
             return jsonify({'error': 'Не удалось прочитать данные семьи'}), 400
         data['relPath'] = clean_path
@@ -2440,7 +2503,7 @@ def api_tray_household():
     target = safe_join(clean_path)
     if not target or not os.path.isdir(target):
         return jsonify({'error': 'Папка семьи не найдена'}), 404
-    data = tray.get_household_full_data(target, current_mods_dir, skip_cc=fast)
+    data = tray.get_household_full_data(target, current_mods_dir, skip_cc=fast, force_refresh=refresh)
     if not data:
         return jsonify({'error': 'Не удалось прочитать данные семьи'}), 400
     data['relPath'] = clean_path
@@ -3744,7 +3807,8 @@ def api_sim_prewarm_outfit():
             prio = int(it.get('priority', 3))
         except Exception:
             prio = 3
-        unique_items.append((prio, cache_key, rel_path, norm_inst))
+        geom_inst = (it.get('geomInstanceHex') or '').strip()
+        unique_items.append((prio, cache_key, rel_path, norm_inst, geom_inst))
 
     unique_items.sort(key=lambda x: x[0])
 
@@ -3755,13 +3819,28 @@ def api_sim_prewarm_outfit():
     results_lock = threading.Lock()
 
     def _prepare_one(entry):
-        prio, cache_key, rel_path, norm_inst = entry
+        prio, cache_key, rel_path, norm_inst, geom_inst = entry
+        full = safe_join(rel_path)
+        if not full or not os.path.isfile(full):
+            return
+        if geom_inst:
+            try:
+                g_int = int(geom_inst.lower().replace('0x', ''), 16)
+                payload = modinfo.geom_mesh_zsm(full, g_int, lod=lod)
+                with results_lock:
+                    results[cache_key] = {
+                        'isOverlay': False,
+                        'hasMesh': bool(payload),
+                        'part': {'bodyType': 3, 'bodyTypeName': 'Head', 'compositionMethod': 0, 'meshStatus': 'embedded', 'overlayTarget': None},
+                        'maps': {},
+                        'mapsArray': [],
+                    }
+            except Exception:
+                pass
+            return
         try:
             target_inst = int(norm_inst.replace('0x', ''), 16)
         except Exception:
-            return
-        full = safe_join(rel_path)
-        if not full or not os.path.isfile(full):
             return
         try:
             info = modinfo.load_targeted(full, rel_path, target_inst)
@@ -3771,8 +3850,10 @@ def api_sim_prewarm_outfit():
             part_index = getattr(part, 'index', 0)
 
             levels = part.available_lod_levels(info.pkg) if hasattr(part, 'available_lod_levels') else []
+            bt_val = getattr(getattr(part, 'part', None), 'body_type', None)
+            is_tattoo_slot = (bt_val is not None) and ((45 <= int(bt_val) <= 54) or int(bt_val) == 113)
             is_dummy = False
-            has_mesh = bool(levels)
+            has_mesh = bool(levels) and not is_tattoo_slot
             if has_mesh:
                 payload = info.mesh_json(part_index, lod)
                 if isinstance(payload, str):
@@ -3788,7 +3869,7 @@ def api_sim_prewarm_outfit():
                 elif payload is None:
                     is_dummy = True
 
-            is_overlay = (not has_mesh) or is_dummy
+            is_overlay = is_tattoo_slot or (not has_mesh) or is_dummy
             if hasattr(part, 'resolve_textures'):
                 part.resolve_textures(info.pkg)
 
@@ -3896,12 +3977,149 @@ def api_sim_prewarm_outfit():
     return jsonify({'success': True, 'items': results})
 
 
+_BLENDER_EXPORT_JOBS = {}
+_BLENDER_EXPORT_LOCK = threading.Lock()
+
+
+@app.route('/api/household/export_blender', methods=['POST'])
+def api_household_export_blender():
+    """Запускает фоновый экспорт выбранного сима и наряда для Blender (GLB / glTF / OBJ)."""
+    import uuid
+    data = request.get_json(silent=True) or {}
+    raw_dir = (data.get('outputDir') or '').strip()
+    if not raw_dir:
+        return jsonify({'success': False, 'error': 'Output directory is required'}), 400
+    base_dir = os.path.normpath(os.path.abspath(raw_dir))
+    export_name = blender_export._safe_name(data.get('exportName') or 'Sim_Export', 'Sim_Export')
+    target_dir = os.path.join(base_dir, export_name)
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+    payload = dict(data)
+    payload['outputDir'] = target_dir
+    payload['exportName'] = export_name
+
+    mods_dir = current_mods_dir or load_mods_dir() or ''
+    game_dir = current_game_dir or load_game_dir() or ''
+    job_id = uuid.uuid4().hex[:12]
+
+    with _BLENDER_EXPORT_LOCK:
+        # Keep only the most recent 16 jobs in memory
+        if len(_BLENDER_EXPORT_JOBS) > 16:
+            oldest_k = next(iter(_BLENDER_EXPORT_JOBS))
+            _BLENDER_EXPORT_JOBS.pop(oldest_k, None)
+        _BLENDER_EXPORT_JOBS[job_id] = {
+            'jobId': job_id,
+            'status': 'running',
+            'percent': 0,
+            'stageKey': 'starting',
+            'stage': 'Starting export...',
+            'done': False,
+            'outputDir': target_dir,
+            'mainFile': '',
+            'files': [],
+            'stats': None,
+            'error': None,
+        }
+
+    def _on_prog(pct, stage_key, msg):
+        with _BLENDER_EXPORT_LOCK:
+            job = _BLENDER_EXPORT_JOBS.get(job_id)
+            if job:
+                job['percent'] = int(pct)
+                job['stageKey'] = stage_key
+                job['stage'] = msg
+
+    def _worker():
+        try:
+            res = blender_export.export_sim_to_blender(
+                payload,
+                mods_dir=mods_dir,
+                game_dir=game_dir,
+                rig_root=RIG_DIR,
+                progress_cb=_on_prog,
+            )
+            with _BLENDER_EXPORT_LOCK:
+                job = _BLENDER_EXPORT_JOBS.get(job_id)
+                if job:
+                    job['status'] = 'done'
+                    job['done'] = True
+                    job['percent'] = 100
+                    job['stageKey'] = 'done'
+                    job['outputDir'] = res.get('outputDir', target_dir)
+                    job['mainFile'] = res.get('mainFile', '')
+                    job['files'] = res.get('files', [])
+                    job['stats'] = res.get('stats')
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            with _BLENDER_EXPORT_LOCK:
+                job = _BLENDER_EXPORT_JOBS.get(job_id)
+                if job:
+                    job['status'] = 'error'
+                    job['done'] = True
+                    job['error'] = str(exc)
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return jsonify({'success': True, 'jobId': job_id, 'outputDir': target_dir})
+
+
+@app.route('/api/household/export_blender/status', methods=['GET'])
+def api_household_export_blender_status():
+    """Возвращает статус фоновой задачи экспорта в Blender."""
+    job_id = (request.args.get('jobId') or '').strip()
+    if not job_id:
+        return jsonify({'success': False, 'error': 'Missing jobId'}), 400
+    with _BLENDER_EXPORT_LOCK:
+        job = _BLENDER_EXPORT_JOBS.get(job_id)
+        if not job:
+            return jsonify({'success': False, 'error': 'Job not found'}), 404
+        return jsonify({'success': True, **job})
+
+
+@app.route('/api/household/export_blender/open', methods=['POST'])
+def api_household_export_blender_open():
+    """Открывает папку с экспортированным симом в Проводнике Windows."""
+    data = request.get_json(silent=True) or {}
+    main_file = (data.get('mainFile') or '').strip()
+    out_dir = (data.get('outputDir') or '').strip()
+    target = main_file if (main_file and os.path.exists(main_file)) else out_dir
+    if not target or not os.path.exists(target):
+        return jsonify({'success': False, 'error': 'Target path not found'}), 404
+    norm_t = os.path.normpath(target)
+    try:
+        if os.path.isfile(norm_t):
+            subprocess.Popen(f'explorer.exe /select,"{norm_t}"', shell=True)
+        else:
+            os.startfile(norm_t)
+        return jsonify({'success': True})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
 GLOBAL_MESH_REQ_ID = None
 
 @app.route('/api/package/mesh')
 def api_package_mesh():
     indexer.notify_user_activity(2.5)
     rel_path = (request.args.get('path') or '').strip()
+    geom_inst_arg = (request.args.get('geom_instance') or '').strip()
+    if geom_inst_arg:
+        full = safe_join(rel_path)
+        if not full or not os.path.isfile(full):
+            return jsonify({'error': 'Файл не найден'}), 404
+        try:
+            g_int = int(geom_inst_arg.lower().replace('0x', ''), 16)
+            lod_val = int(request.args.get('lod', 0))
+        except Exception:
+            return jsonify({'error': 'Некорректные параметры geom_instance/lod'}), 400
+        payload = modinfo.geom_mesh_zsm(full, g_int, lod=lod_val)
+        if payload and os.path.isfile(payload):
+            return send_file(payload, mimetype='application/octet-stream')
+        return jsonify({'error': 'GEOM not found'}), 404
     inst_arg = request.args.get('instance')
     target_inst = None
     if inst_arg:
@@ -3945,27 +4163,43 @@ def api_package_mesh():
         
     if check_aborted():
         return jsonify({'aborted': True})
-        
-    payload = info.mesh_json(part_index, lod, check_aborted=check_aborted)
-    
-    if check_aborted():
-        return jsonify({'aborted': True})
-        
-    
-    # Ignore dummy meshes (e.g. tiny triangles used to satisfy EA cloning requirements)
-    is_dummy = False
-    if isinstance(payload, str):
-        try:
-            import struct, json
-            with open(payload, 'rb') as f:
-                magic = f.read(4)
-                if magic == b'ZSM1':
-                    json_len = struct.unpack('<I', f.read(4))[0]
-                    header = json.loads(f.read(json_len).decode('utf-8'))
-                    if not header.get('isBuildMode') and header.get('vertexCount', 0) < 15:
-                        is_dummy = True
-        except Exception:
-            pass
+
+    matched_for_bt = None
+    if info.parts:
+        for p in info.parts:
+            if getattr(p, 'index', None) == part_index:
+                matched_for_bt = p
+                break
+        if matched_for_bt is None and 0 <= part_index < len(info.parts):
+            matched_for_bt = info.parts[part_index]
+        if matched_for_bt is None:
+            matched_for_bt = info.parts[0]
+    bt_val = getattr(getattr(matched_for_bt, 'part', None), 'body_type', None) if matched_for_bt else None
+    is_tattoo_slot = (bt_val is not None) and ((45 <= int(bt_val) <= 54) or int(bt_val) == 113)
+
+    if is_tattoo_slot:
+        payload = None
+        is_dummy = True
+    else:
+        payload = info.mesh_json(part_index, lod, check_aborted=check_aborted)
+
+        if check_aborted():
+            return jsonify({'aborted': True})
+
+        # Ignore dummy meshes (e.g. tiny triangles used to satisfy EA cloning requirements)
+        is_dummy = False
+        if isinstance(payload, str):
+            try:
+                import struct, json
+                with open(payload, 'rb') as f:
+                    magic = f.read(4)
+                    if magic == b'ZSM1':
+                        json_len = struct.unpack('<I', f.read(4))[0]
+                        header = json.loads(f.read(json_len).decode('utf-8'))
+                        if not header.get('isBuildMode') and header.get('vertexCount', 0) < 15:
+                            is_dummy = True
+            except Exception:
+                pass
 
     if payload is None or is_dummy:
         if info.parts and 0 <= part_index < len(info.parts):
@@ -4057,7 +4291,7 @@ def api_package_texture_raw():
             return resp
 
         # Если фоновый поток прямо сейчас декодирует эту текстуру, ждем завершения
-        modinfo.wait_in_flight_decode(cache_file, timeout=8.0)
+        modinfo.wait_in_flight_decode(cache_file, timeout=20.0)
         raw_bytes = modinfo.get_ram_texture_bytes(cache_file)
         if raw_bytes is not None:
             resp = Response(raw_bytes, mimetype=mime)
@@ -4182,10 +4416,32 @@ def api_package_texture_raw():
     is_skin_overlay_only = (not hasattr(part, 'meshes') or not part.meshes) and (
         'bodyhair' in bt.lower() or 'facial_hair' in bt.lower() or 'facialhair' in bt.lower()
     )
-    if is_skin_overlay_only and (key is None or getattr(key, 'instance', 0) == 0) and role == 'DiffuseMap':
+    part_inst = getattr(getattr(part, 'key', None), 'instance', None)
+    part_comp = getattr(part.part, 'composition_method', 0) if hasattr(part, 'part') else 0
+    _nude_body_instances = {
+        0x198c, 0x199b, 0x19a2, 0x19a0, 0x19ae, 0x199d, 0x1990, 0x19a3, 0x198f,
+        0x46bd7, 0x46bd9, 0x30460, 0x169ca, 0x13df4, 0x5635, 0x13df5, 0x563a, 0x5602,
+        0x47c51, 0x22f87, 0x206c7, 0x22f88, 0x206cc, 0x206d2, 0x45585, 0x45587, 0x45588,
+    }
+    part_name_low = (getattr(part.part, 'name', '') if hasattr(part, 'part') else '').lower()
+    part_tags = getattr(part.part, 'tags', None) if hasattr(part, 'part') else None
+    has_nude_tag = bool(part_tags and any(isinstance(t, (tuple, list)) and len(t) >= 1 and t[0] == 112 for t in part_tags))
+    is_blank_skin_composited_part = (
+        part_comp in (1, 3) and key is not None and info.pkg.read_key(key) is not None
+    )
+    is_nude_body_part = (
+        role == 'DiffuseMap' and (
+            has_nude_tag or
+            part_inst in _nude_body_instances or
+            is_blank_skin_composited_part or
+            bool(re.search(r'(?:_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc)', f'{part_name_low} {rel_path.lower()}'))
+        )
+    )
+    if (is_skin_overlay_only and (key is None or getattr(key, 'instance', 0) == 0) and role == 'DiffuseMap') or is_nude_body_part:
         transparent_1x1_png = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082')
         resp = Response(transparent_1x1_png, mimetype='image/png')
         resp.headers['Cache-Control'] = 'public, max-age=86400'
+        resp.headers['X-Texture-Blank'] = '1'
         return resp
 
     return jsonify({'error': f'Texture {role} is blank or unavailable'}), 404
@@ -4294,6 +4550,8 @@ GLOBAL_TEX_REQ_ID = None
 def api_package_textures():
     """Все роли карт части сразу — для материала в 3D."""
     indexer.notify_user_activity(2.5)
+    if (request.args.get('geom_instance') or '').strip():
+        return jsonify({'partIndex': 0, 'maps': {}, 'mapsArray': [], 'bodyMask': None})
     rel_path = (request.args.get('path') or '').strip()
     inst_arg = request.args.get('instance')
     target_inst = None
@@ -4444,6 +4702,23 @@ def api_package_textures():
 
     return jsonify({'partIndex': part_index, 'maps': maps, 'mapsArray': mapsArray,
                     'bodyMask': None})
+
+
+@app.route('/api/sim/ww_anatomy', methods=['GET'])
+def api_sim_ww_anatomy():
+    """Возвращает стандартные меши и кости гениталий из WickedWhims, если мод установлен в Mods."""
+    mods_dir = current_mods_dir or load_mods_dir() or ''
+    if request.args.get('refresh') in ('1', 'true', 'yes'):
+        ww_anatomy.clear_cache()
+    info = ww_anatomy.find_ww_anatomy(mods_dir)
+    if not info or not info.get('installed'):
+        return jsonify({'installed': False, 'relPath': None, 'parts': {}, 'rigBones': []})
+    return jsonify({
+        'installed': True,
+        'relPath': info.get('relPath'),
+        'parts': info.get('parts') or {},
+        'rigBones': info.get('rigBones') or [],
+    })
 
 
 @app.route('/api/texture/<name>')
@@ -6284,6 +6559,11 @@ def api_package_delete_mod():
         except Exception:
             pass
         try:
+            cache_db.sync_mod_files_changed(modified_rels=[rel_path])
+        except Exception:
+            pass
+        invalidate_tree_cache()
+        try:
             from ts4 import history
             history.log_action(
                 action_type='merge_delete_submod',
@@ -7424,6 +7704,10 @@ def api_folder_delete():
         shutil.rmtree(full)
         invalidate_tree_cache()
         try:
+            cache_db.sync_mod_files_changed(deleted_prefixes=[rel_path])
+        except Exception:
+            pass
+        try:
             from ts4 import history
             history.log_action(
                 action_type='folder_delete',
@@ -7723,6 +8007,24 @@ def _rename_mod_with_retry(src, dst, retries=5):
     return False
 
 
+_BATCH_TOGGLE_PROGRESS_LOCK = threading.Lock()
+_BATCH_TOGGLE_PROGRESS = {
+    'active': False,
+    'done': 0,
+    'total': 0,
+    'current_file': '',
+    'stage': '',
+    'enable': False,
+}
+
+
+@app.route('/api/package/toggle_progress')
+def api_package_toggle_progress():
+    """Возвращает текущий прогресс массового включения/отключения модов."""
+    with _BATCH_TOGGLE_PROGRESS_LOCK:
+        return jsonify(dict(_BATCH_TOGGLE_PROGRESS))
+
+
 @app.route('/api/package/batch_toggle_enabled', methods=['POST'])
 def api_package_batch_toggle_enabled():
     indexer.notify_user_activity(5.0)
@@ -7759,43 +8061,80 @@ def api_package_batch_toggle_enabled():
                 print(f"Error toggling {full}: {e}")
                 failed.append(_file_op_error_payload(e, rp))
 
-    for rp in rel_paths:
-        full = safe_join(rp)
-        if not full or not os.path.isfile(full):
-            continue
-            
-        low = full.lower()
-        is_currently_disabled = low.endswith(('.packageoff', '.ts4scriptoff'))
-        if force_enable is not None:
-            if force_enable and not is_currently_disabled:
-                results.append({'old_path': rp, 'new_path': rp, 'is_disabled': False})
-                continue
-            if not force_enable and is_currently_disabled:
-                results.append({'old_path': rp, 'new_path': rp, 'is_disabled': True})
-                continue
-                
-        parent_dir = os.path.dirname(full)
-        filename = os.path.basename(full)
-        
-        if is_currently_disabled:
-            new_filename = re.sub(r'off$', '', filename, flags=re.IGNORECASE)
-            new_is_disabled = False
-        else:
-            new_filename = filename + 'OFF'
-            new_is_disabled = True
-            
-        new_full = os.path.join(parent_dir, new_filename)
-        if os.path.exists(new_full) and new_full.lower() != full.lower():
-            continue
-            
-        _try_batch_item(rp, full, new_full, new_filename, new_is_disabled, is_final=False)
+    total_paths = len(rel_paths)
+    with _BATCH_TOGGLE_PROGRESS_LOCK:
+        _BATCH_TOGGLE_PROGRESS['active'] = True
+        _BATCH_TOGGLE_PROGRESS['done'] = 0
+        _BATCH_TOGGLE_PROGRESS['total'] = total_paths
+        _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+        _BATCH_TOGGLE_PROGRESS['stage'] = 'processing'
+        _BATCH_TOGGLE_PROGRESS['enable'] = bool(force_enable)
 
-    if retry_queue:
-        time.sleep(0.25)
-        for item in retry_queue:
-            _try_batch_item(*item, is_final=True)
-            
-    invalidate_tree_cache()
+    try:
+        for idx, rp in enumerate(rel_paths):
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['current_file'] = os.path.basename(str(rp or ''))
+
+            full = safe_join(rp)
+            if not full or not os.path.isfile(full):
+                with _BATCH_TOGGLE_PROGRESS_LOCK:
+                    _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+                continue
+
+            low = full.lower()
+            is_currently_disabled = low.endswith(('.packageoff', '.ts4scriptoff'))
+            if force_enable is not None:
+                if force_enable and not is_currently_disabled:
+                    results.append({'old_path': rp, 'new_path': rp, 'is_disabled': False})
+                    with _BATCH_TOGGLE_PROGRESS_LOCK:
+                        _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+                    continue
+                if not force_enable and is_currently_disabled:
+                    results.append({'old_path': rp, 'new_path': rp, 'is_disabled': True})
+                    with _BATCH_TOGGLE_PROGRESS_LOCK:
+                        _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+                    continue
+
+            parent_dir = os.path.dirname(full)
+            filename = os.path.basename(full)
+
+            if is_currently_disabled:
+                new_filename = re.sub(r'off$', '', filename, flags=re.IGNORECASE)
+                new_is_disabled = False
+            else:
+                new_filename = filename + 'OFF'
+                new_is_disabled = True
+
+            new_full = os.path.join(parent_dir, new_filename)
+            if os.path.exists(new_full) and new_full.lower() != full.lower():
+                with _BATCH_TOGGLE_PROGRESS_LOCK:
+                    _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+                continue
+
+            _try_batch_item(rp, full, new_full, new_filename, new_is_disabled, is_final=False)
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+
+        if retry_queue:
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['stage'] = 'retrying'
+            time.sleep(0.25)
+            for item in retry_queue:
+                with _BATCH_TOGGLE_PROGRESS_LOCK:
+                    _BATCH_TOGGLE_PROGRESS['current_file'] = item[3]
+                _try_batch_item(*item, is_final=True)
+
+        with _BATCH_TOGGLE_PROGRESS_LOCK:
+            _BATCH_TOGGLE_PROGRESS['stage'] = 'finalizing'
+            _BATCH_TOGGLE_PROGRESS['done'] = total_paths
+            _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+        invalidate_tree_cache()
+    finally:
+        with _BATCH_TOGGLE_PROGRESS_LOCK:
+            _BATCH_TOGGLE_PROGRESS['active'] = False
+            _BATCH_TOGGLE_PROGRESS['stage'] = ''
+            _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+
     if results:
         try:
             from ts4 import history
@@ -7852,6 +8191,7 @@ def api_folder_toggle_enabled():
                 print(f"Error renaming {src}: {e}")
                 failed.append(_file_op_error_payload(e, rel_of(src)))
 
+    candidates = []
     for root, _dirs, files in os.walk(target):
         for f in files:
             low = f.lower()
@@ -7860,20 +8200,51 @@ def api_folder_toggle_enabled():
                 new_name = re.sub(r'off$', '', f, flags=re.IGNORECASE)
                 dst = os.path.join(root, new_name)
                 if not os.path.exists(dst) or dst.lower() == src.lower():
-                    _try_folder_rename(src, dst, new_name, is_final=False)
+                    candidates.append((src, dst, new_name, f))
             elif not enable and low.endswith(('.package', '.ts4script')):
                 src = os.path.join(root, f)
                 new_name = f + 'OFF'
                 dst = os.path.join(root, new_name)
                 if not os.path.exists(dst) or dst.lower() == src.lower():
-                    _try_folder_rename(src, dst, new_name, is_final=False)
+                    candidates.append((src, dst, new_name, f))
 
-    if retry_queue:
-        time.sleep(0.25)
-        for src, dst, new_name in retry_queue:
-            _try_folder_rename(src, dst, new_name, is_final=True)
-                        
-    invalidate_tree_cache()
+    total_candidates = len(candidates)
+    with _BATCH_TOGGLE_PROGRESS_LOCK:
+        _BATCH_TOGGLE_PROGRESS['active'] = True
+        _BATCH_TOGGLE_PROGRESS['done'] = 0
+        _BATCH_TOGGLE_PROGRESS['total'] = total_candidates
+        _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+        _BATCH_TOGGLE_PROGRESS['stage'] = 'processing'
+        _BATCH_TOGGLE_PROGRESS['enable'] = enable
+
+    try:
+        for idx, (src, dst, new_name, orig_name) in enumerate(candidates):
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['current_file'] = orig_name
+            _try_folder_rename(src, dst, new_name, is_final=False)
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['done'] = idx + 1
+
+        if retry_queue:
+            with _BATCH_TOGGLE_PROGRESS_LOCK:
+                _BATCH_TOGGLE_PROGRESS['stage'] = 'retrying'
+            time.sleep(0.25)
+            for src, dst, new_name in retry_queue:
+                with _BATCH_TOGGLE_PROGRESS_LOCK:
+                    _BATCH_TOGGLE_PROGRESS['current_file'] = os.path.basename(src)
+                _try_folder_rename(src, dst, new_name, is_final=True)
+
+        with _BATCH_TOGGLE_PROGRESS_LOCK:
+            _BATCH_TOGGLE_PROGRESS['stage'] = 'finalizing'
+            _BATCH_TOGGLE_PROGRESS['done'] = total_candidates
+            _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+        invalidate_tree_cache()
+    finally:
+        with _BATCH_TOGGLE_PROGRESS_LOCK:
+            _BATCH_TOGGLE_PROGRESS['active'] = False
+            _BATCH_TOGGLE_PROGRESS['stage'] = ''
+            _BATCH_TOGGLE_PROGRESS['current_file'] = ''
+
     if changed:
         try:
             from ts4 import history
@@ -8768,6 +9139,72 @@ def api_media_file():
     )
 
 
+@app.route('/api/media/video_stream')
+def api_media_video_stream():
+    """Отдаёт нативное видео напрямую или транскодирует .avi/.mkv/.mov на лету через ffmpeg в fMP4."""
+    rel_path = (request.args.get('path') or '').strip()
+    full_path, _, _ = media.resolve_media_relpath(_get_media_dirs(), rel_path)
+    if not full_path or not os.path.isfile(full_path):
+        return jsonify({'error': 'Файл не найден'}), 404
+
+    ext_low = os.path.splitext(full_path)[1].lower()
+    if ext_low in media.BROWSER_NATIVE_VIDEO_EXTS:
+        return send_file(full_path, conditional=True)
+
+    ff = media.find_ffmpeg()
+    if not ff:
+        return jsonify({'error': 'ffmpeg_missing'}), 501
+
+    cmd = [
+        ff, '-hide_banner', '-loglevel', 'error',
+        '-i', full_path,
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+        '-f', 'mp4', 'pipe:1',
+    ]
+    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' and hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+    )
+
+    def generate():
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            try:
+                if proc.stdout:
+                    proc.stdout.close()
+            except Exception:
+                pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype='video/mp4',
+        headers={'Cache-Control': 'no-store'},
+    )
+
+
 @app.route('/api/media/meta', methods=['POST'])
 def api_media_meta():
     """Обновляет EXIF/PNG описание и теги (одиночное или пакетное)."""
@@ -9154,6 +9591,74 @@ def api_media_convert():
         )
         return jsonify(res)
     return jsonify(res), 400
+
+
+@app.route('/api/media/convert_video', methods=['POST'])
+def api_media_convert_video():
+    """Сжимает видеофайл (например, .avi из Sims 4) в .mp4 (H.264/AAC) через ffmpeg."""
+    from ts4 import history
+    data = request.get_json(silent=True) or {}
+    rel_path = (data.get('path') or '').strip()
+    if not rel_path:
+        return jsonify({'success': False, 'error': 'Не указан файл'}), 400
+
+    if data.get('crf') is not None:
+        try:
+            crf = int(data.get('crf'))
+        except Exception:
+            crf = 22
+    else:
+        try:
+            q = max(60, min(100, int(data.get('quality', 90))))
+        except Exception:
+            q = 90
+        crf = round(30 - ((q - 60) * 12.0 / 40.0))
+    crf = max(18, min(30, crf))
+    delete_original = bool(data.get('deleteOriginal', False))
+
+    res = media.convert_media_video_to_mp4(
+        _get_media_dirs(),
+        rel_path,
+        crf=crf,
+        replace_original=delete_original,
+    )
+    if res.get('success'):
+        new_rel = res.get('newRelPath') or rel_path
+        new_path = res.get('newPath') or res.get('fullPath') or ''
+        old_name = res.get('oldName') or os.path.basename(rel_path)
+        new_name_res = res.get('newName') or ''
+        old_size = res.get('oldSize', 0)
+        new_size = res.get('newSize', 0)
+        if delete_original and new_rel != rel_path:
+            try:
+                cur_favs = cache_db.get_tray_favorites() or {}
+                if rel_path in cur_favs:
+                    cache_db.toggle_tray_favorite(rel_path, 'video')
+                    if new_rel not in cur_favs:
+                        cache_db.toggle_tray_favorite(new_rel, 'video')
+            except Exception:
+                pass
+        history.log_action(
+            action_type='media_convert',
+            category='media',
+            title='Конвертация видео (MP4)',
+            target_path=new_rel,
+            target_full_path=new_path,
+            target_name=new_name_res,
+            details={
+                'old_name': old_name,
+                'new_name': new_name_res,
+                'format': 'mp4',
+                'crf': crf,
+                'old_size': old_size,
+                'new_size': new_size,
+                'deleted_original': delete_original,
+            },
+            status='success',
+        )
+        return jsonify(res)
+    status_code = 501 if res.get('errorCode') == 'ffmpeg_missing' else 400
+    return jsonify(res), status_code
 
 
 @app.route('/api/media/reveal', methods=['POST'])

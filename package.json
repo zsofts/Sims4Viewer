@@ -1,6 +1,6 @@
 {
   "name": "zs_sims4_viewer",
-  "version": "1.625.0",
+  "version": "1.674.0",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -10,7 +10,6 @@
   "build": {
     "appId": "com.zs.sims4viewer",
     "productName": "Sims 4 Viewer",
-    "electronVersion": "41.7.1",
     "directories": {
       "output": "dist"
     },
@@ -59,6 +58,7 @@
       "public/**/*",
       "!public/**/*.bak",
       "!public/rig/_src/**",
+      "src/**/*",
       "package.json",
       "node_modules/**/*"
     ],
@@ -73,7 +73,7 @@
   "license": "ISC",
   "description": "Sims 4 Viewer",
   "devDependencies": {
-    "electron": "41.7.1",
+    "electron": "^41.7.1",
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
