@@ -349,21 +349,21 @@
 
     // Меню в шапке (Header Dropdown Menu items)
     const miPlumbob = document.getElementById('menuItemConfigPlumbob');
-    if (miPlumbob) {
+    if (miPlumbob && !miPlumbob.getAttribute('onclick')) {
       miPlumbob.addEventListener('click', () => {
         if (typeof window.closeDropdownMenu === 'function') window.closeDropdownMenu();
         window.openGameConfigModal('plumbob');
       });
     }
     const miCamera = document.getElementById('menuItemConfigCamera');
-    if (miCamera) {
+    if (miCamera && !miCamera.getAttribute('onclick')) {
       miCamera.addEventListener('click', () => {
         if (typeof window.closeDropdownMenu === 'function') window.closeDropdownMenu();
         window.openGameConfigModal('camera');
       });
     }
     const miVideoCamera = document.getElementById('menuItemConfigVideoCamera');
-    if (miVideoCamera) {
+    if (miVideoCamera && !miVideoCamera.getAttribute('onclick')) {
       miVideoCamera.addEventListener('click', () => {
         if (typeof window.closeDropdownMenu === 'function') window.closeDropdownMenu();
         window.openGameConfigModal('videocamera');

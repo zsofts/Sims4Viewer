@@ -2,6 +2,292 @@
             SIMS 4 VIEWER - CHANGELOG
 =====================================================
 
+[1.755 public]
+- Fixed Loading Screen Manager dynamic cards, errors, and tooltips not translating when switching to English
+- Moved Loading Screen Manager directly below Game Configs in the main menu
+
+[1.754 public]
+- Fixed custom ear presets and sliders failing to load in Household 3D Viewer
+- Fixed sheer glass layers on tops compositing solid skin underneath textures
+- Fixed head BGEO morphs mistakenly distorting fingernail accessories in 3D sim preview
+
+[1.753 public]
+- Improved 3D texture loading speed using fast PNG delivery, priority threading, and GPU-friendly caching
+- Eliminated redundant client texture fetches, blank map retries, and full-scale canvas specular passes
+
+[1.752 public]
+- Added create folder action and in-Mods folder picker for moving folders
+
+[1.751 public]
+- Added single and batch mod moving to any subfolder inside Mods via context menu
+
+[1.750 public]
+- Fixed genitalia toggle background contrast in the default dark theme
+
+[1.749 public]
+- Fixed werewolf Beast Form lower-body mesh seams at thigh, knee, and ankle transitions
+- Matched werewolf custom foot skin shading and fur opacity to pelt coat colors
+
+[1.748 public]
+- Disabled default WickedWhims genitalia for werewolves until toggled on manually.
+- Added a visible genitalia toggle for werewolves only when WickedWhims is installed.
+
+[1.747 public]
+- Fixed werewolf Beast Form neck seam by applying body morphs to beast head.
+- Improved fur normal blending and matte shading across torso, waist, and leg seams.
+
+[1.746 public]
+- Added werewolf Beast Form body morphs and sculpted fur normal map for torso and arms.
+- Improved werewolf coat shading with fur strand relief from GP12 fur normal maps.
+
+[1.745 public]
+- Fixed werewolf Beast Form rendering with proper wolf head mesh and facial morphs.
+- Added werewolf fur coat compositing for Beast Form without affecting human form.
+
+[1.744 public]
+- Fixed missing facial sculpts, ear presets, and body sliders on occult Sims.
+- Invalidated stale household cache entries so occult forms reload with full morphs.
+
+[1.743 public]
+- Fixed z-fighting and sawtooth knee shading artifacts on multi-layered ripped pants in Household 3D view.
+- Preserved inner garment lining separation and vertex normals during body seam welding.
+
+[1.742 public]
+- Restored hair scalp underlayer in Household 3D view clipped to the canonical head UV band.
+- Fixed skin-tone UV mask carving an unblended orange polygon onto the back of Sims' skulls.
+
+[1.741 public]
+- Fixed hair textures stamping polygons onto the back of Sims' heads in 3D view.
+- Fixed earrings and piercings quality loss, collapsed geometry, and missing specular lighting on Sims.
+
+[1.740 public]
+- Fixed face and ear presets failing to load in packaged builds.
+- Fixed low-detail LOD3 meshes loading instead of LOD0 for some CAS mods.
+
+[1.739 public]
+- Improved 3D preview texture loading: secondary maps pre-decode in background, empty maps are remembered.
+
+[1.738 public]
+- Added section cache preloading button and progress bar to Game Catalog subcategories.
+
+[1.737 public]
+- Switched cached Tray household and sim portraits to WebP while keeping lot previews in JPEG.
+
+[1.736 public]
+- Fixed header dropdown menu opening offset away from the menu button.
+
+[1.735 public]
+- Fixed duplicate Game Catalog cards when swatches of the same mod have different tag ordering.
+
+[1.734 public]
+- Fixed tattoos rendering on top of clothing in Household Sim 3D preview.
+
+[1.733 public]
+- Excluded glowing mods with emission textures from missing-texture warnings.
+- Fixed emission texture decoding when glow data is stored with zero alpha.
+
+[1.732 public]
+- Switched new thumbnail cache files to WebP while keeping legacy cache compatibility.
+
+[1.731 public]
+- Switched desktop backend packaging to onedir mode for faster cold startup.
+
+[1.730 public]
+- Converted mannequin rig meshes to a compact binary format for faster 3D loading.
+
+[1.729 public]
+- Deferred loading of optional feature modules until their windows are opened.
+- Added off-screen rendering optimization for Game Catalog cards.
+
+[1.728 public]
+- Added active WSGI server status line to backend startup logs.
+
+[1.727 public]
+- Switched local backend to Waitress and skipped redundant localhost gzip compression.
+
+[1.726 public]
+- Optimized package file reading with pooled streams and sequential batch reads.
+
+[1.725 public]
+- Added a Diagnostics menu to the Game Catalog header.
+- Fixed Game Catalog horizontal width when using lower UI zoom levels.
+- Removed the History tab icon and made the edge tab more compact.
+
+[1.724 public]
+- Shortened 3D preview gender toggle button labels.
+- Reordered Game Catalog card tooltip lines for size, gender, swatches, and ages.
+
+[1.723 public]
+- Removed redundant icons from Game Catalog controls and 3D preview toolbar.
+- Added gender and supported ages to Game Catalog mod card tooltips.
+
+[1.722 public]
+- Removed category icons in Game Catalog CAS and BuildBuy sections.
+
+[1.721 public]
+- Fixed low-resolution Build/Buy card thumbnails by selecting the highest-resolution image resource.
+
+[1.720 public]
+- Added keyboard arrow navigation for cards in the Game Catalog.
+- Improved 3D camera framing for face/body presets and tattoo subcategories.
+
+[1.719 public]
+- Fixed CAS swatch ordering to follow game swatch order and match card previews.
+
+[1.718 public]
+- Added automatic Game Catalog position, active category, and focused card persistence.
+
+[1.717 public]
+- Converted expansion pack icons to lossless WebP format to reduce app size.
+
+[1.716 public]
+- Automatically applied eyebrowless mannequin skins when previewing Eyebrows mods in 3D.
+
+[1.715 public]
+- Converted mannequin skin textures to compressed WebP format to reduce app size.
+
+[1.714 public]
+- Changed default thumbnail cache size limit to 300 MB.
+
+[1.713 public]
+- Fixed cache size limit sliders in Settings not saving or reloading persisted values.
+
+[1.712 public]
+- Enlarged Game Catalog category tree expand/collapse icons and added Sims 4 Studio icon in context menu.
+- Moved Game Catalog item to the top of the main menu and localized all built-in theme names in Settings.
+
+[1.711 public]
+- Fixed "File not found" error when re-enabling a mod disabled via Game Catalog context menu.
+
+[1.710 public]
+- Fixed Game Catalog card right-click menu visibility and added Merge view, Google search, Diagnostics, Save As, and single sub-mod deletion.
+- Added disabled mods counter and Show Disabled filter button in Game Catalog header.
+
+[1.709 public]
+- Enabled collapsible 3D preview description panel across all 3D viewer windows.
+- Ensured Diagnostics and Sims 4 Studio buttons and sub-mod stats appear consistently in Merge 3D preview.
+
+[1.708 public]
+- Fixed free camera mode not preserving camera angle in Game Catalog 3D preview.
+- Added merged pack size alongside mod size in Game Catalog card hover tooltips.
+
+[1.707 public]
+- Removed Archetype, Other Hair, and Other Facial Hair subsections from Game Catalog CAS tree.
+- Fixed occult filtering to include occult-only items without duplicating regular CAS mods.
+- Expanded Pets & Horses CAS categories with pet clothing, collars, hats, accessories, and horse gear.
+
+[1.706 public]
+- Added collapsible description toggle under the 3D preview in Game Catalog.
+- Fixed merged pack sub-mod size and resource counts in Game Catalog and 3D preview.
+
+[1.705 public]
+- Reorganized Game Catalog CAS categories to match the exact in-game multi-level Sims 4 hierarchy.
+- Added CAS subtype classification for hair, hats, tops, full-body, bottoms, shoes, tattoos, presets, and occult items.
+
+[1.704 public]
+- Added mod file size to the Game Catalog card hover tooltip.
+- Enhanced hover and active border glow on Game Catalog cards.
+
+[1.703 public]
+- Updated Game Catalog cards to in-game thumbnail aspect ratios without cropping.
+- Moved card title, folder path, and swatch count into a clean multiline hover tooltip.
+
+[1.702 public]
+- Fixed blank 3D canvas and missing mannequin in Game Catalog before opening the main 3D panel.
+
+[1.701 public]
+- Fixed infinite mesh loading spinner in the Game Catalog 3D preview.
+- Added preset and slider 3D preview support for merged items in the Game Catalog.
+
+[1.700 public]
+- Added an in-game style CAS and Build/Buy catalog modal with 3D preview.
+- Added category counters, attribute filters, merged pack support, and quick enable/disable/delete actions.
+
+[1.699 public]
+- Added 21:9 ultrawide resolutions (2560x1080, 3440x1440) to the loading screen creator.
+- Updated creator and preview stages to adapt dynamically to 16:9 and 21:9 aspect ratios.
+
+[1.698 public]
+- Improved automatic Sims 4 game folder detection via Registry, Steam libraries, and all drives.
+- Added guided game folder prompt in the loading screen creator when no template is found.
+
+[1.697 public]
+- Disabled closing Loading Screen Manager windows when clicking outside the modal.
+
+[1.696 public]
+- Fixed CASP items in preset merge packs inheriting preset flags and skipping texture warnings.
+
+[1.695 public]
+- Increased Plumbob size slider limit to 220% with expanded unclipped SWF bounds.
+
+[1.694 public]
+- Fixed long Plumbob image filenames stretching the creator layout and shrinking the preview.
+
+[1.693 public]
+- Added global color removal option to cut background color inside animated GIF shapes.
+- Added loading tip text color picker in the loading screen creator.
+
+[1.692 public]
+- Added animation speed slider for animated GIF Plumbobs in the loading screen creator.
+- Added automatic single-color background removal option for animated GIF Plumbobs.
+
+[1.691 public]
+- Matched Loading Screen Manager header buttons and icons to the close button size.
+
+[1.690 public]
+- Added "Set as active" option to the loading screen right-click menu.
+- Opened Loading Screen Manager automatically after creating a screen from gallery media.
+
+[1.689 public]
+- Added folder warning prompt when saving loading screens without a library folder.
+- Improved activation to place loading screens in Mods root when none exist.
+
+[1.688 public]
+- Fixed high SWF resource IDs in created loading screens that could interfere with in-game loading text.
+
+[1.687 public]
+- Removed eye icon from the active loading screen preview button and fixed card Plumbob sizing.
+
+[1.686 public]
+- Fixed Loading Screen reveal-folder path quoting, uniform header icons, and accurate Plumbob proportions.
+- Added Plumbob size slider in Creator and removed incompatible JPEG compression option.
+
+[1.685 public]
+- Added optimize/delete/rename modals, Save PNG dialog, and right-click context menu for loading screens.
+- Reorganized preview header actions with window maximize/restore and resized Plumbob overlays.
+
+[1.684 public]
+- Removed default Plumbob mode in the loading screen creator and defaulted to 3D color.
+
+[1.683 public]
+- Added loading progress bar and fast persistent/snapshot caching to Loading Screen Manager.
+
+[1.682 public]
+- Fixed unclosed modal markup that prevented media viewer, context menu, and modals from opening.
+
+[1.681 public]
+- Fixed broken menus and Tray/card modals caused by truncated i18n file and added auto-recovery.
+
+[1.680 public]
+- Added custom Plumbob creation (3D color, custom image/GIF, or hidden) to the loading screen creator.
+
+[1.679 public]
+- Added animated custom Plumbob preview in the Loading Screen Manager.
+
+[1.678 public]
+- Added Loading Screen Manager with library swapping, conflict detection, and auto-rotation.
+- Added custom Loading Screen creator, in-game preview simulator, and unused-image optimizer.
+
+[1.677 public]
+- Fixed false missing-texture warnings on base-game and DLC items in Sim view.
+
+[1.676 public]
+- Added red-and-white question-mark texture and warning badges in 3D preview and merge packs.
+
+[1.675 public]
+- Added red-and-white question-mark texture on 3D mods missing diffuse textures.
+- Highlighted mods without diffuse textures with an exclamation badge in Sim view.
+
 [1.674 public]
 - Fixed a JavaScript startup ReferenceError caused by reading rigLoadSeq before initialization.
 

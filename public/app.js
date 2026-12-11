@@ -494,6 +494,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const fastImageCache = new LRUMap(80, disposeThreeTex);
   const skinCompositeCache = new LRUMap(96, disposeThreeTex);
+  const pbrSpecularTexCache = new LRUMap(48, disposeThreeTex);
+  const negativeTextureUrlCache = new Set();
+  function markNegativeTextureUrl(url) {
+    if (!url) return;
+    if (negativeTextureUrlCache.size >= 2000) negativeTextureUrlCache.clear();
+    negativeTextureUrlCache.add(url);
+  }
   window.skinCompositeCache = skinCompositeCache;
   const inFlightTextureLoads = new Map();
   window.inFlightTextureLoads = inFlightTextureLoads;
@@ -2002,6 +2009,16 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    const ctxMoveFile = document.getElementById('ctxMoveFile');
+    if (ctxMoveFile) {
+      ctxMoveFile.addEventListener('click', () => {
+        contextMenu.hidden = true;
+        if (currentContextMenuPath) {
+          openModMoveModal([currentContextMenuPath]);
+        }
+      });
+    }
+
     document.getElementById('ctxSaveAs').addEventListener('click', () => {
       contextMenu.hidden = true;
       if (currentContextMenuPath) {
@@ -3087,6 +3104,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const isRoot = !cleanRelPath || cleanRelPath === '';
+    const elCreateFolder = document.getElementById('ctxFolderCreate');
     const elRename = document.getElementById('ctxFolderRename');
     const elMove = document.getElementById('ctxFolderMove');
     const elDelete = document.getElementById('ctxFolderDelete');
@@ -3095,6 +3113,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const elDisableMods = document.getElementById('ctxFolderDisableMods');
     const elToggleDivider = document.getElementById('ctxFolderToggleDivider');
 
+    if (elCreateFolder) elCreateFolder.style.display = 'block';
     if (elRename) elRename.style.display = isRoot ? 'none' : 'block';
     if (elMove) elMove.style.display = isRoot ? 'none' : 'block';
     if (elDelete) elDelete.style.display = isRoot ? 'none' : 'block';
@@ -3217,7 +3236,7 @@ document.addEventListener('DOMContentLoaded', () => {
       folderContextMenu.style.display = 'block';
 
       const menuWidth = 240;
-      const menuHeight = 200;
+      const menuHeight = 240;
       let x = e ? e.clientX : 100;
       let y = e ? e.clientY : 100;
       if (x + menuWidth > window.innerWidth) x = Math.max(10, window.innerWidth - menuWidth - 10);
@@ -3337,6 +3356,116 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (e.key === 'Escape') {
         e.preventDefault();
         if (folderRenameModal) folderRenameModal.style.display = 'none';
+      }
+    });
+  }
+
+  // 1a. Create Subfolder in Tree
+  const folderCreateModal = document.getElementById('folderCreateModal');
+  const folderCreateParentLabel = document.getElementById('folderCreateParentLabel');
+  const folderCreateInput = document.getElementById('folderCreateInput');
+  const btnConfirmFolderCreate = document.getElementById('btnConfirmFolderCreate');
+  const btnCancelFolderCreate = document.getElementById('btnCancelFolderCreate');
+  const closeFolderCreateModalBtn = document.getElementById('closeFolderCreateModalBtn');
+
+  function openFolderCreateModal() {
+    if (!currentFolderContext) return;
+    if (folderContextMenu) {
+      folderContextMenu.style.display = 'none';
+      folderContextMenu.hidden = true;
+    }
+    const parentRel = (currentFolderContext.relPath || '').replace(/\\/g, '/');
+    if (folderCreateParentLabel) {
+      folderCreateParentLabel.textContent = parentRel ? `Mods/${parentRel}` : 'Mods';
+    }
+    if (folderCreateInput) {
+      folderCreateInput.value = '';
+    }
+    if (folderCreateModal) {
+      folderCreateModal.style.display = 'flex';
+      setTimeout(() => {
+        if (folderCreateInput) folderCreateInput.focus();
+      }, 40);
+    }
+  }
+
+  function handleFolderCreate() {
+    if (!currentFolderContext) return;
+    const newName = (folderCreateInput ? folderCreateInput.value.trim() : '');
+    if (!newName || newName === '.' || newName === '..' || /[<>:"/\\|?*]/.test(newName)) {
+      window.customAlert(window.t ? window.t('modal_move_mods.err_folder_name') : 'Введите корректное имя папки');
+      return;
+    }
+
+    const parentRel = (currentFolderContext.relPath || '').replace(/\\/g, '/');
+    if (btnConfirmFolderCreate) {
+      btnConfirmFolderCreate.disabled = true;
+      btnConfirmFolderCreate.textContent = '⏳';
+    }
+
+    fetch('/api/folder/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent_dir: parentRel, name: newName })
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (btnConfirmFolderCreate) {
+          btnConfirmFolderCreate.disabled = false;
+          btnConfirmFolderCreate.textContent = window.t ? window.t('modal_create_folder.btn_create') : '➕ Создать';
+        }
+        if (!res || !res.success) {
+          window.showFileOpError(res || {}, window.t ? window.t('modal_move_mods.err_folder_name') : 'Ошибка создания папки', { action: 'change' });
+          return;
+        }
+        if (folderCreateModal) folderCreateModal.style.display = 'none';
+        if (parentRel && typeof expandedFolderPaths !== 'undefined') {
+          parentRel.split('/').filter(Boolean).reduce((acc, p) => {
+            const cur = acc ? `${acc}/${p}` : p;
+            expandedFolderPaths.add(cur);
+            return cur;
+          }, '');
+        }
+        try {
+          localStorage.removeItem('zs_sims4_tree_cache');
+        } catch (e) { }
+        loadDirectoryTree(true, true);
+        if (typeof window.showToast === 'function') {
+          window.showToast(
+            window.t ? window.t('modal_move_mods.toast_folder_created', { name: res.name || newName }) : `Папка «${res.name || newName}» создана`,
+            'success'
+          );
+        }
+      })
+      .catch(err => {
+        if (btnConfirmFolderCreate) {
+          btnConfirmFolderCreate.disabled = false;
+          btnConfirmFolderCreate.textContent = window.t ? window.t('modal_create_folder.btn_create') : '➕ Создать';
+        }
+        window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+      });
+  }
+
+  if (document.getElementById('ctxFolderCreate')) {
+    document.getElementById('ctxFolderCreate').addEventListener('click', openFolderCreateModal);
+  }
+  if (btnConfirmFolderCreate) {
+    btnConfirmFolderCreate.addEventListener('click', handleFolderCreate);
+  }
+  if (btnCancelFolderCreate) {
+    btnCancelFolderCreate.addEventListener('click', () => { if (folderCreateModal) folderCreateModal.style.display = 'none'; });
+  }
+  if (closeFolderCreateModalBtn) {
+    closeFolderCreateModalBtn.addEventListener('click', () => { if (folderCreateModal) folderCreateModal.style.display = 'none'; });
+  }
+  if (folderCreateInput) {
+    folderCreateInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleFolderCreate();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (folderCreateModal) folderCreateModal.style.display = 'none';
       }
     });
   }
@@ -3518,6 +3647,604 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 1c. Move Mod(s) to Folder Modal
+  const modMoveModal = document.getElementById('modMoveModal');
+  const modMoveModalTitle = document.getElementById('modMoveModalTitle');
+  const modMoveSummaryBox = document.getElementById('modMoveSummaryBox');
+  const modMoveFolderSearch = document.getElementById('modMoveFolderSearch');
+  const modMoveFolderTree = document.getElementById('modMoveFolderTree');
+  const modMoveSelectedPathLabel = document.getElementById('modMoveSelectedPathLabel');
+  const btnModMoveToggleNewFolder = document.getElementById('btnModMoveToggleNewFolder');
+  const modMoveNewFolderRow = document.getElementById('modMoveNewFolderRow');
+  const modMoveNewFolderInput = document.getElementById('modMoveNewFolderInput');
+  const btnModMoveCreateFolder = document.getElementById('btnModMoveCreateFolder');
+  const btnConfirmModMove = document.getElementById('btnConfirmModMove');
+  const btnCancelModMove = document.getElementById('btnCancelModMove');
+  const closeModMoveModalBtn = document.getElementById('closeModMoveModalBtn');
+
+  let modMoveMode = 'mods'; // 'mods' | 'folder'
+  let modMoveFolderCtx = null;
+  let modMoveTargetPaths = [];
+  let modMoveSelectedDest = '';
+  let modMoveExpandedPaths = new Set(['']);
+  let modMoveSourceDirs = new Set();
+
+  function _parentRelDir(relPath) {
+    const clean = String(relPath || '').replace(/\\/g, '/');
+    const idx = clean.lastIndexOf('/');
+    return idx === -1 ? '' : clean.slice(0, idx);
+  }
+
+  function _isDisallowedMoveDest(rel) {
+    if (modMoveMode !== 'folder' || !modMoveFolderCtx || !modMoveFolderCtx.relPath) return false;
+    const srcRel = modMoveFolderCtx.relPath;
+    return rel === srcRel || rel.startsWith(srcRel + '/');
+  }
+
+  function _expandAncestorsForMove(relDir) {
+    modMoveExpandedPaths.add('');
+    if (!relDir) return;
+    const parts = relDir.split('/').filter(Boolean);
+    let acc = '';
+    for (let i = 0; i < parts.length; i++) {
+      acc = acc ? `${acc}/${parts[i]}` : parts[i];
+      modMoveExpandedPaths.add(acc);
+    }
+  }
+
+  function _updateModMoveFooterState() {
+    if (modMoveSelectedPathLabel) {
+      modMoveSelectedPathLabel.textContent = modMoveSelectedDest ? `Mods / ${modMoveSelectedDest}` : 'Mods';
+    }
+    const sameSingleSource = (modMoveMode === 'folder')
+      ? (modMoveSourceDirs.has(modMoveSelectedDest) || _isDisallowedMoveDest(modMoveSelectedDest))
+      : (modMoveTargetPaths.length === 1 && modMoveSourceDirs.has(modMoveSelectedDest));
+    if (btnConfirmModMove) {
+      btnConfirmModMove.disabled = sameSingleSource;
+      btnConfirmModMove.textContent = (modMoveMode === 'mods' && modMoveTargetPaths.length > 1)
+        ? (window.t ? window.t('modal_move_mods.btn_move_count', { count: modMoveTargetPaths.length }) : `📁 Перенести (${modMoveTargetPaths.length})`)
+        : (window.t ? window.t('modal_move_mods.btn_move') : '📁 Перенести');
+    }
+  }
+
+  function _filterTreeNodeByQuery(node, query) {
+    if (!node) return null;
+    const q = query.trim().toLowerCase();
+    const childMatches = (node.subfolders || [])
+      .map(ch => _filterTreeNodeByQuery(ch, q))
+      .filter(Boolean);
+    const selfMatch = !q || String(node.name || '').toLowerCase().includes(q) || String(node.relPath || '').toLowerCase().includes(q);
+    if (selfMatch || childMatches.length > 0 || node.relPath === '') {
+      return { ...node, subfolders: childMatches, _hasChildMatch: childMatches.length > 0 };
+    }
+    return null;
+  }
+
+  function renderModMoveFolderTree() {
+    if (!modMoveFolderTree) return;
+    modMoveFolderTree.innerHTML = '';
+
+    const rootTree = currentTreeData || { name: 'Mods', relPath: '', subfolders: [], packageCount: 0 };
+    const query = modMoveFolderSearch ? modMoveFolderSearch.value.trim() : '';
+    const treeToRender = query ? _filterTreeNodeByQuery(rootTree, query) : rootTree;
+
+    if (!treeToRender || (query && treeToRender.subfolders.length === 0 && !'mods'.includes(query.toLowerCase()))) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding: 18px; text-align: center; color: var(--text-dim); font-size: 13px;';
+      empty.textContent = window.t ? window.t('modal_move_mods.no_folders_found') : 'Подходящие папки не найдены';
+      modMoveFolderTree.appendChild(empty);
+      return;
+    }
+
+    const isSingleSameHighlight = (rel) => {
+      if (modMoveMode === 'folder') return modMoveSourceDirs.has(rel);
+      return modMoveTargetPaths.length === 1 && modMoveSourceDirs.has(rel);
+    };
+
+    const appendNode = (node, depth) => {
+      const rel = String(node.relPath || '').replace(/\\/g, '/');
+      const hasChildren = Array.isArray(node.subfolders) && node.subfolders.length > 0;
+      const isExpanded = Boolean(query) || modMoveExpandedPaths.has(rel);
+      const isDisabledDest = _isDisallowedMoveDest(rel);
+      const isSelected = !isDisabledDest && modMoveSelectedDest === rel;
+
+      const row = document.createElement('div');
+      row.className = 'mod-move-folder-row' + (isSelected ? ' selected' : '') + (isDisabledDest ? ' disabled' : '');
+      row.style.paddingLeft = `${8 + depth * 18}px`;
+      row.dataset.relPath = rel;
+
+      if (hasChildren) {
+        const chev = document.createElement('span');
+        chev.className = 'mod-move-chevron';
+        chev.textContent = isExpanded ? '▼' : '▶';
+        chev.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (modMoveExpandedPaths.has(rel)) {
+            modMoveExpandedPaths.delete(rel);
+          } else {
+            modMoveExpandedPaths.add(rel);
+          }
+          renderModMoveFolderTree();
+        });
+        row.appendChild(chev);
+      } else {
+        const spacer = document.createElement('span');
+        spacer.className = 'mod-move-chevron-spacer';
+        row.appendChild(spacer);
+      }
+
+      const icon = document.createElement('span');
+      icon.textContent = (isSelected || isExpanded || rel === '') ? '📂' : '📁';
+      icon.style.flexShrink = '0';
+      row.appendChild(icon);
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'mod-move-folder-name';
+      nameEl.textContent = rel === '' ? 'Mods' : (node.name || rel);
+      nameEl.title = rel ? `Mods/${rel}` : 'Mods';
+      row.appendChild(nameEl);
+
+      if (isSingleSameHighlight(rel)) {
+        const curBadge = document.createElement('span');
+        curBadge.className = 'mod-move-current-badge';
+        curBadge.textContent = window.t ? window.t('modal_move_mods.current_badge') : 'текущая';
+        row.appendChild(curBadge);
+      }
+
+      if (typeof node.packageCount === 'number') {
+        const cntEl = document.createElement('span');
+        cntEl.className = 'mod-move-folder-count';
+        cntEl.textContent = String(node.packageCount);
+        row.appendChild(cntEl);
+      }
+
+      row.addEventListener('click', () => {
+        if (isDisabledDest) return;
+        modMoveSelectedDest = rel;
+        if (hasChildren) modMoveExpandedPaths.add(rel);
+        _updateModMoveFooterState();
+        renderModMoveFolderTree();
+      });
+
+      modMoveFolderTree.appendChild(row);
+
+      if (hasChildren && isExpanded) {
+        node.subfolders.forEach(sub => appendNode(sub, depth + 1));
+      }
+    };
+
+    appendNode(treeToRender, 0);
+  }
+
+  function closeModMoveModal() {
+    if (modMoveModal) modMoveModal.style.display = 'none';
+    if (modMoveNewFolderRow) modMoveNewFolderRow.style.display = 'none';
+    if (modMoveNewFolderInput) modMoveNewFolderInput.value = '';
+  }
+
+  function _prepareMoveModalTreeState(initialDestRel) {
+    modMoveSelectedDest = initialDestRel;
+    modMoveExpandedPaths = new Set(['']);
+    const _seedExpanded = (node, depth, budget) => {
+      if (!node || budget.left <= 0) return;
+      const rel = String(node.relPath || '').replace(/\\/g, '/');
+      if (depth <= 1 || (budget.total <= 150 && Array.isArray(node.subfolders) && node.subfolders.length > 0)) {
+        modMoveExpandedPaths.add(rel);
+      }
+      budget.left--;
+      if (Array.isArray(node.subfolders)) {
+        node.subfolders.forEach(ch => _seedExpanded(ch, depth + 1, budget));
+      }
+    };
+    if (currentTreeData) {
+      const _countNodes = (n) => 1 + ((n && Array.isArray(n.subfolders)) ? n.subfolders.reduce((s, c) => s + _countNodes(c), 0) : 0);
+      const totalFolders = _countNodes(currentTreeData);
+      _seedExpanded(currentTreeData, 0, { left: 200, total: totalFolders });
+    }
+    _expandAncestorsForMove(modMoveSelectedDest);
+    if (currentRelPath && !currentRelPath.startsWith('__')) {
+      _expandAncestorsForMove(currentRelPath);
+    }
+
+    if (modMoveFolderSearch) modMoveFolderSearch.value = '';
+    if (modMoveNewFolderRow) modMoveNewFolderRow.style.display = 'none';
+    if (modMoveNewFolderInput) modMoveNewFolderInput.value = '';
+
+    _updateModMoveFooterState();
+    renderModMoveFolderTree();
+
+    if (modMoveModal) {
+      modMoveModal.style.display = 'flex';
+      setTimeout(() => {
+        if (modMoveFolderSearch) modMoveFolderSearch.focus();
+      }, 40);
+    }
+
+    fetch('/api/tree')
+      .then(r => r.ok ? r.json() : null)
+      .then(tree => {
+        if (tree && !tree.error) {
+          currentTreeData = tree;
+          sortTreeNodes(currentTreeData, currentFolderSort);
+          renderModMoveFolderTree();
+        }
+      })
+      .catch(() => { });
+  }
+
+  function openModMoveModal(relPaths) {
+    const cleanList = Array.from(new Set(
+      (Array.isArray(relPaths) ? relPaths : [relPaths])
+        .map(p => String(p || '').replace(/\\/g, '/').trim())
+        .filter(Boolean)
+    ));
+    if (cleanList.length === 0) return;
+
+    modMoveMode = 'mods';
+    modMoveFolderCtx = null;
+    modMoveTargetPaths = cleanList;
+    modMoveSourceDirs = new Set(cleanList.map(p => _parentRelDir(p)));
+
+    if (modMoveModalTitle) {
+      modMoveModalTitle.textContent = cleanList.length > 1
+        ? (window.t ? window.t('modal_move_mods.title_multi', { count: cleanList.length }) : `📁 Перемещение модов (${cleanList.length})`)
+        : (window.t ? window.t('modal_move_mods.title_single') : '📁 Перемещение мода');
+    }
+
+    if (modMoveSummaryBox) {
+      if (cleanList.length === 1) {
+        const fileName = cleanList[0].split('/').pop() || cleanList[0];
+        const srcDir = _parentRelDir(cleanList[0]);
+        const srcLabel = srcDir ? `Mods/${srcDir}` : 'Mods';
+        const lblFile = window.t ? window.t('modal_move_mods.moving_file') : 'Файл:';
+        const lblFrom = window.t ? window.t('modal_move_mods.moving_from') : 'Текущая папка:';
+        modMoveSummaryBox.innerHTML = `
+          <div><span>${escapeHtml(lblFile)}</span> <strong>${escapeHtml(fileName)}</strong></div>
+          <div><span>${escapeHtml(lblFrom)}</span> <span>${escapeHtml(srcLabel)}</span></div>
+        `;
+      } else {
+        const lblCount = window.t ? window.t('modal_move_mods.moving_count') : 'Выбрано модов для переноса:';
+        const previewNames = cleanList.slice(0, 3).map(p => p.split('/').pop() || p).join(', ') +
+          (cleanList.length > 3 ? ` (+${cleanList.length - 3})` : '');
+        modMoveSummaryBox.innerHTML = `
+          <div><span>${escapeHtml(lblCount)}</span> <strong>${cleanList.length}</strong></div>
+          <div style="font-size: calc(11.5px * var(--app-font-scale, 1)); opacity: 0.85;">${escapeHtml(previewNames)}</div>
+        `;
+      }
+    }
+
+    _prepareMoveModalTreeState(_parentRelDir(cleanList[0]));
+  }
+
+  function openFolderMoveInModsModal(folderCtx) {
+    if (!folderCtx || !folderCtx.relPath) return;
+    const srcRel = String(folderCtx.relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!srcRel) return;
+
+    modMoveMode = 'folder';
+    modMoveFolderCtx = { relPath: srcRel, name: folderCtx.name || srcRel.split('/').pop() || srcRel };
+    modMoveTargetPaths = [];
+    const parentRel = _parentRelDir(srcRel);
+    modMoveSourceDirs = new Set([parentRel]);
+
+    if (modMoveModalTitle) {
+      modMoveModalTitle.textContent = window.t ? window.t('modal_move_mods.title_folder') : '📦 Перемещение папки';
+    }
+
+    if (modMoveSummaryBox) {
+      const lblFolder = window.t ? window.t('modal_move_mods.moving_folder') : 'Папка:';
+      const lblFrom = window.t ? window.t('modal_move_mods.moving_from') : 'Текущая папка:';
+      const srcLabel = parentRel ? `Mods/${parentRel}` : 'Mods';
+      modMoveSummaryBox.innerHTML = `
+        <div><span>${escapeHtml(lblFolder)}</span> <strong>${escapeHtml(modMoveFolderCtx.name)}</strong></div>
+        <div><span>${escapeHtml(lblFrom)}</span> <span>${escapeHtml(srcLabel)}</span></div>
+      `;
+    }
+
+    _prepareMoveModalTreeState(parentRel);
+  }
+
+  function handleCreateFolderInModMove() {
+    const newName = modMoveNewFolderInput ? modMoveNewFolderInput.value.trim() : '';
+    if (!newName || newName === '.' || newName === '..' || /[<>:"/\\|?*]/.test(newName)) {
+      window.customAlert(window.t ? window.t('modal_move_mods.err_folder_name') : 'Введите корректное имя папки');
+      return;
+    }
+
+    if (btnModMoveCreateFolder) btnModMoveCreateFolder.disabled = true;
+    fetch('/api/folder/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent_dir: modMoveSelectedDest || '', name: newName })
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (btnModMoveCreateFolder) btnModMoveCreateFolder.disabled = false;
+        if (!res || !res.success) {
+          window.showFileOpError(res || {}, window.t ? window.t('modal_move_mods.err_folder_name') : 'Ошибка создания папки', { action: 'change' });
+          return;
+        }
+        const createdRel = String(res.rel_path || '').replace(/\\/g, '/');
+        if (modMoveNewFolderInput) modMoveNewFolderInput.value = '';
+        if (modMoveNewFolderRow) modMoveNewFolderRow.style.display = 'none';
+        modMoveSelectedDest = createdRel;
+        _expandAncestorsForMove(createdRel);
+        _updateModMoveFooterState();
+
+        try { localStorage.removeItem('zs_sims4_tree_cache'); } catch (e) { }
+        fetch('/api/tree?refresh=1')
+          .then(r => r.ok ? r.json() : null)
+          .then(tree => {
+            if (tree && !tree.error) {
+              currentTreeData = tree;
+              sortTreeNodes(currentTreeData, currentFolderSort);
+              applyFolderSortAndRender();
+              renderModMoveFolderTree();
+            }
+          })
+          .catch(() => { });
+
+        if (typeof window.showToast === 'function') {
+          window.showToast(
+            window.t ? window.t('modal_move_mods.toast_folder_created', { name: res.name || newName }) : `Папка «${res.name || newName}» создана`,
+            'success'
+          );
+        }
+      })
+      .catch(err => {
+        if (btnModMoveCreateFolder) btnModMoveCreateFolder.disabled = false;
+        window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+      });
+  }
+
+  function handleConfirmModMove() {
+    if (modMoveMode === 'folder') {
+      if (!modMoveFolderCtx || !modMoveFolderCtx.relPath) return;
+      const srcRel = modMoveFolderCtx.relPath;
+      if (_isDisallowedMoveDest(modMoveSelectedDest)) {
+        window.customAlert(window.t ? window.t('modal_move_mods.err_into_self') : 'Нельзя перенести папку внутрь самой себя');
+        return;
+      }
+      if (modMoveSourceDirs.has(modMoveSelectedDest)) {
+        window.customAlert(window.t ? window.t('modal_move_mods.err_same_folder_parent') : 'Папка уже находится внутри выбранной папки');
+        return;
+      }
+
+      if (btnConfirmModMove) {
+        btnConfirmModMove.disabled = true;
+        btnConfirmModMove.textContent = '⏳';
+      }
+
+      fetch('/api/folder/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: srcRel, dest_dir: modMoveSelectedDest || '' })
+      })
+        .then(r => r.json())
+        .then(res => {
+          _updateModMoveFooterState();
+          if (!res || !res.success) {
+            if (res && res.locked) {
+              if (modMoveSelectedDest && typeof expandedFolderPaths !== 'undefined') {
+            modMoveSelectedDest.split('/').filter(Boolean).reduce((acc, p) => {
+              const cur = acc ? `${acc}/${p}` : p;
+              expandedFolderPaths.add(cur);
+              return cur;
+            }, '');
+          }
+          loadDirectoryTree(true, true);
+              loadFolder(currentRelPath);
+            }
+            window.showFileOpError(
+              res || {},
+              window.t ? window.t('app.folder_move_err') : 'Ошибка при перемещении папки',
+              { action: 'change' }
+            );
+            return;
+          }
+
+          closeModMoveModal();
+          const newRel = String(res.new_path || '').replace(/\\/g, '/');
+          const prefix = srcRel + '/';
+          if (active3DPath && (active3DPath === srcRel || active3DPath.startsWith(prefix))) {
+            active3DPath = newRel + active3DPath.slice(srcRel.length);
+          }
+          for (const k of Array.from(frontendMeshCache.keys())) {
+            if (k.startsWith(prefix)) frontendMeshCache.delete(k);
+          }
+          for (const k of Array.from(frontendTexCache.keys())) {
+            if (k.startsWith(prefix)) frontendTexCache.delete(k);
+          }
+          for (const k of Array.from(frontendThumbsCache.keys())) {
+            if (k.startsWith(prefix)) frontendThumbsCache.delete(k);
+          }
+          folderDataCache.clear();
+          try {
+            localStorage.removeItem('zs_sims4_last_folder_cache');
+            localStorage.removeItem('zs_sims4_tree_cache');
+          } catch (e) { }
+
+          let nextFolderToLoad = currentRelPath;
+          if (currentRelPath === srcRel || (currentRelPath && currentRelPath.startsWith(prefix))) {
+            nextFolderToLoad = newRel + currentRelPath.slice(srcRel.length);
+            currentRelPath = nextFolderToLoad;
+          }
+
+          if (modMoveSelectedDest && typeof expandedFolderPaths !== 'undefined') {
+            modMoveSelectedDest.split('/').filter(Boolean).reduce((acc, p) => {
+              const cur = acc ? `${acc}/${p}` : p;
+              expandedFolderPaths.add(cur);
+              return cur;
+            }, '');
+          }
+          loadDirectoryTree(true, true);
+          if (isSearching && searchInput && searchInput.value.trim()) {
+            performSearch(searchInput.value.trim(), null, true);
+          } else {
+            loadFolder(nextFolderToLoad, null, true);
+          }
+
+          if (typeof window.showToast === 'function') {
+            const destLabel = modMoveSelectedDest ? `Mods/${modMoveSelectedDest}` : 'Mods';
+            window.showToast(
+              window.t
+                ? window.t('modal_move_mods.toast_folder_moved', { name: modMoveFolderCtx.name, dest: destLabel })
+                : `Папка «${modMoveFolderCtx.name}» перенесена в «${destLabel}»`,
+              'success'
+            );
+          }
+        })
+        .catch(err => {
+          _updateModMoveFooterState();
+          window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+        });
+      return;
+    }
+
+    if (!modMoveTargetPaths || modMoveTargetPaths.length === 0) return;
+    if (modMoveTargetPaths.length === 1 && modMoveSourceDirs.has(modMoveSelectedDest)) {
+      window.customAlert(window.t ? window.t('modal_move_mods.err_same_folder') : 'Мод уже находится в выбранной папке');
+      return;
+    }
+
+    if (btnConfirmModMove) {
+      btnConfirmModMove.disabled = true;
+      btnConfirmModMove.textContent = '⏳';
+    }
+
+    const gridContainer = document.querySelector('.mod-grid-container');
+    const savedScrollTop = gridContainer ? gridContainer.scrollTop : 0;
+
+    fetch('/api/package/move', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: modMoveTargetPaths, dest_dir: modMoveSelectedDest || '' })
+    })
+      .then(r => r.json())
+      .then(res => {
+        _updateModMoveFooterState();
+        if (!res || !res.success) {
+          window.showFileOpError(
+            res || {},
+            window.t ? window.t('modal_move_mods.err_move') : 'Ошибка при переносе файлов',
+            { action: 'change' }
+          );
+          return;
+        }
+
+        closeModMoveModal();
+
+        const movedList = Array.isArray(res.moved) ? res.moved : [];
+        let nextFocusPath = null;
+        movedList.forEach(m => {
+          if (active3DPath === m.old_path) {
+            active3DPath = m.new_path;
+          }
+          selectedMainMods.delete(m.old_path);
+          if (modMoveSelectedDest === (currentRelPath || '')) {
+            nextFocusPath = m.new_path;
+          }
+          for (const k of Array.from(frontendMeshCache.keys())) {
+            if (k.startsWith(m.old_path)) frontendMeshCache.delete(k);
+          }
+          for (const k of Array.from(frontendTexCache.keys())) {
+            if (k.startsWith(m.old_path)) frontendTexCache.delete(k);
+          }
+          for (const k of Array.from(frontendThumbsCache.keys())) {
+            if (k.startsWith(m.old_path)) frontendThumbsCache.delete(k);
+          }
+        });
+        updateMainBulkDeleteBtn();
+
+        folderDataCache.clear();
+        try {
+          localStorage.removeItem('zs_sims4_last_folder_cache');
+          localStorage.removeItem('zs_sims4_tree_cache');
+        } catch (e) { }
+
+        loadDirectoryTree(true, true);
+        if (isSearching && searchInput && searchInput.value.trim()) {
+          performSearch(searchInput.value.trim(), nextFocusPath, true, savedScrollTop);
+        } else {
+          loadFolder(currentRelPath, nextFocusPath, true, savedScrollTop);
+        }
+
+        if (typeof window.showToast === 'function') {
+          const destLabel = modMoveSelectedDest ? `Mods/${modMoveSelectedDest}` : 'Mods';
+          const conflictCount = Array.isArray(res.conflicts) ? res.conflicts.length : 0;
+          if (conflictCount > 0) {
+            window.showToast(
+              window.t
+                ? window.t('modal_move_mods.toast_partial', { moved: movedList.length, conflicts: conflictCount })
+                : `Перенесено: ${movedList.length}. Пропущено (совпадение имён): ${conflictCount}`,
+              'warning'
+            );
+          } else if (movedList.length === 1) {
+            window.showToast(
+              window.t
+                ? window.t('modal_move_mods.toast_success_single', { name: movedList[0].name, dest: destLabel })
+                : `Файл «${movedList[0].name}» перенесён в «${destLabel}»`,
+              'success'
+            );
+          } else {
+            window.showToast(
+              window.t
+                ? window.t('modal_move_mods.toast_success_multi', { count: movedList.length, dest: destLabel })
+                : `Перенесено модов (${movedList.length}) в «${destLabel}»`,
+              'success'
+            );
+          }
+        }
+      })
+      .catch(err => {
+        _updateModMoveFooterState();
+        window.customAlert(window.t ? window.t('grid.err_network', { error: err }) : ('Сетевая ошибка: ' + err));
+      });
+  }
+
+  if (modMoveFolderSearch) {
+    modMoveFolderSearch.addEventListener('input', () => renderModMoveFolderTree());
+    modMoveFolderSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModMoveModal();
+      }
+    });
+  }
+  if (btnModMoveToggleNewFolder) {
+    btnModMoveToggleNewFolder.addEventListener('click', () => {
+      if (!modMoveNewFolderRow) return;
+      const isOpening = modMoveNewFolderRow.style.display === 'none';
+      modMoveNewFolderRow.style.display = isOpening ? 'flex' : 'none';
+      if (isOpening && modMoveNewFolderInput) {
+        setTimeout(() => modMoveNewFolderInput.focus(), 30);
+      }
+    });
+  }
+  if (btnModMoveCreateFolder) {
+    btnModMoveCreateFolder.addEventListener('click', handleCreateFolderInModMove);
+  }
+  if (modMoveNewFolderInput) {
+    modMoveNewFolderInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleCreateFolderInModMove();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (modMoveNewFolderRow) modMoveNewFolderRow.style.display = 'none';
+      }
+    });
+  }
+  if (btnConfirmModMove) {
+    btnConfirmModMove.addEventListener('click', handleConfirmModMove);
+  }
+  if (btnCancelModMove) {
+    btnCancelModMove.addEventListener('click', closeModMoveModal);
+  }
+  if (closeModMoveModalBtn) {
+    closeModMoveModalBtn.addEventListener('click', closeModMoveModal);
+  }
+
   // 2. Move Folder
   const folderMoveModal = document.getElementById('folderMoveModal');
   const folderMoveSourceName = document.getElementById('folderMoveSourceName');
@@ -3533,18 +4260,7 @@ document.addEventListener('DOMContentLoaded', () => {
       folderContextMenu.style.display = 'none';
       folderContextMenu.hidden = true;
     }
-    if (folderMoveSourceName) {
-      folderMoveSourceName.textContent = currentFolderContext.name;
-    }
-    if (folderMoveDestInput) {
-      folderMoveDestInput.value = '';
-    }
-    if (folderMoveModal) {
-      folderMoveModal.style.display = 'flex';
-      setTimeout(() => {
-        if (folderMoveDestInput) folderMoveDestInput.focus();
-      }, 50);
-    }
+    openFolderMoveInModsModal(currentFolderContext);
   }
 
   if (btnBrowseFolderMoveDest) {
@@ -3758,13 +4474,6 @@ document.addEventListener('DOMContentLoaded', () => {
           }, 400);
         }).catch(err => console.error('Ошибка копирования:', err));
       }
-
-      if (!objectMetadataContainer || !objectMetadataContainer.dataset.active) return;
-      isObjMetaExpanded = !isObjMetaExpanded;
-      objectMetadataContainer.style.display = isObjMetaExpanded ? 'block' : 'none';
-      if (objMetaToggleIcon) {
-        objMetaToggleIcon.style.transform = isObjMetaExpanded ? 'rotate(0deg)' : 'rotate(-90deg)';
-      }
     });
   }
 
@@ -3783,6 +4492,47 @@ document.addEventListener('DOMContentLoaded', () => {
       if (typeof window.openModCheckerModal === 'function') {
         window.openModCheckerModal();
       }
+    });
+  }
+
+  const btnToggle3DSidebarDesc = document.getElementById('btnGcToggleDesc');
+  let is3DSidebarDescCollapsed = (localStorage.getItem('zs_3d_desc_collapsed') ?? localStorage.getItem('zs_gc_desc_collapsed')) === '1';
+
+  function sync3DSidebarDescUi(resizeCanvas = false) {
+    const sidebarEl = document.querySelector('.viewport-sidebar');
+    if (sidebarEl) {
+      sidebarEl.classList.toggle('is-desc-collapsed', is3DSidebarDescCollapsed);
+    }
+    if (btnToggle3DSidebarDesc) {
+      btnToggle3DSidebarDesc.setAttribute('aria-expanded', is3DSidebarDescCollapsed ? 'false' : 'true');
+      const key = is3DSidebarDescCollapsed ? 'catalog.btn_expand_desc' : 'catalog.btn_collapse_desc';
+      btnToggle3DSidebarDesc.setAttribute('data-i18n-title', key);
+      btnToggle3DSidebarDesc.title = window.t
+        ? window.t(key)
+        : (is3DSidebarDescCollapsed ? 'Развернуть описание' : 'Свернуть описание');
+    }
+    if (resizeCanvas) {
+      if (typeof updateThreeCanvasBounds === 'function') {
+        updateThreeCanvasBounds();
+        requestAnimationFrame(() => {
+          updateThreeCanvasBounds();
+          if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+        });
+      } else if (typeof window.requestThreeRender === 'function') {
+        window.requestThreeRender(30);
+      }
+    }
+  }
+  window.sync3DSidebarDescUi = sync3DSidebarDescUi;
+  sync3DSidebarDescUi(false);
+
+  if (btnToggle3DSidebarDesc) {
+    btnToggle3DSidebarDesc.addEventListener('click', (e) => {
+      e.stopPropagation();
+      is3DSidebarDescCollapsed = !is3DSidebarDescCollapsed;
+      localStorage.setItem('zs_3d_desc_collapsed', is3DSidebarDescCollapsed ? '1' : '0');
+      localStorage.setItem('zs_gc_desc_collapsed', is3DSidebarDescCollapsed ? '1' : '0');
+      sync3DSidebarDescUi(true);
     });
   }
 
@@ -5279,21 +6029,52 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 700);
   }
 
-  if (cacheSizeSlider && cacheSizeLabel) {
-    cacheSizeSlider.addEventListener('input', () => {
-      cacheSizeLabel.textContent = cacheSizeSlider.value + ' MB';
+  let cacheSaveTimer = null;
+  function saveCacheLimitsToServer(showFeedback = false) {
+    const payload = {};
+    if (cacheSizeSlider) payload.cacheSizeLimit = parseInt(cacheSizeSlider.value, 10) || 100;
+    if (thumbCacheSizeSlider) payload.thumbCacheSizeLimit = parseInt(thumbCacheSizeSlider.value, 10) || 300;
+    if (meshCacheSizeSlider) payload.meshCacheSizeLimit = parseInt(meshCacheSizeSlider.value, 10) || 100;
+    fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then(r => r.json())
+      .then(res => {
+        if (res && res.success) {
+          if (showFeedback && typeof window.showToast === 'function') {
+            window.showToast(window.t ? window.t('settings.cache_limit_saved') : 'Настройки кэша сохранены', 'success');
+          }
+        } else if (showFeedback && typeof window.showToast === 'function') {
+          window.showToast((res && res.error) || 'Error saving cache settings', 'error');
+        }
+      })
+      .catch(err => {
+        if (showFeedback && typeof window.showToast === 'function') {
+          window.showToast(String(err), 'error');
+        }
+      });
+  }
+  function bindCacheLimitSlider(sliderEl, labelEl) {
+    if (!sliderEl || !labelEl) return;
+    sliderEl.addEventListener('input', () => {
+      labelEl.textContent = sliderEl.value + ' MB';
+      if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+      cacheSaveTimer = setTimeout(() => saveCacheLimitsToServer(false), 350);
+    });
+    sliderEl.addEventListener('change', () => {
+      labelEl.textContent = sliderEl.value + ' MB';
+      if (cacheSaveTimer) {
+        clearTimeout(cacheSaveTimer);
+        cacheSaveTimer = null;
+      }
+      saveCacheLimitsToServer(true);
     });
   }
-  if (thumbCacheSizeSlider && thumbCacheSizeLabel) {
-    thumbCacheSizeSlider.addEventListener('input', () => {
-      thumbCacheSizeLabel.textContent = thumbCacheSizeSlider.value + ' MB';
-    });
-  }
-  if (meshCacheSizeSlider && meshCacheSizeLabel) {
-    meshCacheSizeSlider.addEventListener('input', () => {
-      meshCacheSizeLabel.textContent = meshCacheSizeSlider.value + ' MB';
-    });
-  }
+  bindCacheLimitSlider(cacheSizeSlider, cacheSizeLabel);
+  bindCacheLimitSlider(thumbCacheSizeSlider, thumbCacheSizeLabel);
+  bindCacheLimitSlider(meshCacheSizeSlider, meshCacheSizeLabel);
 
   if (openCacheLocationBtn) {
     openCacheLocationBtn.addEventListener('click', async () => {
@@ -5679,16 +6460,25 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     }
 
+    const nameKey = !isCustom ? `theme.builtin.${theme.id}.name` : '';
+    const subKey = !isCustom ? `theme.builtin.${theme.id}.subtitle` : '';
+    const displayName = (!isCustom && window.t) ? window.t(nameKey, {}, theme.name) : theme.name;
+    const displaySubtitle = !isCustom
+      ? (window.t ? window.t(subKey, {}, theme.subtitle || '') : (theme.subtitle || ''))
+      : (theme.subtitle || customSubtitle);
+    const titleI18nAttrs = !isCustom ? `data-i18n="${nameKey}" data-i18n-title="${nameKey}"` : '';
+    const subI18nAttr = !isCustom ? `data-i18n="${subKey}"` : '';
+
     card.innerHTML = `
       <div class="theme-palette-preview">
         ${swatchesHtml}
       </div>
       <div class="theme-card-info">
         <div class="theme-card-header">
-          <span class="theme-card-title" title="${theme.name}">${theme.name}</span>
+          <span class="theme-card-title" ${titleI18nAttrs} title="${displayName}">${displayName}</span>
           <span class="theme-badge-active">${badgeActive}</span>
         </div>
-        <span class="theme-card-subtitle">${theme.subtitle || (isCustom ? customSubtitle : '')}</span>
+        <span class="theme-card-subtitle" ${subI18nAttr}>${displaySubtitle}</span>
       </div>
       <div class="theme-card-actions">
         ${actionButtons}
@@ -6266,6 +7056,15 @@ document.addEventListener('DOMContentLoaded', () => {
           if (data.gameVersion) {
             this.currentVersion = data.gameVersion;
           }
+          if (data.autoRotatedLoadingScreen && typeof showToast === 'function') {
+            const msg = window.t
+              ? window.t('loading_screens.auto_rotated_toast', { name: data.autoRotatedLoadingScreen })
+              : `После выхода из Sims 4 загрузочный экран сменён на: ${data.autoRotatedLoadingScreen}`;
+            showToast(msg, 'info');
+            if (typeof window.refreshLoadingScreensModal === 'function') {
+              window.refreshLoadingScreensModal();
+            }
+          }
           this.render();
         }
       } catch (err) {
@@ -6670,18 +7469,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (custom) return custom;
 
     if (getMannequinMode() === 'nude') {
-      return isMale ? '/rig/skin/HumanSkinMale_Nude.png' : '/rig/skin/HumanSkinFemale_Nude.png';
+      return isMale ? '/rig/skin/HumanSkinMale_Nude.webp' : '/rig/skin/HumanSkinFemale_Nude.webp';
     }
-    return isMale ? '/rig/skin/HumanSkinMale.png' : '/rig/skin/HumanSkinFemale.png';
+    return isMale ? '/rig/skin/HumanSkinMale.webp' : '/rig/skin/HumanSkinFemale.webp';
   }
 
   function getMannequinDefaultSkinUrl(gender, mode) {
     const isMale = (gender === 'male' || gender === 'ym' || gender === 'Male');
     const m = mode || getMannequinMode();
     if (m === 'nude') {
-      return isMale ? '/rig/skin/HumanSkinMale_Nude.png' : '/rig/skin/HumanSkinFemale_Nude.png';
+      return isMale ? '/rig/skin/HumanSkinMale_Nude.webp' : '/rig/skin/HumanSkinFemale_Nude.webp';
     }
-    return isMale ? '/rig/skin/HumanSkinMale.png' : '/rig/skin/HumanSkinFemale.png';
+    return isMale ? '/rig/skin/HumanSkinMale.webp' : '/rig/skin/HumanSkinFemale.webp';
   }
 
   // Expose globally for tattoo studio and other components
@@ -6725,6 +7524,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     for (const cachedTex of skinCompositeCache.values()) {
                       if (cachedTex === tex) { isCached = true; break; }
                     }
+                  }
+                  if (!isCached && typeof pbrSpecularTexCache !== 'undefined' && pbrSpecularTexCache) {
+                    for (const cachedTex of pbrSpecularTexCache.values()) {
+                      if (cachedTex === tex) { isCached = true; break; }
+                    }
+                  }
+                  if (!isCached && (tex === viewerMissingDiffuseCasTex || tex === viewerMissingDiffuseObjTex)) {
+                    isCached = true;
                   }
                   if (!isCached) {
                     try { tex.dispose(); } catch (e) { }
@@ -7974,7 +8781,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (cacheSizeLabel) cacheSizeLabel.textContent = cacheSizeSlider.value + ' MB';
         }
         if (thumbCacheSizeSlider) {
-          thumbCacheSizeSlider.value = data.thumbCacheSizeLimit || 100;
+          thumbCacheSizeSlider.value = data.thumbCacheSizeLimit || 300;
           if (thumbCacheSizeLabel) thumbCacheSizeLabel.textContent = thumbCacheSizeSlider.value + ' MB';
         }
         if (meshCacheSizeSlider) {
@@ -8909,7 +9716,7 @@ document.addEventListener('DOMContentLoaded', () => {
           gameDir: gamePathInput ? gamePathInput.value.trim() : '',
           s4sPath: s4sPathInput ? s4sPathInput.value.trim() : '',
           cacheSizeLimit: cacheSizeSlider ? parseInt(cacheSizeSlider.value, 10) : 100,
-          thumbCacheSizeLimit: thumbCacheSizeSlider ? parseInt(thumbCacheSizeSlider.value, 10) : 100,
+          thumbCacheSizeLimit: thumbCacheSizeSlider ? parseInt(thumbCacheSizeSlider.value, 10) : 300,
           meshCacheSizeLimit: meshCacheSizeSlider ? parseInt(meshCacheSizeSlider.value, 10) : 100
         })
       })
@@ -9210,6 +10017,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = await resp.json();
         if (data && data.changed) {
           console.log('[AutoSync] Folders changed on disk, auto-refreshing directory tree...');
+          if (modMoveSelectedDest && typeof expandedFolderPaths !== 'undefined') {
+            modMoveSelectedDest.split('/').filter(Boolean).reduce((acc, p) => {
+              const cur = acc ? `${acc}/${p}` : p;
+              expandedFolderPaths.add(cur);
+              return cur;
+            }, '');
+          }
           loadDirectoryTree(true, true);
 
           const isSpecial = currentRelPath && (currentRelPath.startsWith('__tray') || currentRelPath.startsWith('__saves'));
@@ -11576,6 +12390,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const ctxSearchGoogle = document.getElementById('ctxSearchGoogle');
         const ctxModChecker = document.getElementById('ctxModChecker');
         const ctxRenameFile = document.getElementById('ctxRenameFile');
+        const ctxMoveFile = document.getElementById('ctxMoveFile');
 
         if (isLotItem) {
           if (isMultiSelected) {
@@ -11619,6 +12434,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (ctxSearchGoogle) ctxSearchGoogle.style.display = 'none';
           if (ctxModChecker) ctxModChecker.style.display = 'none';
           if (ctxRenameFile) ctxRenameFile.style.display = 'none';
+          if (ctxMoveFile) ctxMoveFile.style.display = 'none';
           if (ctxSaveAs) ctxSaveAs.style.display = 'none';
           if (ctxSaveHousehold) ctxSaveHousehold.style.display = 'none';
           if (ctxSaveHouseholdWithMods) ctxSaveHouseholdWithMods.style.display = 'none';
@@ -11668,6 +12484,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (ctxSearchGoogle) ctxSearchGoogle.style.display = 'none';
           if (ctxModChecker) ctxModChecker.style.display = 'none';
           if (ctxRenameFile) ctxRenameFile.style.display = 'none';
+          if (ctxMoveFile) ctxMoveFile.style.display = 'none';
           if (ctxSaveAs) ctxSaveAs.style.display = 'none';
           if (ctxSaveLot) ctxSaveLot.style.display = 'none';
           if (ctxSaveLotWithMods) ctxSaveLotWithMods.style.display = 'none';
@@ -11695,6 +12512,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ctxSearchGoogle) ctxSearchGoogle.style.display = 'none';
             if (ctxModChecker) ctxModChecker.style.display = 'none';
             if (ctxRenameFile) ctxRenameFile.style.display = 'none';
+            if (ctxMoveFile) ctxMoveFile.style.display = 'none';
             if (ctxSaveAs) ctxSaveAs.style.display = 'none';
             if (ctxDelete) ctxDelete.style.display = 'none';
             if (ctxUnpack) ctxUnpack.style.display = 'none';
@@ -11724,6 +12542,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ctxSearchGoogle) ctxSearchGoogle.style.display = 'block';
             if (ctxModChecker) ctxModChecker.style.display = 'block';
             if (ctxRenameFile) ctxRenameFile.style.display = 'block';
+            if (ctxMoveFile) ctxMoveFile.style.display = 'block';
             if (ctxSaveAs) ctxSaveAs.style.display = 'block';
             if (ctxDelete) ctxDelete.style.display = 'block';
             if (ctxSingleDivider) ctxSingleDivider.style.display = 'block';
@@ -11905,6 +12724,22 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
+          // Batch Move Checked Mods (.package only)
+          const ctxMainMoveChecked = document.getElementById('ctxMainMoveChecked');
+          if (ctxMainMoveChecked) {
+            const showMove = !isTrayContext && isMainEditMode && hasChecked;
+            ctxMainMoveChecked.style.display = showMove ? 'block' : 'none';
+            if (showMove) {
+              ctxMainMoveChecked.textContent = window.t
+                ? window.t('ctx.move_checked_count', { count: selectedMainMods.size })
+                : `📁 Перенести (${selectedMainMods.size})`;
+              ctxMainMoveChecked.onclick = () => {
+                contextMenu.hidden = true;
+                openModMoveModal(Array.from(selectedMainMods));
+              };
+            }
+          }
+
           // Batch Save Checked Lots (Tray Lots)
           const ctxMainSaveLotsChecked = document.getElementById('ctxMainSaveLotsChecked');
           const ctxMainSaveLotsWithModsChecked = document.getElementById('ctxMainSaveLotsWithModsChecked');
@@ -11967,6 +12802,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const hasCheckedActions = (ctxMainToggleChecked && ctxMainToggleChecked.style.display !== 'none') ||
               (ctxMainSaveChecked && ctxMainSaveChecked.style.display !== 'none') ||
               (ctxMainMergeChecked && ctxMainMergeChecked.style.display !== 'none') ||
+              (ctxMainMoveChecked && ctxMainMoveChecked.style.display !== 'none') ||
               (ctxMainSaveHouseholdsChecked && ctxMainSaveHouseholdsChecked.style.display !== 'none') ||
               (ctxMainSaveHouseholdsWithModsChecked && ctxMainSaveHouseholdsWithModsChecked.style.display !== 'none') ||
               (ctxMainSaveLotsChecked && ctxMainSaveLotsChecked.style.display !== 'none') ||
@@ -11985,6 +12821,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (ctxMainSaveChecked) ctxMainSaveChecked.style.display = 'none';
           const ctxMainMergeChecked = document.getElementById('ctxMainMergeChecked');
           if (ctxMainMergeChecked) ctxMainMergeChecked.style.display = 'none';
+          const ctxMainMoveChecked = document.getElementById('ctxMainMoveChecked');
+          if (ctxMainMoveChecked) ctxMainMoveChecked.style.display = 'none';
           const ctxMainSaveLotsChecked = document.getElementById('ctxMainSaveLotsChecked');
           if (ctxMainSaveLotsChecked) ctxMainSaveLotsChecked.style.display = 'none';
           const ctxMainSaveLotsWithModsChecked = document.getElementById('ctxMainSaveLotsWithModsChecked');
@@ -12360,9 +13198,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function animate() {
       const pkgPreviewModalEl = document.getElementById('package3DPreviewModal');
+      const gameCatalogModalEl = document.getElementById('gameCatalogModal');
       const isCanvasInOpenModal = Boolean(
         (typeof isMergeModalVisible === 'function' && isMergeModalVisible()) ||
-        (pkgPreviewModalEl && pkgPreviewModalEl.style.display && pkgPreviewModalEl.style.display !== 'none')
+        (pkgPreviewModalEl && pkgPreviewModalEl.style.display && pkgPreviewModalEl.style.display !== 'none') ||
+        (gameCatalogModalEl && gameCatalogModalEl.style.display && gameCatalogModalEl.style.display !== 'none')
       );
       if (document.hidden || (!isCanvasInOpenModal && viewportPanel && viewportPanel.style.display === 'none')) {
         renderRequested = false;
@@ -13988,6 +14828,76 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.loadRigManifest = loadRigManifest;
 
+  function parseRigMeshBuffer(buf) {
+    if (!buf || buf.byteLength < 8) {
+      throw new Error('Invalid rig mesh buffer');
+    }
+    const dv = new DataView(buf);
+    if (dv.getUint8(0) !== 0x5A || dv.getUint8(1) !== 0x53 || dv.getUint8(2) !== 0x52 || dv.getUint8(3) !== 0x4D) {
+      throw new Error('Invalid ZSRM rig mesh header');
+    }
+    const hdrLen = dv.getUint32(4, true);
+    const hdrBytes = new Uint8Array(buf, 8, hdrLen);
+    const hdr = JSON.parse(new TextDecoder().decode(hdrBytes));
+    let off = (8 + hdrLen + 3) & ~3;
+
+    const vc = hdr.vc || 0;
+    const ic = hdr.ic || 0;
+    const positions = new Float32Array(buf, off, vc * 3);
+    off += vc * 12;
+
+    const normals = hdr.hasNormals ? new Float32Array(buf, off, vc * 3) : null;
+    if (hdr.hasNormals) off += vc * 12;
+
+    const uvs = hdr.hasUvs ? new Float32Array(buf, off, vc * 2) : null;
+    if (hdr.hasUvs) off += vc * 8;
+
+    const uv2s = hdr.hasUv2s ? new Float32Array(buf, off, vc * 2) : null;
+    if (hdr.hasUv2s) off += vc * 8;
+
+    let indices = null;
+    if (ic > 0) {
+      const isU16 = (hdr.idxType || 'u16') === 'u16';
+      indices = isU16 ? new Uint16Array(buf, off, ic) : new Uint32Array(buf, off, ic);
+      off += ic * (isU16 ? 2 : 4);
+      off = (off + 3) & ~3;
+    }
+
+    let skinWeights = null;
+    let skinIndices = null;
+    if (hdr.hasSkin) {
+      skinWeights = new Float32Array(buf, off, vc * 4);
+      off += vc * 16;
+      const isU8 = (hdr.skinIdxType || 'u8') === 'u8';
+      skinIndices = isU8 ? new Uint8Array(buf, off, vc * 4) : new Uint16Array(buf, off, vc * 4);
+    }
+
+    const out = {
+      vertexCount: vc,
+      faceCount: (ic / 3) | 0,
+      positions,
+      normals,
+      uvs,
+      indices,
+    };
+    if (uv2s) out.uv2s = uv2s;
+    if (skinIndices) out.skinIndices = skinIndices;
+    if (skinWeights) out.skinWeights = skinWeights;
+    if (hdr.bones) out.bones = hdr.bones;
+    if (hdr.boneNames) out.boneNames = hdr.boneNames;
+    if (hdr.bounds) out.bounds = hdr.bounds;
+    return out;
+  }
+  window.parseRigMeshBuffer = parseRigMeshBuffer;
+
+  async function fetchRigMeshData(url) {
+    if (!url) return null;
+    const isBin = url.split('?')[0].toLowerCase().endsWith('.bin');
+    const res = await fetch(url);
+    if (!res || !res.ok) return null;
+    return isBin ? parseRigMeshBuffer(await res.arrayBuffer()) : res.json();
+  }
+
   // Взрослые люди — готовые GLB со скелетом; остальные возраста и виды — JSON-риги.
   // Возраста, которым соответствует взрослый манекен.
   const ADULT_AGES = ['Teen', 'YoungAdult', 'Adult', 'Elder'];
@@ -14169,6 +15079,64 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
   window.getCameraPresetCoords = getCameraPresetCoords;
+
+  function framePresetCamera(deformData, infoOrSub, relPath, targetGender, catalogItem) {
+    if (freeCameraMode || !camera || !controls) return;
+    const rigId = targetGender === 'male' ? 'ym' : 'yf';
+    const coords = getCameraPresetCoords(rigId);
+    const rPathLower = (relPath || '').toLowerCase();
+    const catId = catalogItem ? String(catalogItem.casCat || '') : '';
+    const catNodes = (catalogItem && Array.isArray(catalogItem.casNodes)) ? catalogItem.casNodes : [];
+    const isCatalogBodyPreset = (catId === 'body_presets' || catNodes.includes('body_presets'));
+    const isCatalogFacePreset = !isCatalogBodyPreset && (
+      catId.startsWith('preset_') ||
+      catId === 'head_face_presets' ||
+      catNodes.some(n => String(n).startsWith('preset_') || n === 'head_face_presets')
+    );
+
+    initialModelRotationY = 0;
+    if (mannequinGroup) mannequinGroup.rotation.y = 0;
+
+    if (isCatalogBodyPreset) {
+      camera.position.set(0, coords.fbY, coords.fbZ);
+      controls.target.set(0, coords.fbY, 0);
+    } else if (isCatalogFacePreset) {
+      if ((deformData && (deformData.isEars || deformData.region === 9)) || catId === 'preset_ears') {
+        camera.position.set(0.32, 1.68, 0.42);
+        controls.target.set(0, 1.68, 0);
+      } else if (isFaceZoomPreset(infoOrSub, deformData, relPath)) {
+        camera.position.set(0, coords.faceZoomY, coords.faceZoomZ);
+        controls.target.set(0, coords.faceZoomY, 0);
+      } else {
+        camera.position.set(0, coords.headY, coords.headZ);
+        controls.target.set(0, coords.headY, 0);
+      }
+    } else if (deformData && (deformData.isEars || deformData.region === 9)) {
+      camera.position.set(0.32, 1.68, 0.42);
+      controls.target.set(0, 1.68, 0);
+    } else if (deformData && deformData.presetInfo && deformData.presetInfo.isBodyPreset) {
+      camera.position.set(0, coords.fbY, coords.fbZ);
+      controls.target.set(0, coords.fbY, 0);
+    } else if (isFaceZoomPreset(infoOrSub, deformData, relPath)) {
+      camera.position.set(0, coords.faceZoomY, coords.faceZoomZ);
+      controls.target.set(0, coords.faceZoomY, 0);
+    } else if (deformData && deformData.isFace) {
+      camera.position.set(0, coords.headY, coords.headZ);
+      controls.target.set(0, coords.headY, 0);
+    } else if (rPathLower.includes('foot') || rPathLower.includes('feet')) {
+      camera.position.set(0, 0.2, 0.75);
+      controls.target.set(0, 0.2, 0);
+    } else if (rPathLower.includes('hand') || rPathLower.includes('finger') || rPathLower.includes('wrist')) {
+      camera.position.set(0.35, 0.9, 0.65);
+      controls.target.set(0.35, 0.9, 0);
+    } else {
+      camera.position.set(0, coords.fbY, coords.fbZ);
+      controls.target.set(0, coords.fbY, 0);
+    }
+    controls.update();
+    initialCamPos.copy(camera.position);
+    initialCamTarget.copy(controls.target);
+  }
 
   function isViewingObjectItem(partMeta, meshObj, targetSubIndex) {
     const subIdx = (targetSubIndex !== undefined && targetSubIndex !== null) ? targetSubIndex : ((currentMergedSubIndex !== null && currentMergedSubIndex !== undefined) ? currentMergedSubIndex : currentActiveSubModLoaded);
@@ -14400,7 +15368,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const files = Object.entries(entry.parts || {});
       return Promise.all(files.map(([name, url]) =>
-        fetch('/' + url + '?v=' + Date.now()).then(r => r.json()).then(mesh => ({ name, mesh })).catch(() => null)
+        fetchRigMeshData('/' + url.replace(/^\//, '')).then(mesh => (mesh ? { name, mesh } : null)).catch(() => null)
       )).then(results => {
         if (token !== rigLoadSeq || currentRigKind !== 'json' || currentRigId !== rigId) return mannequinGroup;
         clearAllMannequinsFromScene();
@@ -14418,6 +15386,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         results.filter(Boolean).forEach(({ name, mesh }) => {
+          if (!mesh || !mesh.positions || !mesh.positions.length) return;
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.Float32BufferAttribute(mesh.positions, 3));
           if (mesh.normals && mesh.normals.length) {
@@ -14513,6 +15482,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // Save clean bind positions immediately upon loading the rig
             if (child.geometry.attributes.position && !child.geometry.userData.bindPositions) {
               child.geometry.userData.bindPositions = new Float32Array(child.geometry.attributes.position.array);
+            }
+            if (child.geometry.attributes.normal && !child.geometry.userData.bindNormals) {
+              child.geometry.userData.bindNormals = new Float32Array(child.geometry.attributes.normal.array);
             }
             // Assign vertex IDs to head mesh (1400-1700 verts)
             if (child.geometry.attributes.position) {
@@ -15090,6 +16062,11 @@ document.addEventListener('DOMContentLoaded', () => {
     activeOverlayDrawStates = [];
     disposeOverlayTextures();
     skinCompositeCache.clear();
+    const hudResEl = document.getElementById('hudRes');
+    if (hudResEl) {
+      hudResEl.classList.remove('hud-missing-texture');
+      hudResEl.title = '';
+    }
     if (mannequinOverlayTargets) {
       mannequinOverlayTargets.forEach(target => {
         if (target.mesh && target.mesh.userData && target.mesh.userData.originalMap) {
@@ -16193,7 +17170,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   window.hideViewportInfoPlaceholder = hideViewportInfoPlaceholder;
 
-  function open3DViewer(relPath, isMerged = false) {
+  function open3DViewer(relPath, isMerged = false, preferredInstanceHex = null, catalogItem = null) {
     if (isMergeModalVisible() && !isMerged) {
       return;
     }
@@ -16366,7 +17343,7 @@ document.addEventListener('DOMContentLoaded', () => {
       modalGeomCount.textContent = geomCount;
       modalCasCount.textContent = info.partCount || 0;
       modalTotalEntries.textContent = info.totalEntries;
-      modalFileSize.textContent = `${(info.size / (1024 * 1024)).toFixed(2)} MB`;
+      modalFileSize.textContent = formatSidebarFileSize(info.size);
 
       if (info.objectMetadata && (info.isObject || Object.keys(info.objectMetadata.localizations || {}).length > 0 || info.objectMetadata.price !== undefined)) {
         const container = document.getElementById('objectMetadataContainer');
@@ -16769,37 +17746,9 @@ document.addEventListener('DOMContentLoaded', () => {
               }
 
               // Auto-frame camera based on preset region ONLY if Free Camera is NOT active!
-              if (!freeCameraMode && camera && controls) {
-                const rPathLower = relPath.toLowerCase();
-                const coords = getCameraPresetCoords(activePartMeta);
-                if (deformData.isEars || deformData.region === 9) {
-                  camera.position.set(0.32, 1.68, 0.42);
-                  controls.target.set(0, 1.68, 0);
-                  controls.update();
-                } else if (isFaceZoomPreset(info, deformData, relPath)) {
-                  camera.position.set(0, coords.faceZoomY, coords.faceZoomZ);
-                  controls.target.set(0, coords.faceZoomY, 0);
-                  controls.update();
-                } else if (deformData.isFace) {
-                  camera.position.set(0, coords.faceZoomY, coords.faceZoomZ);
-                  controls.target.set(0, coords.faceZoomY, 0);
-                  controls.update();
-                } else if (rPathLower.includes('foot') || rPathLower.includes('feet')) {
-                  camera.position.set(0, 0.2, 0.75);
-                  controls.target.set(0, 0.2, 0);
-                  controls.update();
-                } else if (rPathLower.includes('hand') || rPathLower.includes('finger') || rPathLower.includes('wrist')) {
-                  camera.position.set(0.35, 0.9, 0.65);
-                  controls.target.set(0.35, 0.9, 0);
-                  controls.update();
-                } else {
-                  camera.position.set(0, 0.95, 2.1);
-                  controls.target.set(0, 0.95, 0);
-                  controls.update();
-                }
-                initialCamPos.copy(camera.position);
-                initialCamTarget.copy(controls.target);
-              }
+              framePresetCamera(deformData, info, relPath, targetGender, catalogItem);
+            } else {
+              framePresetCamera(null, info, relPath, currentGender || 'female', catalogItem);
             }
           })
           .catch(err => {
@@ -16832,7 +17781,18 @@ document.addEventListener('DOMContentLoaded', () => {
         setActiveRightPanel('viewport');
 
         const sortedParts = getSortedPartsWithThumbsFirst(info.parts);
-        const defaultPart = (sortedParts && sortedParts.length > 0) ? sortedParts[0] : (info.parts && info.parts[0]);
+        let defaultPart = null;
+        if (preferredInstanceHex && Array.isArray(info.parts)) {
+          const cleanPref = String(preferredInstanceHex).toLowerCase().replace(/^0x/, '');
+          defaultPart = info.parts.find(p => {
+            const pInst = (p.instance || '').toString().toLowerCase().replace(/^0x/, '');
+            const pHex = (p.instanceHex || '').toString().toLowerCase().replace(/^0x/, '');
+            return pInst === cleanPref || pHex === cleanPref;
+          }) || null;
+        }
+        if (!defaultPart) {
+          defaultPart = (sortedParts && sortedParts.length > 0) ? sortedParts[0] : (info.parts && info.parts[0]);
+        }
         const defaultPartIndex = defaultPart ? defaultPart.index : 0;
         currentPartIndex = defaultPartIndex;
 
@@ -16924,6 +17884,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (frontendMeshCache.has(frontendKey) && frontendTexCache.has(frontendKey)) {
       const cachedTex = frontendTexCache.get(frontendKey);
       const maps = cachedTex ? (cachedTex.maps || {}) : {};
+      const hasUnresolvableDiff = (maps && maps.missingDiffuseReason === 'unresolvable') ||
+        (cachedTex && Array.isArray(cachedTex.mapsArray) && cachedTex.mapsArray.some(sm => sm && sm.missingDiffuseReason === 'unresolvable'));
+      if (hasUnresolvableDiff) {
+        if (sub) sub._hasMissingDiffuse = true;
+        if (typeof markMergeItemMissingTexture === 'function') {
+          markMergeItemMissingTexture(idx);
+        }
+      }
       const diffUrl = maps.DiffuseMap && (maps.DiffuseMap.httpUrl || maps.DiffuseMap.url);
       if (diffUrl && !fastImageCache.has(diffUrl)) {
         loadTextureFast(maps.DiffuseMap);
@@ -16956,8 +17924,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (texData && !texData.aborted) {
           setFrontendCache(frontendTexCache, frontendKey, texData, 1000);
 
-          // Preload texture into fastImageCache so Three.js renders immediately without delay
           const maps = texData.maps || {};
+          const hasUnresolvableDiff = (maps && maps.missingDiffuseReason === 'unresolvable') ||
+            (Array.isArray(texData.mapsArray) && texData.mapsArray.some(sm => sm && sm.missingDiffuseReason === 'unresolvable'));
+          if (hasUnresolvableDiff) {
+            if (sub) sub._hasMissingDiffuse = true;
+            if (typeof markMergeItemMissingTexture === 'function') {
+              markMergeItemMissingTexture(idx);
+            }
+          }
+
+          // Preload texture into fastImageCache so Three.js renders immediately without delay
           if (maps.DiffuseMap && maps.DiffuseMap.url) {
             loadTextureFast(maps.DiffuseMap);
           }
@@ -17257,6 +18234,10 @@ document.addEventListener('DOMContentLoaded', () => {
       targetMergeZ = 10000045;
     }
     modal.style.zIndex = String(targetMergeZ);
+    const gcModalEl = document.getElementById('gameCatalogModal');
+    if (gcModalEl && gcModalEl.style.display && gcModalEl.style.display !== 'none' && typeof bringModalToFront === 'function') {
+      bringModalToFront(modal);
+    }
     if (container && canvasContainer && canvasContainer.parentElement !== container) {
       container.appendChild(canvasContainer);
       if (sidebar) container.appendChild(sidebar);
@@ -17564,11 +18545,17 @@ document.addEventListener('DOMContentLoaded', () => {
           : (showSwatches ? `<span>🎨 ${window.t ? window.t('card.swatches_count', { count: swCount }) : (swCount + ' расцветок')}</span>` : ''));
 
       const delModTitle = window.t ? window.t('modal_merge_viewer.btn_del_submod_title') : 'Удалить мод из пака';
+      const missingTexTip = window.t ? window.t('viewer3d.missing_texture_tooltip') : 'Отсутствует Diffuse-текстура (в игре отображается бело-красной сеткой со знаками вопроса)';
+      const missingTexBadge = sub._hasMissingDiffuse ? `<span class="merge-missing-tex-badge" title="${missingTexTip}">!</span>` : '';
+      if (sub._hasMissingDiffuse) {
+        item.classList.add('is-missing-texture');
+      }
 
       item.innerHTML = `
         <div class="mod-name" style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${sub.name}">${sub.name}</div>
         <div class="mod-meta" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
           ${metaHtml}
+          ${missingTexBadge}
           <span class="merge-item-type-badge ${typeClass}">${typeLabel}</span>
           <button class="btn-delete-mod" title="${delModTitle}" style="display: ${displayTrash};">🗑️</button>
           <input type="checkbox" class="mod-edit-checkbox" style="display: ${displayCheck}; margin: 0; cursor: pointer; width: 16px; height: 16px;" ${isChecked}>
@@ -17736,6 +18723,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (modalModTitle) {
           modalModTitle.textContent = sub.name;
+        }
+        {
+          const btnS4SEl = document.getElementById('btnOpenInS4S');
+          if (btnS4SEl) btnS4SEl.style.display = 'inline-flex';
+          const btnModChkEl = document.getElementById('btnOpenModCheckFrom3D');
+          if (btnModChkEl) btnModChkEl.style.display = 'inline-flex';
+          const subRc = (sub && sub.resourceCounts) || {};
+          const isSubObj = sub.modType === 'object' || sub.modType === 'wall' || sub.modType === 'floor' || !!sub.objectMetadata;
+          const subGeom = (subRc.GEOM !== undefined) ? subRc.GEOM : 0;
+          const subCas = (subRc.CASP !== undefined)
+            ? subRc.CASP
+            : (!isSubObj && Array.isArray(sub.parts) ? sub.parts.length : 0);
+          const subEntries = Number(sub.totalEntries) || (Array.isArray(sub.keys) ? sub.keys.length : 0);
+          const subBytes = Number(sub.size) || 0;
+          if (modalGeomCount && (sub.resourceCounts || subBytes > 0)) modalGeomCount.textContent = subGeom;
+          if (modalCasCount && (sub.resourceCounts || subBytes > 0)) modalCasCount.textContent = subCas;
+          if (modalTotalEntries && subEntries > 0) modalTotalEntries.textContent = subEntries;
+          if (modalFileSize && subBytes > 0) modalFileSize.textContent = formatSidebarFileSize(subBytes);
         }
 
         const btnEditCasTagsEl = document.getElementById('btnEditCasTags');
@@ -18347,7 +19352,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (typeof modalGeomCount !== 'undefined' && modalGeomCount) modalGeomCount.textContent = geomCount;
                     if (typeof modalCasCount !== 'undefined' && modalCasCount) modalCasCount.textContent = newInfo.partCount || 0;
                     if (typeof modalTotalEntries !== 'undefined' && modalTotalEntries) modalTotalEntries.textContent = newInfo.totalEntries;
-                    if (typeof modalFileSize !== 'undefined' && modalFileSize) modalFileSize.textContent = `${(newInfo.size / (1024 * 1024)).toFixed(2)} MB`;
+                    if (typeof modalFileSize !== 'undefined' && modalFileSize) modalFileSize.textContent = formatSidebarFileSize(newInfo.size);
 
                     const finalDeletedIdx = deletedIdx >= 0 ? deletedIdx : idx;
                     const targetIdx = Math.max(0, Math.min(finalDeletedIdx, (newInfo.mergeData ? newInfo.mergeData.length - 1 : 0)));
@@ -18590,6 +19595,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
+      const gcModalOpen = document.getElementById('gameCatalogModal');
+      const gcHostEl = document.getElementById('gc3dHost');
+      if (gcModalOpen && gcModalOpen.style.display && gcModalOpen.style.display !== 'none' && gcHostEl && typeof window.dock3DViewportTo === 'function') {
+        window.dock3DViewportTo(gcHostEl);
+        if (typeof window.sync3DSidebarDescUi === 'function') window.sync3DSidebarDescUi(true);
+      }
+
       const isNoViewportView = Boolean(
         currentRelPath && (
           currentRelPath === '__tray__' ||
@@ -18646,7 +19658,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (modalGeomCount) modalGeomCount.textContent = geomCount;
           if (modalCasCount) modalCasCount.textContent = currentPackageInfo.partCount || 0;
           if (modalTotalEntries) modalTotalEntries.textContent = currentPackageInfo.totalEntries || 0;
-          if (modalFileSize) modalFileSize.textContent = currentPackageInfo.size ? `${(currentPackageInfo.size / (1024 * 1024)).toFixed(2)} MB` : '0 MB';
+          if (modalFileSize) modalFileSize.textContent = formatSidebarFileSize(currentPackageInfo.size);
 
           // Re-render swatches and badges for the main package
           renderPartSwatches(currentPackageInfo, relPath);
@@ -18705,7 +19717,11 @@ document.addEventListener('DOMContentLoaded', () => {
           const hudVert = document.getElementById('hudVertices');
           if (hudVert) hudVert.textContent = window.t ? window.t('viewer3d.hud_vert_val', { count: 0 }) : 'Вершин: 0';
           const hudRes = document.getElementById('hudRes');
-          if (hudRes) hudRes.textContent = window.t ? window.t('viewer3d.hud_tex_val', { res: 'N/A' }) : 'Текстура: N/A';
+          if (hudRes) {
+            hudRes.classList.remove('hud-missing-texture');
+            hudRes.title = '';
+            hudRes.textContent = window.t ? window.t('viewer3d.hud_tex_val', { res: 'N/A' }) : 'Текстура: N/A';
+          }
           if (modalSwatches) modalSwatches.innerHTML = '';
         }
       }
@@ -18868,6 +19884,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function getSortedPartsWithThumbsFirst(partsList) {
     if (!partsList || !partsList.length) return [];
+    const hasSwatchOrder = partsList.some(p => p && typeof p.swatchOrder === 'number');
+    if (hasSwatchOrder) {
+      return partsList.slice().sort((a, b) => {
+        const ao = (a && typeof a.swatchOrder === 'number') ? a.swatchOrder : 0xFFFF;
+        const bo = (b && typeof b.swatchOrder === 'number') ? b.swatchOrder : 0xFFFF;
+        if (ao !== bo) return ao - bo;
+        const ae = a && a.hasEmbeddedThumb ? 1 : 0;
+        const be = b && b.hasEmbeddedThumb ? 1 : 0;
+        if (ae !== be) return be - ae;
+        return (a.index || 0) - (b.index || 0);
+      });
+    }
     return partsList.slice().sort((a, b) => {
       const aThumb = a && a.hasThumbnail ? 1 : 0;
       const bThumb = b && b.hasThumbnail ? 1 : 0;
@@ -19003,7 +20031,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  function computeMapShiftOffsets(dImg, mapImg, fixMode, bodyTypeName) {
+  function computeMapShiftOffsets(dImg, mapImg, fixMode, bodyTypeName, keepNativeScale = false, maxTargetW = 0) {
     if (!mapImg) return null;
     const mw = mapImg.width;
     const mh = mapImg.height;
@@ -19011,7 +20039,38 @@ document.addEventListener('DOMContentLoaded', () => {
     const dh = (dImg && dImg.height) ? dImg.height : mh;
 
     if (fixMode === 'none' || !dImg) {
-      return { targetW: mw, targetH: mh, drawX: 0, drawY: 0, drawW: mw, drawH: mh, isNone: true };
+      const capW = (keepNativeScale && maxTargetW > 0 && mw > maxTargetW) ? maxTargetW : mw;
+      const capH = (capW !== mw) ? Math.max(1, Math.round(mh * (capW / mw))) : mh;
+      return { targetW: capW, targetH: capH, drawX: 0, drawY: 0, drawW: capW, drawH: capH, isNone: (capW === mw) };
+    }
+
+    let isShiftUp = false;
+    if (fixMode === 'top' || fixMode === 'scale_and_top') {
+      isShiftUp = true;
+    } else if (fixMode === 'bottom' || fixMode === 'bottom_quarter') {
+      isShiftUp = false;
+    } else {
+      const bt = (bodyTypeName || '').toLowerCase();
+      isShiftUp = /hair|earring|pierc|neck|glass|hat|lipring|nosering|browring|head/i.test(bt);
+    }
+
+    if (keepNativeScale) {
+      const targetW = Math.max(1, (maxTargetW > 0) ? Math.min(mw, maxTargetW) : mw);
+      const drawW = targetW;
+      const drawH = Math.max(1, Math.round(mh * (targetW / mw)));
+      const targetH = Math.max(drawH, Math.round(targetW * (dh / dw)));
+      const drawY = (fixMode === 'scale_to_diffuse')
+        ? 0
+        : (isShiftUp ? 0 : Math.max(0, targetH - drawH));
+      return {
+        targetW: targetW,
+        targetH: targetH,
+        drawX: 0,
+        drawY: drawY,
+        drawW: drawW,
+        drawH: (fixMode === 'scale_to_diffuse') ? targetH : drawH,
+        isNone: false
+      };
     }
 
     if (fixMode === 'scale_to_diffuse') {
@@ -19020,25 +20079,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const scale = dw / mw;
     const scaledH = mh * scale;
-
-    let isShiftUp = false;
-
-    if (fixMode === 'top' || fixMode === 'scale_and_top') {
-      isShiftUp = true;
-    } else if (fixMode === 'bottom' || fixMode === 'bottom_quarter') {
-      isShiftUp = false;
-    } else {
-      // 'auto' mode:
-      // Special categories: Прическа, серьги, пирсинг, ожерелье, очки, шляпа
-      const bt = (bodyTypeName || '').toLowerCase();
-      const isSpecial = /hair|earring|pierc|neck|glass|hat|lipring|nosering|browring|head/i.test(bt);
-
-      if (isSpecial) {
-        isShiftUp = true;
-      } else {
-        isShiftUp = false;
-      }
-    }
 
     let drawY = 0;
     if (isShiftUp) {
@@ -19066,9 +20106,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const fixMode = customFixMode || (fixSelect ? fixSelect.value : 'auto');
     const bt = (mat && mat.userData && mat.userData.bodyTypeName || '').toLowerCase();
 
-    const offsets = computeMapShiftOffsets(dImg, specImg, fixMode, bt);
+    const offsets = computeMapShiftOffsets(dImg, specImg, fixMode, bt, true, 1024);
     const targetW = offsets.targetW;
     const targetH = offsets.targetH;
+
+    const specKey = specImg._srcUrl || specImg.src || `${specImg.width}x${specImg.height}`;
+    const maskKey = maskImg ? (maskImg._srcUrl || maskImg.src || `${maskImg.width}x${maskImg.height}`) : '';
+    const pbrCacheKey = `${specKey}|${maskKey}|${fixMode}|${targetW}x${targetH}_${offsets.drawY}_${offsets.drawH}`;
+    if (pbrSpecularTexCache.has(pbrCacheKey)) {
+      return pbrSpecularTexCache.get(pbrCacheKey);
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = targetW;
@@ -19090,8 +20137,16 @@ document.addEventListener('DOMContentLoaded', () => {
       mCanvas.width = targetW;
       mCanvas.height = targetH;
       const mCtx = mCanvas.getContext('2d');
-      const maskOffsets = computeMapShiftOffsets(dImg, maskImg, fixMode, bt);
-      mCtx.drawImage(maskImg, maskOffsets.drawX, maskOffsets.drawY, maskOffsets.drawW, maskOffsets.drawH);
+      const mScale = targetW / (maskImg.width || targetW);
+      const mDrawH = (fixMode === 'scale_to_diffuse' || fixMode === 'none')
+        ? targetH
+        : Math.max(1, Math.round((maskImg.height || targetH) * mScale));
+      const mShiftUp = (fixMode === 'top' || fixMode === 'scale_and_top')
+        || (fixMode !== 'bottom' && fixMode !== 'bottom_quarter' && /hair|earring|pierc|neck|glass|hat|lipring|nosering|browring|head/i.test(bt));
+      const mDrawY = (fixMode === 'scale_to_diffuse' || fixMode === 'none')
+        ? 0
+        : (mShiftUp ? 0 : Math.max(0, targetH - mDrawH));
+      mCtx.drawImage(maskImg, 0, mDrawY, targetW, mDrawH);
       maskData = mCtx.getImageData(0, 0, targetW, targetH).data;
     }
 
@@ -19129,6 +20184,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pbrTex.wrapT = THREE.RepeatWrapping;
     pbrTex.encoding = THREE.LinearEncoding;
     pbrTex.needsUpdate = true;
+    pbrSpecularTexCache.set(pbrCacheKey, pbrTex);
     return pbrTex;
   }
 
@@ -19144,7 +20200,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const dImg = mat.map ? mat.map.image : null;
         const origImg = mat.userData.originalRoughnessImg;
         const bt = (mat.userData.bodyTypeName || '').toLowerCase();
-        const offsets = computeMapShiftOffsets(dImg, origImg, fixMode, bt);
+        const offsets = computeMapShiftOffsets(dImg, origImg, fixMode, bt, true);
         const cacheKey = `${fixMode}_${offsets ? `${offsets.targetW}x${offsets.targetH}_${offsets.drawX}_${offsets.drawY}_${offsets.drawW}_${offsets.drawH}` : 'none'}`;
 
         if (cacheKey !== mat.userData.currentRoughnessFixMode || !mat.userData.roughnessMap) {
@@ -19219,13 +20275,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const dImg = mat.map ? mat.map.image : null;
       const bt = (mat.userData.bodyTypeName || '').toLowerCase();
 
-      const offsets = computeMapShiftOffsets(dImg, origImg, fixMode, bt);
+      const offsets = computeMapShiftOffsets(dImg, origImg, fixMode, bt, true);
       const cacheKey = `${fixMode}_${offsets ? `${offsets.targetW}x${offsets.targetH}_${offsets.drawX}_${offsets.drawY}_${offsets.drawW}_${offsets.drawH}` : 'none'}`;
 
       if (cacheKey !== mat.userData.currentNormalFixMode) {
         mat.userData.currentNormalFixMode = cacheKey;
+        const canUseDirect = offsets.isNone || (
+          offsets.drawX === 0 && offsets.drawY === 0 &&
+          offsets.drawW === origImg.width && offsets.drawH === origImg.height &&
+          offsets.targetW === origImg.width && offsets.targetH === origImg.height
+        );
 
-        if (offsets.isNone) {
+        if (canUseDirect) {
           const newTex = new THREE.Texture(origImg);
           newTex.flipY = true;
           newTex.generateMipmaps = true;
@@ -19379,9 +20440,137 @@ document.addEventListener('DOMContentLoaded', () => {
     return tex;
   }
 
+  let viewerMissingDiffuseCasTex = null;
+  let viewerMissingDiffuseObjTex = null;
+  let viewerMissingDiffuseCanvas = null;
+
+  /** Returns cached Sims-4-style red-and-white '?' checkerboard texture for 3D viewer. */
+  function getViewerMissingDiffuseTexture(isObject = false) {
+    if (isObject && viewerMissingDiffuseObjTex) return viewerMissingDiffuseObjTex;
+    if (!isObject && viewerMissingDiffuseCasTex) return viewerMissingDiffuseCasTex;
+
+    if (!viewerMissingDiffuseCanvas) {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const grid = 4;
+        const cell = size / grid;
+        for (let r = 0; r < grid; r++) {
+          for (let c = 0; c < grid; c++) {
+            const isRed = (r + c) % 2 === 1;
+            ctx.fillStyle = isRed ? '#dc2626' : '#ffffff';
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+            ctx.strokeStyle = '#b91c1c';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(c * cell + 1.5, r * cell + 1.5, cell - 3, cell - 3);
+            ctx.fillStyle = isRed ? '#ffffff' : '#dc2626';
+            ctx.font = `900 ${Math.round(cell * 0.62)}px "Segoe UI", Arial, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('?', c * cell + cell / 2, r * cell + cell / 2 + 4);
+          }
+        }
+      }
+      viewerMissingDiffuseCanvas = canvas;
+    }
+
+    const tex = new THREE.CanvasTexture(viewerMissingDiffuseCanvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    if (isObject) {
+      tex.repeat.set(4, 4);
+    } else {
+      tex.repeat.set(8, 16);
+    }
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+    if (renderer && renderer.capabilities) {
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    }
+    tex.needsUpdate = true;
+
+    if (isObject) {
+      viewerMissingDiffuseObjTex = tex;
+    } else {
+      viewerMissingDiffuseCasTex = tex;
+    }
+    return tex;
+  }
+
+  function markMergeItemMissingTexture(subIdx) {
+    if (subIdx === null || subIdx === undefined || Number(subIdx) < 0) return;
+    if (currentPackageInfo && currentPackageInfo.mergeData && currentPackageInfo.mergeData[subIdx]) {
+      currentPackageInfo.mergeData[subIdx]._hasMissingDiffuse = true;
+    }
+    const itemEl = document.querySelector(`.merge-mod-item[data-sub-index="${subIdx}"]`);
+    if (!itemEl) return;
+    itemEl.classList.add('is-missing-texture');
+    const metaEl = itemEl.querySelector('.mod-meta');
+    if (metaEl && !metaEl.querySelector('.merge-missing-tex-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'merge-missing-tex-badge';
+      badge.title = window.t ? window.t('viewer3d.missing_texture_tooltip') : 'Отсутствует Diffuse-текстура (в игре отображается бело-красной сеткой со знаками вопроса)';
+      badge.textContent = '!';
+      const typeBadge = metaEl.querySelector('.merge-item-type-badge');
+      if (typeBadge) {
+        metaEl.insertBefore(badge, typeBadge);
+      } else {
+        metaEl.appendChild(badge);
+      }
+    }
+  }
+
+  function markSwatchMissingTexture(partIdx) {
+    if (partIdx === null || partIdx === undefined) return;
+    const card = document.getElementById(`swatch-${partIdx}`);
+    if (!card) return;
+    card.classList.add('is-missing-texture');
+    if (!card.querySelector('.swatch-missing-tex-badge')) {
+      const badge = document.createElement('span');
+      badge.className = 'swatch-missing-tex-badge';
+      badge.title = window.t ? window.t('viewer3d.missing_texture_tooltip') : 'Отсутствует Diffuse-текстура (в игре отображается бело-красной сеткой со знаками вопроса)';
+      badge.textContent = '!';
+      card.appendChild(badge);
+    }
+  }
+
+  function set3DMissingTextureIndicator(isMissing, reason = '', partIdx = currentPartIndex, subIdx = currentMergedSubIndex) {
+    const hudRes = document.getElementById('hudRes');
+    if (!isMissing) {
+      if (hudRes) {
+        hudRes.classList.remove('hud-missing-texture');
+        hudRes.title = '';
+      }
+      return;
+    }
+    const tip = window.t ? window.t('viewer3d.missing_texture_tooltip') : 'Отсутствует Diffuse-текстура (в игре отображается бело-красной сеткой со знаками вопроса)';
+    const msg = (reason === 'unresolvable')
+      ? (window.t ? window.t('viewer3d.hud_tex_missing_unresolvable') : 'Нет Diffuse-текстуры (файл отсутствует)')
+      : (window.t ? window.t('viewer3d.hud_tex_missing') : 'Нет Diffuse-текстуры');
+    if (hudRes) {
+      hudRes.classList.add('hud-missing-texture');
+      hudRes.textContent = `! ${msg}`;
+      hudRes.title = tip;
+    }
+    markSwatchMissingTexture(partIdx);
+    if (subIdx !== null && subIdx !== undefined) {
+      markMergeItemMissingTexture(subIdx);
+    }
+  }
+
   function loadTextureFast(texObj, cb) {
     if (!texObj || !texObj.url) { if (cb) cb(null); return; }
     const primaryUrl = texObj.url;
+
+    if (negativeTextureUrlCache.has(primaryUrl)) {
+      if (cb) cb(null);
+      return;
+    }
 
     if (fastImageCache.has(primaryUrl)) {
       const cached = fastImageCache.get(primaryUrl);
@@ -19429,6 +20618,41 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const isApiTexture = (primaryUrl.startsWith('/api/package/texture_raw') || primaryUrl.startsWith('/api/texture/'));
+    if (isApiTexture && typeof createImageBitmap === 'function') {
+      (async () => {
+        try {
+          const resp = await fetch(primaryUrl);
+          if (resp.status === 404 || resp.status === 204 || !resp.ok) {
+            if (resp.status === 404 || resp.status === 204 || resp.headers.get('X-Texture-Blank') === '1') {
+              markNegativeTextureUrl(primaryUrl);
+            }
+            notifyAll(null);
+            return;
+          }
+          const isBlank = resp.headers.get('X-Texture-Blank') === '1';
+          const blob = await resp.blob();
+          const bitmap = (blob && blob.size > 0) ? await createImageBitmap(blob) : null;
+          if (!bitmap) {
+            if (isBlank) markNegativeTextureUrl(primaryUrl);
+            notifyAll(null);
+            return;
+          }
+          bitmap._srcUrl = primaryUrl;
+          const tex = new THREE.Texture(bitmap);
+          tex.userData = { sourceUrl: primaryUrl, isBlank: isBlank };
+          tex.needsUpdate = true;
+          if (bitmap.width > 4 && bitmap.height > 4) {
+            fastImageCache.set(primaryUrl, tex);
+          }
+          notifyAll(tex);
+        } catch (err) {
+          notifyAll(null);
+        }
+      })();
+      return;
+    }
+
     const loader = new THREE.TextureLoader();
     const tryLoad = (isRetry = false) => {
       loader.load(primaryUrl, (tex) => {
@@ -19439,6 +20663,7 @@ document.addEventListener('DOMContentLoaded', () => {
           || (tex && tex.source && tex.source.data && (tex.source.data.naturalHeight || tex.source.data.height))
           || 0;
         if (tex && natW > 4 && natH > 4) {
+          tex.userData = { sourceUrl: primaryUrl };
           tex.needsUpdate = true;
           fastImageCache.set(primaryUrl, tex);
           notifyAll(tex);
@@ -19513,7 +20738,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const modPathLower = (active3DPath || '').toLowerCase();
     const isFeet = bt.includes('feet') || bt.includes('barefoot') || /feet|barefoot|toes|ступн|ног|стоп/i.test(modPathLower) || (partInfo && ((partInfo.name || '').toLowerCase().includes('feet') || (partInfo.name || '').toLowerCase().includes('barefoot')));
 
-    const isClothing = !isObjectMesh && !isAccessory && !isFeet && !isSkinShader && (
+    const isClothingSlot = !isObjectMesh && !isAccessory && !isFeet && (
       bt === 'top' || bt.startsWith('top_') || bt.includes('upper') || bt.includes('shoes') ||
       bt === 'body' || bt.includes('outfit') || bt.includes('dress') || bt.includes('jacket') ||
       bt.includes('pants') || bt.includes('skirt') || bt.includes('shirt') || bt.includes('suit') ||
@@ -19523,9 +20748,38 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const isSkinComposition = !isWings && partInfo && (partInfo.compositionMethod === 3 || partInfo.compositionMethod === 1);
     const isSkinBodyType = !isWings && (bt.includes('occultbrow') || bt.includes('skindetail') || bt.includes('skin_detail') || bt.includes('ear') || bt.includes('feet') || bt.includes('barefoot'));
-    const isSkinMesh = !isObjectMesh && !isGlass && !isWings && (isSkinShader || isFeet || (!isClothing && (isSkinComposition || isSkinBodyType)));
+    const isExplicitNudeOrAnat = bt === 'head' || isFeet || isSkinBodyType || isSkinComposition ||
+      /_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes)/i.test(modPathLower + ' ' + ((partInfo && partInfo.name) || '').toLowerCase());
+    const isClothing = isClothingSlot && !isExplicitNudeOrAnat;
+    const isSkinMesh = !isObjectMesh && !isGlass && !isWings && (isExplicitNudeOrAnat || (!isClothingSlot && isSkinShader));
+    const isMirror = Boolean(mat.userData && mat.userData.isMirror);
+    const missingReason = (maps && maps.missingDiffuseReason) || ((maps && maps.missingDiffuse) ? 'none' : '');
+    const targetPartIdx = (partInfo && partInfo.index !== undefined) ? partInfo.index : currentPartIndex;
+
+    const hasAnyMissingDiffuseOnCurrentMesh = () => {
+      if (!currentMesh || !currentMesh.material) return false;
+      const allMats = Array.isArray(currentMesh.material) ? currentMesh.material : [currentMesh.material];
+      return allMats.some(m => m && m.userData && m.userData.isMissingDiffuseApplied === true);
+    };
+
+    const applyMissingGridToMaterial = (reason) => {
+      mat.map = getViewerMissingDiffuseTexture(isObjectMesh);
+      mat.color.setHex(0xFFFFFF);
+      mat.roughness = 0.65;
+      mat.metalness = 0.0;
+      mat.transparent = isTransparentMode;
+      mat.depthWrite = !isTransparentMode;
+      mat.opacity = 1.0 * transparentOpacity;
+      mat.alphaTest = 0.0;
+      mat.side = THREE.DoubleSide;
+      mat.userData = mat.userData || {};
+      mat.userData.isMissingDiffuseApplied = true;
+      mat.needsUpdate = true;
+      set3DMissingTextureIndicator(true, reason, targetPartIdx, currentMergedSubIndex);
+    };
 
     // ШАГ 1: ВСЕГДА первым делом загружаем DiffuseMap и моментально накладываем на меш!
+    const hasEmission = Boolean(maps && (maps.hasEmission || (maps.EmissionMap && maps.EmissionMap.url)));
     const applyDiffuseFirst = new Promise(resolve => {
       if (maps.DiffuseMap && maps.DiffuseMap.url) {
         loadTextureFast({ ...maps.DiffuseMap, url: maps.DiffuseMap.url }, async (tex) => {
@@ -19537,19 +20791,15 @@ document.addEventListener('DOMContentLoaded', () => {
             || (tex && tex.source && tex.source.data && (tex.source.data.naturalHeight || tex.source.data.height))
             || 0;
           const isValidDiffuse = !!(tex && texW > 4 && texH > 4);
-          if (hudRes) {
-            if (isValidDiffuse) {
-              hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${texW}x${texH}`;
-            } else if (isSkinMesh) {
-              const skinImg = getFallbackSkinImg();
-              const sw = (skinImg && (skinImg.naturalWidth || skinImg.width)) || 1024;
-              const sh = (skinImg && (skinImg.naturalHeight || skinImg.height)) || 2048;
-              hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${sw}x${sh} (Skin)`;
-            } else {
-              hudRes.textContent = (maps && maps.missingDiffuse)
-                ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
-                : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
+          if (reqId === activeLoadRequestId && isMaterialStillActive(mat) && isValidDiffuse) {
+            mat.userData = mat.userData || {};
+            mat.userData.isMissingDiffuseApplied = false;
+            if (!hasAnyMissingDiffuseOnCurrentMesh()) {
+              set3DMissingTextureIndicator(false);
             }
+          }
+          if (hudRes && isValidDiffuse && !hasAnyMissingDiffuseOnCurrentMesh()) {
+            hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${texW}x${texH}`;
           }
           if (reqId !== activeLoadRequestId || !isMaterialStillActive(mat)) {
             resolve();
@@ -19562,8 +20812,8 @@ document.addEventListener('DOMContentLoaded', () => {
             let activeSkinPath = '';
             let compKey = '';
             if (shouldCompositeSkin) {
-              activeSkinPath = getMannequinSkinUrl(currentGender || 'female');
-              compKey = (tex.source && tex.source.data ? tex.source.data.src : (tex.image.src || tex.uuid)) + '_' + (currentRigId || 'default') + '_' + activeSkinPath;
+              activeSkinPath = (isEyebrowsPart(activePartMeta) && getNoBrowsSkinUrl()) || getMannequinSkinUrl(currentGender || 'female');
+              compKey = ((tex.userData && tex.userData.sourceUrl) || (tex.source && tex.source.data && tex.source.data.src) || (tex.image && (tex.image._srcUrl || tex.image.src)) || tex.uuid) + '_' + (currentRigId || 'default') + '_' + activeSkinPath;
               if (skinCompositeCache.has(compKey)) {
                 finalTex = skinCompositeCache.get(compKey);
               } else {
@@ -19650,51 +20900,66 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             }
           } else {
-            const skinImg = getFallbackSkinImg();
-            if (skinImg && isSkinMesh) {
-              const skinTex = new THREE.Texture(skinImg);
-              skinTex.encoding = THREE.sRGBEncoding;
-              skinTex.flipY = true;
-              const applySkinTex = () => {
-                skinTex.needsUpdate = true;
-                if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
-              };
-              if (skinImg.complete && (skinImg.naturalWidth || skinImg.width) > 4) {
-                applySkinTex();
+            if (!isGlass && !isMirror && !hasEmission && (!isSkinMesh || missingReason === 'unresolvable')) {
+              applyMissingGridToMaterial(missingReason || 'unresolvable');
+            } else {
+              const skinImg = (!hasEmission) ? getFallbackSkinImg() : null;
+              if (skinImg && isSkinMesh) {
+                const skinTex = new THREE.Texture(skinImg);
+                skinTex.encoding = THREE.sRGBEncoding;
+                skinTex.flipY = true;
+                const applySkinTex = () => {
+                  skinTex.needsUpdate = true;
+                  if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+                };
+                if (skinImg.complete && (skinImg.naturalWidth || skinImg.width) > 4) {
+                  applySkinTex();
+                } else {
+                  skinImg.onload = applySkinTex;
+                  if (typeof skinImg.decode === 'function') {
+                    skinImg.decode().then(applySkinTex).catch(() => { });
+                  }
+                }
+                mat.map = configureTexture(skinTex, true);
+                mat.color.setHex(0xFFFFFF);
+                mat.roughness = 0.7;
+                mat.metalness = 0.05;
+                if (hudRes && !hasAnyMissingDiffuseOnCurrentMesh()) {
+                  const sw = skinImg.naturalWidth || skinImg.width || 1024;
+                  const sh = skinImg.naturalHeight || skinImg.height || 2048;
+                  hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${sw}x${sh} (Skin)`;
+                }
               } else {
-                skinImg.onload = applySkinTex;
-                if (typeof skinImg.decode === 'function') {
-                  skinImg.decode().then(applySkinTex).catch(() => { });
+                mat.map = null;
+                const hasColor = partInfo && partInfo.swatchColors && partInfo.swatchColors.length;
+                if (hasColor) {
+                  try { mat.color.setStyle(partInfo.swatchColors[0]); } catch (e) { mat.color.setHex(0xDCDCDC); }
+                } else {
+                  mat.color.setHex(0xDCDCDC);
+                }
+                if (reqId === activeLoadRequestId && isMaterialStillActive(mat) && hasEmission) {
+                  mat.userData = mat.userData || {};
+                  mat.userData.isMissingDiffuseApplied = false;
+                  if (!hasAnyMissingDiffuseOnCurrentMesh()) {
+                    set3DMissingTextureIndicator(false);
+                  }
+                }
+                if (hudRes && !hasAnyMissingDiffuseOnCurrentMesh()) {
+                  if (hasEmission) {
+                    hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ' Emission';
+                  } else {
+                    hudRes.textContent = (maps && maps.missingDiffuse)
+                      ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
+                      : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
+                  }
                 }
               }
-              mat.map = configureTexture(skinTex, true);
-              mat.color.setHex(0xFFFFFF);
-              mat.roughness = 0.7;
-              mat.metalness = 0.05;
-              if (hudRes) {
-                const sw = skinImg.naturalWidth || skinImg.width || 1024;
-                const sh = skinImg.naturalHeight || skinImg.height || 2048;
-                hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${sw}x${sh} (Skin)`;
-              }
-            } else {
-              mat.map = null;
-              const hasColor = partInfo && partInfo.swatchColors && partInfo.swatchColors.length;
-              if (hasColor) {
-                try { mat.color.setStyle(partInfo.swatchColors[0]); } catch (e) { mat.color.setHex(0xDCDCDC); }
-              } else {
-                mat.color.setHex(0xDCDCDC);
-              }
-              if (hudRes) {
-                hudRes.textContent = (maps && maps.missingDiffuse)
-                  ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
-                  : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
-              }
+              mat.transparent = isTransparentMode;
+              mat.depthWrite = !isTransparentMode;
+              mat.opacity = 1.0 * transparentOpacity;
+              mat.alphaTest = isTransparentMode ? 0.05 : 0.0;
+              mat.needsUpdate = true;
             }
-            mat.transparent = isTransparentMode;
-            mat.depthWrite = !isTransparentMode;
-            mat.opacity = 1.0 * transparentOpacity;
-            mat.alphaTest = isTransparentMode ? 0.05 : 0.0;
-            mat.needsUpdate = true;
             if (mat.userData) {
               if (mat.userData.originalNormalImg) {
                 mat.userData.currentNormalFixMode = null;
@@ -19711,51 +20976,66 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       } else {
         const hudRes = document.getElementById('hudRes');
-        const skinImg = getFallbackSkinImg();
-        if (skinImg && isSkinMesh) {
-          const skinTex = new THREE.Texture(skinImg);
-          skinTex.encoding = THREE.sRGBEncoding;
-          skinTex.flipY = true;
-          const applySkinTex = () => {
-            skinTex.needsUpdate = true;
-            if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
-          };
-          if (skinImg.complete && (skinImg.naturalWidth || skinImg.width) > 4) {
-            applySkinTex();
+        if (!isGlass && !isMirror && !hasEmission && (missingReason === 'unresolvable' || !isSkinMesh)) {
+          applyMissingGridToMaterial(missingReason || 'none');
+        } else {
+          const skinImg = (!hasEmission) ? getFallbackSkinImg() : null;
+          if (skinImg && isSkinMesh) {
+            const skinTex = new THREE.Texture(skinImg);
+            skinTex.encoding = THREE.sRGBEncoding;
+            skinTex.flipY = true;
+            const applySkinTex = () => {
+              skinTex.needsUpdate = true;
+              if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+            };
+            if (skinImg.complete && (skinImg.naturalWidth || skinImg.width) > 4) {
+              applySkinTex();
+            } else {
+              skinImg.onload = applySkinTex;
+              if (typeof skinImg.decode === 'function') {
+                skinImg.decode().then(applySkinTex).catch(() => { });
+              }
+            }
+            mat.map = configureTexture(skinTex, true);
+            mat.color.setHex(0xFFFFFF);
+            mat.roughness = 0.7;
+            mat.metalness = 0.05;
+            if (hudRes && !hasAnyMissingDiffuseOnCurrentMesh()) {
+              const sw = skinImg.naturalWidth || skinImg.width || 1024;
+              const sh = skinImg.naturalHeight || skinImg.height || 2048;
+              hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${sw}x${sh} (Skin)`;
+            }
           } else {
-            skinImg.onload = applySkinTex;
-            if (typeof skinImg.decode === 'function') {
-              skinImg.decode().then(applySkinTex).catch(() => { });
+            mat.map = null;
+            const hasColor = partInfo && partInfo.swatchColors && partInfo.swatchColors.length;
+            if (hasColor) {
+              try { mat.color.setStyle(partInfo.swatchColors[0]); } catch (e) { mat.color.setHex(0xDCDCDC); }
+            } else {
+              mat.color.setHex(0xDCDCDC);
+            }
+            if (reqId === activeLoadRequestId && isMaterialStillActive(mat) && hasEmission) {
+              mat.userData = mat.userData || {};
+              mat.userData.isMissingDiffuseApplied = false;
+              if (!hasAnyMissingDiffuseOnCurrentMesh()) {
+                set3DMissingTextureIndicator(false);
+              }
+            }
+            if (hudRes && !hasAnyMissingDiffuseOnCurrentMesh()) {
+              if (hasEmission) {
+                hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ' Emission';
+              } else {
+                hudRes.textContent = (maps && maps.missingDiffuse)
+                  ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
+                  : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
+              }
             }
           }
-          mat.map = configureTexture(skinTex, true);
-          mat.color.setHex(0xFFFFFF);
-          mat.roughness = 0.7;
-          mat.metalness = 0.05;
-          if (hudRes) {
-            const sw = skinImg.naturalWidth || skinImg.width || 1024;
-            const sh = skinImg.naturalHeight || skinImg.height || 2048;
-            hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${sw}x${sh} (Skin)`;
-          }
-        } else {
-          mat.map = null;
-          const hasColor = partInfo && partInfo.swatchColors && partInfo.swatchColors.length;
-          if (hasColor) {
-            try { mat.color.setStyle(partInfo.swatchColors[0]); } catch (e) { mat.color.setHex(0xDCDCDC); }
-          } else {
-            mat.color.setHex(0xDCDCDC);
-          }
-          if (hudRes) {
-            hudRes.textContent = (maps && maps.missingDiffuse)
-              ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
-              : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
-          }
+          mat.transparent = isTransparentMode;
+          mat.depthWrite = !isTransparentMode;
+          mat.opacity = 1.0 * transparentOpacity;
+          mat.alphaTest = 0.0;
+          mat.needsUpdate = true;
         }
-        mat.transparent = isTransparentMode;
-        mat.depthWrite = !isTransparentMode;
-        mat.opacity = 1.0 * transparentOpacity;
-        mat.alphaTest = 0.0;
-        mat.needsUpdate = true;
         if (mat.userData) {
           if (mat.userData.originalNormalImg) {
             mat.userData.currentNormalFixMode = null;
@@ -19960,31 +21240,97 @@ document.addEventListener('DOMContentLoaded', () => {
     skinImagesCache[path] = img;
     return img;
   }
-  preloadSkinImage('/rig/skin/HumanSkinFemale.png');
-  preloadSkinImage('/rig/skin/HumanSkinMale.png');
-  preloadSkinImage('/rig/skin/HumanSkinFemale_Nude.png');
-  preloadSkinImage('/rig/skin/HumanSkinMale_Nude.png');
-  preloadSkinImage('/rig/skin/ToddlerSkin.png');
-  preloadSkinImage('/rig/skin/ChildSkin.png');
-  preloadSkinImage('/rig/skin/CatSkin.png');
-  preloadSkinImage('/rig/skin/DogSkin.png');
-  preloadSkinImage('/rig/skin/FoxSkin.png');
-  preloadSkinImage('/rig/skin/HorseSkin.png');
+  preloadSkinImage('/rig/skin/HumanSkinFemale.webp');
+  preloadSkinImage('/rig/skin/HumanSkinMale.webp');
+  preloadSkinImage('/rig/skin/HumanSkinFemale_Nude.webp');
+  preloadSkinImage('/rig/skin/HumanSkinMale_Nude.webp');
+  preloadSkinImage('/rig/skin/ToddlerSkin.webp');
+  preloadSkinImage('/rig/skin/ChildSkin.webp');
+  preloadSkinImage('/rig/skin/CatSkin.webp');
+  preloadSkinImage('/rig/skin/DogSkin.webp');
+  preloadSkinImage('/rig/skin/FoxSkin.webp');
+  preloadSkinImage('/rig/skin/HorseSkin.webp');
+  preloadSkinImage('/rig/skin/HumanSkinFemale_nobrows.webp');
+  preloadSkinImage('/rig/skin/HumanSkinMale_nobrows.webp');
+  preloadSkinImage('/rig/skin/ChildSkin_nobrows.webp');
+  preloadSkinImage('/rig/skin/ToddlerSkin_nobrows.webp');
+
+  function isEyebrowsPart(part) {
+    if (!part) return false;
+    if (Number(part.bodyType) === 34) return true;
+    const btName = String(part.bodyTypeName || part.body_type_name || '').toLowerCase();
+    return btName === 'eyebrows' || btName === 'eyebrow';
+  }
+
+  function getNoBrowsSkinUrl() {
+    const rid = String(currentRigId || '').toLowerCase();
+    if (rid === 'cu') return '/rig/skin/ChildSkin_nobrows.webp';
+    if (rid === 'pu' || rid === 'iu') return '/rig/skin/ToddlerSkin_nobrows.webp';
+    if (rid && rid !== 'ym' && rid !== 'yf') return null;
+    const isMale = (rid === 'ym' || currentGender === 'male' || currentGender === 'Male');
+    return isMale ? '/rig/skin/HumanSkinMale_nobrows.webp' : '/rig/skin/HumanSkinFemale_nobrows.webp';
+  }
+
+  const noBrowsTexCache = {};
+  function applyMannequinNoBrowsSkin(enable) {
+    if (!mannequinGroup) return;
+    const recipients = getOverlayRecipients();
+    if (!recipients || !recipients.length) return;
+    const nbUrl = enable ? getNoBrowsSkinUrl() : null;
+    if (enable && nbUrl) {
+      const cacheKey = `${nbUrl}::${currentRigKind || 'glb'}`;
+      let nbTex = noBrowsTexCache[cacheKey];
+      if (!nbTex) {
+        nbTex = new THREE.TextureLoader().load(nbUrl, () => {
+          if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+        });
+        nbTex.encoding = THREE.sRGBEncoding;
+        nbTex.flipY = (currentRigKind === 'json');
+        nbTex.userData = { isNoBrowsSkin: true };
+        noBrowsTexCache[cacheKey] = nbTex;
+      }
+      recipients.forEach(target => {
+        const mats = Array.isArray(target.mesh.material) ? target.mesh.material : [target.mesh.material];
+        mats.forEach(mat => {
+          if (!mat) return;
+          if (mat.map !== nbTex) {
+            mat.map = nbTex;
+            mat.needsUpdate = true;
+          }
+        });
+      });
+    } else {
+      recipients.forEach(target => {
+        const origMap = target.mesh && target.mesh.userData ? target.mesh.userData.originalMap : null;
+        if (!origMap) return;
+        const mats = Array.isArray(target.mesh.material) ? target.mesh.material : [target.mesh.material];
+        mats.forEach(mat => {
+          if (mat && mat.map && mat.map.userData && mat.map.userData.isNoBrowsSkin) {
+            mat.map = origMap;
+            mat.needsUpdate = true;
+          }
+        });
+      });
+    }
+    if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+  }
 
   function getFallbackSkinImg() {
-    let path = getMannequinSkinUrl(currentGender || 'female');
+    let path = (isEyebrowsPart(activePartMeta) && getNoBrowsSkinUrl()) || getMannequinSkinUrl(currentGender || 'female');
     if (currentRigId && currentRigId !== 'ym' && currentRigId !== 'yf') {
       if (rigManifest && rigManifest.rigs) {
         const entry = rigManifest.rigs.find(r => r.id === currentRigId);
-        if (entry && entry.skin) path = '/' + entry.skin;
+        if (entry && entry.skin) {
+          path = (isEyebrowsPart(activePartMeta) && getNoBrowsSkinUrl()) || ('/' + entry.skin);
+        }
       }
     }
     if (!skinImagesCache[path]) {
       preloadSkinImage(path);
     }
     const isMale = (currentGender === 'male' || currentGender === 'ym' || currentGender === 'Male');
-    const fallbackPath = isMale ? '/rig/skin/HumanSkinMale.png' : '/rig/skin/HumanSkinFemale.png';
-    return skinImagesCache[path] || skinImagesCache[fallbackPath] || skinImagesCache['/rig/skin/HumanSkinFemale.png'] || preloadSkinImage(path);
+    const fallbackPath = isMale ? '/rig/skin/HumanSkinMale.webp' : '/rig/skin/HumanSkinFemale.webp';
+    return skinImagesCache[path] || skinImagesCache[fallbackPath] || skinImagesCache['/rig/skin/HumanSkinFemale.webp'] || preloadSkinImage(path);
   }
   window.getFallbackSkinImg = getFallbackSkinImg;
 
@@ -20114,32 +21460,29 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
 
-  function applyTextureToMannequin(texUrl, overlayInfo) {
+  function applyTextureToMannequin(texUrl, overlayInfo, fallbackUrl = null) {
     pendingMannequinTexture = texUrl;
     if (!texUrl || !mannequinGroup) return;
 
     const requestId = ++overlayRequestId;
     let overlayRetryCount = 2;
+    let usedFallback = false;
 
-    const overlayImg = new Image();
-    if (!texUrl.startsWith('blob:') && !texUrl.startsWith('data:')) {
-      overlayImg.crossOrigin = 'anonymous';
-    }
-    overlayImg.onload = () => {
+    const handleLoadedOverlay = (overlayImg) => {
       if (requestId !== overlayRequestId) return;
       if (!mannequinGroup) return;
 
-      const w = overlayImg.naturalWidth || overlayImg.width || 0;
-      const h = overlayImg.naturalHeight || overlayImg.height || 0;
+      const w = overlayImg ? (overlayImg.naturalWidth || overlayImg.width || 0) : 0;
+      const h = overlayImg ? (overlayImg.naturalHeight || overlayImg.height || 0) : 0;
 
       // Если пришел 1x1 или поврежденный оверлей, не портим манекен и повторяем попытку
       if (w <= 4 || h <= 4) {
-        if (overlayRetryCount > 0) {
+        if (!texUrl.startsWith('/api/') && overlayRetryCount > 0) {
           overlayRetryCount--;
           setTimeout(() => {
             if (requestId === overlayRequestId) {
               const sep = texUrl.includes('?') ? '&' : '?';
-              overlayImg.src = texUrl + sep + '_retry=' + (2 - overlayRetryCount);
+              loadOverlay(texUrl + sep + '_retry=' + (2 - overlayRetryCount));
             }
           }, 350);
           return;
@@ -20184,10 +21527,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
       activeOverlayDrawStates = [];
       let resumed = false;
+      const nbBaseUrl = isEyebrowsPart(activePartMeta) ? getNoBrowsSkinUrl() : null;
+      const nbBaseImgEl = nbBaseUrl ? preloadSkinImage(nbBaseUrl) : null;
+      if (nbBaseImgEl && !usableImage(nbBaseImgEl)) {
+        nbBaseImgEl.addEventListener('load', () => {
+          if (requestId !== overlayRequestId) return;
+          const loadedImg = usableImage(nbBaseImgEl);
+          if (!loadedImg) return;
+          activeOverlayDrawStates.forEach(st => { st.baseImg = loadedImg; });
+          redrawMannequinOverlay();
+        }, { once: true });
+      }
       recipients.forEach(target => {
         const mats = Array.isArray(target.mesh.material) ? target.mesh.material : [target.mesh.material];
         const baseMap = target.mesh.userData.originalMap || (mats[0] && mats[0].map);
-        const baseImg = usableImage(baseMap && baseMap.image);
+        const baseImg = nbBaseUrl ? usableImage(nbBaseImgEl) : usableImage(baseMap && baseMap.image);
 
         const canvas = document.createElement('canvas');
         canvas.width = w;
@@ -20222,27 +21576,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
       redrawMannequinOverlay();
     };
-    overlayImg.onerror = () => {
+
+    const handleOverlayError = () => {
       if (requestId !== overlayRequestId) return;
-      if (overlayRetryCount > 0) {
+      if (fallbackUrl && !usedFallback) {
+        usedFallback = true;
+        texUrl = fallbackUrl;
+        pendingMannequinTexture = fallbackUrl;
+        overlayRetryCount = 1;
+        applyTextureToOverlayPlane(fallbackUrl);
+        loadOverlay(fallbackUrl);
+        return;
+      }
+      if (!texUrl.startsWith('/api/') && overlayRetryCount > 0) {
         overlayRetryCount--;
         setTimeout(() => {
           if (requestId === overlayRequestId) {
             const sep = texUrl.includes('?') ? '&' : '?';
-            overlayImg.src = texUrl + sep + '_retry=' + (2 - overlayRetryCount);
+            loadOverlay(texUrl + sep + '_retry=' + (2 - overlayRetryCount));
           }
         }, 1200);
         return;
       }
       setOverlayStatus(window.t ? window.t('viewer3d.overlay_err_tex') : 'Не удалось загрузить текстуру для 3D-предпросмотра.');
-      const hudRes = document.getElementById('hudRes');
-      if (hudRes) {
-        hudRes.textContent = window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет';
-      }
+      applyMissingDiffuseToOverlayPlane();
+      set3DMissingTextureIndicator(true, 'unresolvable', currentPartIndex, currentMergedSubIndex);
       const viewportLoader = document.getElementById('viewportLoadingOverlay');
       if (viewportLoader) viewportLoader.style.display = 'none';
     };
-    overlayImg.src = texUrl;
+
+    const loadOverlay = (url) => {
+      if (url && (url.startsWith('/api/package/texture_raw') || url.startsWith('/api/texture/'))) {
+        loadTextureFast({ url }, (tex) => {
+          if (requestId !== overlayRequestId) return;
+          if (tex && tex.image) {
+            handleLoadedOverlay(tex.image);
+          } else {
+            handleOverlayError();
+          }
+        });
+        return;
+      }
+      const overlayImg = new Image();
+      if (!url.startsWith('blob:') && !url.startsWith('data:')) {
+        overlayImg.crossOrigin = 'anonymous';
+      }
+      overlayImg.onload = () => handleLoadedOverlay(overlayImg);
+      overlayImg.onerror = () => handleOverlayError();
+      overlayImg.src = url;
+    };
+
+    loadOverlay(texUrl);
   }
 
   function redrawMannequinOverlay() {
@@ -20323,7 +21707,7 @@ document.addEventListener('DOMContentLoaded', () => {
       tex.generateMipmaps = true;
       tex.needsUpdate = true;
 
-      if (mesh.material.map && mesh.material.map.dispose) mesh.material.map.dispose();
+      if (mesh.material.map && mesh.material.map !== viewerMissingDiffuseCasTex && mesh.material.map !== viewerMissingDiffuseObjTex && mesh.material.map.dispose) mesh.material.map.dispose();
       mesh.material.map = tex;
       mesh.material.transparent = true;
       mesh.material.needsUpdate = true;
@@ -20346,13 +21730,42 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function applyMissingDiffuseToOverlayPlane() {
+    if (!overlayPlaneGroup) {
+      overlayPlaneGroup = new THREE.Group();
+      overlayPlaneGroup.name = "OverlayPlaneGroup";
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const mat = new THREE.MeshBasicMaterial({
+        transparent: false,
+        side: THREE.FrontSide,
+        depthWrite: false,
+        depthTest: false
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = "OverlayPlaneMesh";
+      overlayPlaneGroup.add(mesh);
+      scene.add(overlayPlaneGroup);
+    }
+    const mesh = overlayPlaneGroup.getObjectByName("OverlayPlaneMesh");
+    if (!mesh) return;
+    if (mesh.material.map && mesh.material.map !== viewerMissingDiffuseCasTex && mesh.material.map !== viewerMissingDiffuseObjTex && mesh.material.map.dispose) {
+      mesh.material.map.dispose();
+    }
+    mesh.material.map = getViewerMissingDiffuseTexture(true);
+    mesh.material.transparent = false;
+    mesh.material.needsUpdate = true;
+    mesh.scale.set(1.2, 1.2, 1);
+    mesh.position.set(0, 1.1, 0.6);
+    if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+  }
+
   function setOverlayMode(mode) {
     overlayPreviewMode = mode === 'uv' ? 'uv' : '3d';
     if (btnOverlayMode) {
       btnOverlayMode.classList.toggle('active', overlayPreviewMode === 'uv');
       btnOverlayMode.textContent = overlayPreviewMode === 'uv'
-        ? (window.t ? window.t('viewer3d.btn_mannequin') : '🧍 3D манекен')
-        : (window.t ? window.t('viewer3d.uv_texture') : '🗺️ UV-текстура');
+        ? (window.t ? window.t('viewer3d.btn_mannequin') : '3D манекен')
+        : (window.t ? window.t('viewer3d.uv_texture') : 'UV-текстура');
     }
 
     if (overlayPlaneGroup) {
@@ -20554,6 +21967,21 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!r.ok) return null;
           return r.json();
         })
+        .then(data => {
+          if (data && !data.aborted && thisReqId === activeLoadRequestId) {
+            if (data.maps && data.maps.DiffuseMap && data.maps.DiffuseMap.url) {
+              loadTextureFast(data.maps.DiffuseMap);
+            }
+            if (Array.isArray(data.mapsArray)) {
+              data.mapsArray.forEach(sm => {
+                if (sm && sm.DiffuseMap && sm.DiffuseMap.url) {
+                  loadTextureFast(sm.DiffuseMap);
+                }
+              });
+            }
+          }
+          return data;
+        })
         .catch(e => {
           if (e && e.name === 'AbortError') return { aborted: true };
           console.warn('Tex fetch error:', e);
@@ -20616,8 +22044,9 @@ document.addEventListener('DOMContentLoaded', () => {
             : '')
         ).toLowerCase();
 
-        const isChestDetail = bt.includes('molechestupper') ||
-          /nipple|areola|snipples|wgnipples|cleavage|molechestupper/i.test(partAndSubName);
+        const isTattooBody = bt.includes('tattoo') && !bt.includes('tattoohead');
+        const isChestDetail = !isTattooBody && (bt.includes('molechestupper') ||
+          /nipple|areola|snipples|wgnipples|cleavage|molechestupper/i.test(partAndSubName));
 
         const isHeadOrFace = !isChestDetail && (bt.includes('earring') || bt.includes('piercing') ||
           bt.includes('nosering') || bt.includes('lipring') || bt.includes('browring') ||
@@ -20656,6 +22085,14 @@ document.addEventListener('DOMContentLoaded', () => {
           targetCameraPreset = 'feet';
         } else if (bt === 'body' || bt.includes('fullbody') || bt.includes('outfit')) {
           targetCameraPreset = 'fullbody';
+        } else if (bt.includes('tattootorsoback') || bt.includes('tattoo_torsoback')) {
+          targetCameraPreset = 'upperback';
+        } else if (bt.includes('tattootorsofront') || bt.includes('tattoo_torsofront')) {
+          targetCameraPreset = 'upper';
+        } else if (bt.includes('tattooleg') || bt.includes('tattoo_leg')) {
+          targetCameraPreset = 'bottom';
+        } else if (bt.includes('tattooarm') || bt.includes('tattoo_arm')) {
+          targetCameraPreset = 'tattooarm';
         } else if (
           bt === 'sock' || bt.includes('socks') || bt.includes('tights') || bt.includes('stockings') ||
           bt.includes('bottom') || bt.includes('lower') ||
@@ -20718,7 +22155,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (hudPolycount) hudPolycount.textContent = (window.t ? window.t('viewer3d.hud_poly') : 'Полигонов:') + ` ${meshData.faceCount || 0}`;
       if (hudVertices) hudVertices.textContent = (window.t ? window.t('viewer3d.hud_vert') : 'Вершин:') + ` ${meshData.vertexCount || 0}`;
       const hudRes = document.getElementById('hudRes');
-      if (hudRes) hudRes.textContent = window.t ? window.t('viewer3d.hud_tex_loading') : 'Текстура: Загрузка...';
+      if (hudRes) {
+        hudRes.classList.remove('hud-missing-texture');
+        hudRes.title = '';
+        hudRes.textContent = window.t ? window.t('viewer3d.hud_tex_loading') : 'Текстура: Загрузка...';
+      }
 
       if (meshData && !isTextureMod && !textureOnly && !meshData.isOverlay && ((meshData.vertexCount && meshData.vertexCount > 0) || (meshData.faceCount && meshData.faceCount > 0) || (meshData.positions && meshData.positions.length > 0))) {
         if (activeSub !== null && activeSub !== undefined) {
@@ -20810,6 +22251,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         await loadMannequin(pickRig(part, forceGender));
         updateMannequinVisibility();
+        applyMannequinNoBrowsSkin(isEyebrowsPart(part));
 
         applyBodyMask(texData && texData.bodyMask && texData.bodyMask.url);
       }
@@ -20821,12 +22263,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!levels.length && declared.length) {
           const opt = document.createElement('option');
           const bgMeshText = window.t ? window.t('viewer3d.lod_base_game') : 'меш в базовой игре';
-          opt.textContent = `📦 LOD ${declared.join('/')} — ${bgMeshText}`;
+          opt.textContent = `LOD ${declared.join('/')} — ${bgMeshText}`;
           lodSelect.appendChild(opt);
         } else if (!levels.length) {
           const opt = document.createElement('option');
           const overlayText = window.t ? window.t('viewer3d.lod_overlay') : 'Наложение (без меша)';
-          opt.textContent = `🎨 ${overlayText}`;
+          opt.textContent = overlayText;
           lodSelect.appendChild(opt);
         } else {
           levels.forEach(level => {
@@ -20869,20 +22311,21 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnToggleMannequin) btnToggleMannequin.classList.toggle('active', showMannequin);
 
         const diffuse = maps.DiffuseMap && (maps.DiffuseMap.httpUrl || maps.DiffuseMap.url);
+        const emission = maps.EmissionMap && (maps.EmissionMap.httpUrl || maps.EmissionMap.url);
         if (diffuse) {
-          applyTextureToMannequin(diffuse, overlayInfo);
+          applyTextureToMannequin(diffuse, overlayInfo, emission || null);
           applyTextureToOverlayPlane(diffuse);
           if (meshStatus === 'external') {
             setOverlayStatus(window.t ? window.t('viewer3d.overlay_base_game_recolor') : 'Меш базовой игры (реколор) — текстура нанесена на манекен.');
           }
+        } else if (emission) {
+          applyTextureToMannequin(emission, overlayInfo);
+          applyTextureToOverlayPlane(emission);
+          set3DMissingTextureIndicator(false);
         } else {
           setOverlayStatus(window.t ? window.t('viewer3d.overlay_diffuse_not_found') : 'Диффузная карта не найдена.');
-          const hudRes = document.getElementById('hudRes');
-          if (hudRes) {
-            hudRes.textContent = (maps && maps.missingDiffuse)
-              ? (window.t ? window.t('viewer3d.hud_tex_external') : 'Текстура: Внешняя (Slave-мод)')
-              : (window.t ? window.t('viewer3d.hud_tex_none') : 'Текстура: Нет');
-          }
+          applyMissingDiffuseToOverlayPlane();
+          set3DMissingTextureIndicator(true, (maps && maps.missingDiffuseReason) || 'none', partIndex, activeSub);
           if (viewportLoader && thisReqId === activeLoadRequestId) {
             viewportLoader.style.display = 'none';
           }
@@ -20921,6 +22364,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (mannequinGroup) mannequinGroup.rotation.y = (targetCameraPreset === 'righthand') ? Math.PI / 2 : -Math.PI / 2;
           } else if (targetCameraPreset === 'upper') {
             camera.position.set(0, coords.upperY, coords.upperZ);
+            controls.target.set(0, coords.upperY, 0);
+          } else if (targetCameraPreset === 'tattooarm') {
+            camera.position.set(0, coords.upperY, coords.upperZ * 1.35);
             controls.target.set(0, coords.upperY, 0);
           } else if (targetCameraPreset === 'upperback') {
             camera.position.set(0, coords.upperY, -coords.upperZ);
@@ -21473,6 +22919,9 @@ document.addEventListener('DOMContentLoaded', () => {
             controls.target.set(0, coords.botY, 0);
           } else if (targetCameraPreset === 'upper') {
             camera.position.set(0, coords.upperY, coords.upperZ);
+            controls.target.set(0, coords.upperY, 0);
+          } else if (targetCameraPreset === 'tattooarm') {
+            camera.position.set(0, coords.upperY, coords.upperZ * 1.35);
             controls.target.set(0, coords.upperY, 0);
           } else if (targetCameraPreset === 'upperback') {
             camera.position.set(0, coords.upperY, -coords.upperZ);
@@ -27575,6 +29024,33 @@ document.addEventListener('DOMContentLoaded', () => {
     return getSimSpeciesKey(sim) === 'human';
   }
 
+  function isBeastWerewolfForm(sim) {
+    if (!sim || !isSimHuman(sim)) return false;
+    if (sim.activeFormId === 'werewolf') return true;
+    if (!sim.hasOccultForms && sim.occult && sim.occult.key === 'werewolf') {
+      return (Array.isArray(sim.peltLayers) && sim.peltLayers.length > 0) || Boolean(sim.customTextureId);
+    }
+    return false;
+  }
+
+  function isSimWerewolf(sim) {
+    if (!sim || !isSimHuman(sim)) return false;
+    return Boolean((sim.occult && sim.occult.key === 'werewolf') || isBeastWerewolfForm(sim));
+  }
+
+  function isBeastWerewolfHeadMesh(obj) {
+    if (!obj || !obj.userData) return false;
+    if (obj.userData.isBeastHeadMesh) return true;
+    if (obj.userData.category !== 'head') return false;
+    const ccItem = obj.userData.ccItem;
+    if (!ccItem) return false;
+    return (
+      (ccItem.packCode || '').toUpperCase() === 'GP12' ||
+      String(ccItem.name || ccItem.caspName || '').toLowerCase().includes('werewolf') ||
+      (Array.isArray(ccItem.tagList) && ccItem.tagList.some(t => /werewolf/i.test(t)))
+    );
+  }
+
   function getSimSkinToneData(sim, isEn) {
     if (!sim) return null;
     const info = sim.skinToneInfo;
@@ -28833,7 +30309,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const packType = (p.type || code.slice(0, 2) || 'ep').toLowerCase();
         const nameInfo = SIMS4_PACK_NAMES[code];
         const pName = nameInfo ? (isRu ? nameInfo.ru : nameInfo.en) : (isRu ? (p.nameRu || code) : (p.nameEn || code));
-        const iconPath = `images/packs/${encodeURIComponent(code)}.png`;
+        const iconPath = `images/packs/${encodeURIComponent(code)}.webp`;
         return `
               <div class="household-pack-badge pack-${packType}" data-code="${escapeHtml(code)}" data-tooltip="${escapeHtml(pName)}" data-icon="${escapeHtml(iconPath)}">
                 <img class="household-pack-icon" src="${escapeHtml(iconPath)}" alt="${escapeHtml(code)}" onerror="this.style.display='none'" loading="lazy">
@@ -29000,6 +30476,88 @@ document.addEventListener('DOMContentLoaded', () => {
   // =========================================================================
   // HOUSEHOLD 3D HELPERS & SKELETON BINDING
   // =========================================================================
+  /**
+   * Preserves pristine bind positions and normals in geometry.userData.
+   */
+  function _ensureBindState(geometry) {
+    if (!geometry || !geometry.attributes || !geometry.attributes.position) return;
+    if (!geometry.userData) geometry.userData = {};
+    if (!geometry.userData.bindPositions) {
+      geometry.userData.bindPositions = new Float32Array(geometry.attributes.position.array);
+    }
+    if (geometry.attributes.normal && !geometry.userData.bindNormals) {
+      geometry.userData.bindNormals = new Float32Array(geometry.attributes.normal.array);
+    }
+  }
+
+  /**
+   * Computes normalized dot product between two indexed normal array entries.
+   */
+  function _getNormalPairDot(normArrA, idxA, normArrB, idxB) {
+    if (!normArrA || !normArrB) return 1.0;
+    const a3 = idxA * 3;
+    const b3 = idxB * 3;
+    if (a3 + 2 >= normArrA.length || b3 + 2 >= normArrB.length) return 1.0;
+    const ax = normArrA[a3], ay = normArrA[a3 + 1], az = normArrA[a3 + 2];
+    const bx = normArrB[b3], by = normArrB[b3 + 1], bz = normArrB[b3 + 2];
+    const laSq = ax * ax + ay * ay + az * az;
+    const lbSq = bx * bx + by * by + bz * bz;
+    if (laSq <= 1e-12 || lbSq <= 1e-12) return 1.0;
+    return (ax * bx + ay * by + az * bz) / Math.sqrt(laSq * lbSq);
+  }
+
+  /**
+   * Sub-clusters co-located vertices by normal similarity so opposing inner linings never cancel outer normals.
+   */
+  function _weldNormalClusterList(entries, minDot = 0.25) {
+    const n = entries.length;
+    if (n <= 1) return false;
+    const used = new Uint8Array(n);
+    let changed = false;
+    for (let i = 0; i < n; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const ei = entries[i];
+      const rx = ei.normAttr.getX(ei.index);
+      const ry = ei.normAttr.getY(ei.index);
+      const rz = ei.normAttr.getZ(ei.index);
+      const rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+      if (rLen <= 1e-6) continue;
+      const urx = rx / rLen, ury = ry / rLen, urz = rz / rLen;
+
+      const group = [ei];
+      let sumX = rx, sumY = ry, sumZ = rz;
+      for (let j = i + 1; j < n; j++) {
+        if (used[j]) continue;
+        const ej = entries[j];
+        const nx = ej.normAttr.getX(ej.index);
+        const ny = ej.normAttr.getY(ej.index);
+        const nz = ej.normAttr.getZ(ej.index);
+        const jLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (jLen <= 1e-6) continue;
+        const dot = (urx * nx + ury * ny + urz * nz) / jLen;
+        if (dot >= minDot) {
+          used[j] = 1;
+          group.push(ej);
+          sumX += nx;
+          sumY += ny;
+          sumZ += nz;
+        }
+      }
+      if (group.length <= 1) continue;
+      const len = Math.sqrt(sumX * sumX + sumY * sumY + sumZ * sumZ);
+      if (len > 1e-6) {
+        const nx = sumX / len, ny = sumY / len, nz = sumZ / len;
+        for (let k = 0; k < group.length; k++) {
+          group[k].normAttr.setXYZ(group[k].index, nx, ny, nz);
+          group[k].normAttr.needsUpdate = true;
+        }
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function weldGeometryVertexNormals(geometry, precision = 4) {
     if (!geometry || !geometry.attributes || !geometry.attributes.position) return;
     const posAttr = geometry.attributes.position;
@@ -29021,27 +30579,13 @@ document.addEventListener('DOMContentLoaded', () => {
         list = [];
         posMap.set(key, list);
       }
-      list.push(i);
+      list.push({ normAttr, index: i });
     }
 
-    for (const indices of posMap.values()) {
-      if (indices.length <= 1) continue;
-      let sumX = 0, sumY = 0, sumZ = 0;
-      for (let j = 0; j < indices.length; j++) {
-        const idx = indices[j];
-        sumX += normAttr.getX(idx);
-        sumY += normAttr.getY(idx);
-        sumZ += normAttr.getZ(idx);
-      }
-      const len = Math.sqrt(sumX * sumX + sumY * sumY + sumZ * sumZ);
-      if (len > 1e-6) {
-        const nx = sumX / len, ny = sumY / len, nz = sumZ / len;
-        for (let j = 0; j < indices.length; j++) {
-          normAttr.setXYZ(indices[j], nx, ny, nz);
-        }
-      }
+    for (const entries of posMap.values()) {
+      if (entries.length <= 1) continue;
+      _weldNormalClusterList(entries, 0.25);
     }
-    normAttr.needsUpdate = true;
   }
 
   function weldConnectedMeshesNormals(meshes, precision = 4) {
@@ -29070,21 +30614,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     for (const entries of globalPosMap.values()) {
       if (entries.length <= 1) continue;
-      let sumX = 0, sumY = 0, sumZ = 0;
-      for (let j = 0; j < entries.length; j++) {
-        const e = entries[j];
-        sumX += e.normAttr.getX(e.index);
-        sumY += e.normAttr.getY(e.index);
-        sumZ += e.normAttr.getZ(e.index);
-      }
-      const len = Math.sqrt(sumX * sumX + sumY * sumY + sumZ * sumZ);
-      if (len > 1e-6) {
-        const nx = sumX / len, ny = sumY / len, nz = sumZ / len;
-        for (let j = 0; j < entries.length; j++) {
-          entries[j].normAttr.setXYZ(entries[j].index, nx, ny, nz);
-          entries[j].normAttr.needsUpdate = true;
-        }
-      }
+      _weldNormalClusterList(entries, 0.25);
     }
   }
 
@@ -29117,15 +30647,19 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
 
-  function weldGeometrySeamPositionsByBind(geometry, bindTol = 0.0005) {
-    if (!geometry || !geometry.attributes || !geometry.attributes.position || !geometry.userData || !geometry.userData.bindPositions) return;
-    const posAttr = geometry.attributes.position;
-    const bind = geometry.userData.bindPositions;
-    const count = posAttr.count;
-    if (count < 2 || bind.length < count * 3) return;
+  /**
+   * Builds normal-compatible bind seam groups and detects close opposing-normal inner shells.
+   */
+  function _ensureBindSeamCache(geometry, bindTol = 0.0005) {
+    if (!geometry || !geometry.attributes || !geometry.attributes.position) return null;
+    _ensureBindState(geometry);
+    const bind = geometry.userData && geometry.userData.bindPositions;
+    const count = geometry.attributes.position.count;
+    if (!bind || count < 2 || bind.length < count * 3) return null;
 
     let seamGroups = geometry.userData._bindSeamGroups;
     if (!seamGroups || geometry.userData._bindSeamTol !== bindTol || geometry.userData._bindSeamVertCount !== count) {
+      const bindNormals = geometry.userData.bindNormals || (geometry.attributes.normal ? geometry.attributes.normal.array : null);
       const cellSize = Math.max(bindTol, 1e-4);
       const invCell = 1.0 / cellSize;
       const tolSq = bindTol * bindTol;
@@ -29144,6 +30678,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (ra !== rb) parent[rb] = ra;
       };
 
+      let hasOpposingShell = false;
       for (let i = 0; i < count; i++) {
         const bIdx = i * 3;
         const bx = bind[bIdx], by = bind[bIdx + 1], bz = bind[bIdx + 2];
@@ -29162,7 +30697,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ddy = by - bind[jIdx + 1];
                 const ddz = bz - bind[jIdx + 2];
                 if (ddx * ddx + ddy * ddy + ddz * ddz <= tolSq) {
-                  union(i, j);
+                  const ndot = _getNormalPairDot(bindNormals, i, bindNormals, j);
+                  if (ndot < -0.35) {
+                    hasOpposingShell = true;
+                  }
+                  if (ndot >= 0.2) {
+                    union(i, j);
+                  }
                 }
               }
             }
@@ -29196,7 +30737,15 @@ document.addEventListener('DOMContentLoaded', () => {
       geometry.userData._bindSeamGroups = seamGroups;
       geometry.userData._bindSeamTol = bindTol;
       geometry.userData._bindSeamVertCount = count;
+      geometry.userData._hasOpposingShell = hasOpposingShell;
     }
+    return seamGroups;
+  }
+
+  function weldGeometrySeamPositionsByBind(geometry, bindTol = 0.0005) {
+    if (!geometry || !geometry.attributes || !geometry.attributes.position || !geometry.userData || !geometry.userData.bindPositions) return;
+    const posAttr = geometry.attributes.position;
+    const seamGroups = _ensureBindSeamCache(geometry, bindTol);
 
     if (!seamGroups || seamGroups.length === 0) return;
 
@@ -29264,6 +30813,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const mesh = meshes[m];
       const posAttr = mesh.geometry.attributes.position;
       const bind = mesh.geometry.userData.bindPositions;
+      const bindNorm = mesh.geometry.userData.bindNormals || (mesh.geometry.attributes.normal ? mesh.geometry.attributes.normal.array : null);
       const count = posAttr.count;
       const skinIdx = mesh.geometry.attributes.skinIndex || null;
       const skinWt = mesh.geometry.attributes.skinWeight || null;
@@ -29285,7 +30835,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!nearOtherMesh) continue;
 
         const cId = candidates.length;
-        candidates.push({ meshIdx: m, mesh, posAttr, skinIdx, skinWt, index: i, bx, by, bz });
+        candidates.push({ meshIdx: m, mesh, posAttr, bindNorm, skinIdx, skinWt, index: i, bx, by, bz });
         parent.push(cId);
 
         const cx = Math.floor(bx * invCell);
@@ -29303,6 +30853,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ddy = by - oc.by;
                 const ddz = bz - oc.bz;
                 if (ddx * ddx + ddy * ddy + ddz * ddz <= tolSq) {
+                  if (_getNormalPairDot(bindNorm, i, oc.bindNorm, oc.index) < 0.2) continue;
                   union(cId, jId);
                 }
               }
@@ -29923,6 +31474,24 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!item) return false;
     // Presets and sliders are CAS deformers/modifiers, NEVER base anatomical mesh parts
     if (item.isPreset || item.isSlider || item.slotCode === 998 || item.slotCode === 999 || isGamePresetOrSlider(item)) return false;
+
+    const bt = Number(item.slotCode !== undefined ? item.slotCode : item.bodyType);
+    const combinedName = ((item.name || '') + ' ' + (item.modName || '') + ' ' + (item.subModName || '') + ' ' + (item.caspName || '')).toLowerCase();
+    // Exception: GP12 Werewolf Beast head (e.g. ymHead_WereWolf_test) replaces the human head rig mesh,
+    // and GP12 Werewolf nude top (ymTop_Werewolf_GP12Nude_base / yfTop_Werewolf_GP12Nude_base) adds 3D torso/arm fur tufts
+    const curSimForHead = sim || (typeof Household3DManager !== 'undefined' && Household3DManager.currentSim) || null;
+    if (bt === 3 && (
+      combinedName.includes('werewolf') ||
+      (item.packCode || '').toUpperCase() === 'GP12' ||
+      (Array.isArray(item.tagList) && item.tagList.some(t => /werewolf/i.test(t))) ||
+      (isBeastWerewolfForm(curSimForHead) && String(item.relPath || '').toUpperCase().includes('GP12'))
+    )) {
+      return false;
+    }
+    if (bt === 6 && isBeastWerewolfForm(curSimForHead) && combinedName.includes('werewolf') && combinedName.includes('gp12nude')) {
+      return false;
+    }
+
     if (item.isAnatomical) return true;
 
     // Only actual game packages (Base Game or official DLC) can be base anatomical parts
@@ -29936,13 +31505,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (BASE_ANATOMICAL_INSTANCES.has(inst)) return true;
 
     // Check name, modName, subModName and caspName for explicit nude/naked markers
-    const combinedName = ((item.name || '') + ' ' + (item.modName || '') + ' ' + (item.subModName || '') + ' ' + (item.caspName || '')).toLowerCase();
     if (combinedName.includes('_nude') || combinedName.includes('top_nude') || combinedName.includes('bottom_nude') || combinedName.includes('shoes_nude') || combinedName.includes('body_nude') || combinedName.includes('_naked')) {
       return true;
     }
 
     // Never treat hair, makeup, eyebrows, eyelashes, eyecolor, accessories, bracelets, facial hair, socks, tights, body hair, tattoos, or wings as base anatomical items
-    const bt = Number(item.slotCode !== undefined ? item.slotCode : item.bodyType);
     if (bt === 2 || bt === 75 || bt === 28 || (bt >= 29 && bt <= 35) || bt === 37 || bt === 63 || (bt >= 9 && bt <= 27) || bt === 36 || bt === 42 || (bt >= 45 && bt <= 54) || (bt >= 78 && bt <= 81) || bt === 113 || bt === 114 || bt === 115) return false;
 
     // Anatomical base slots that are already built into the 3D rig:
@@ -30125,37 +31692,93 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const headerEl = barEl.querySelector('.household-outfit-header');
     if (headerEl) {
-      const showWwErectToggle = Boolean(
+      const hasWwInstalled = Boolean(
         typeof Household3DManager !== 'undefined' &&
         Household3DManager.wwAnatomyInfo &&
-        Household3DManager.wwAnatomyInfo.installed &&
-        typeof pickRigForSim === 'function' &&
-        pickRigForSim(sim).id === 'ym'
+        Household3DManager.wwAnatomyInfo.installed
       );
-      let toggleEl = headerEl.querySelector('.household-ww-erect-toggle');
-      if (showWwErectToggle) {
-        const erectLabel = window.t ? window.t('household.ww_erect_toggle') : 'Эрегированный';
-        const erectTooltip = window.t ? window.t('household.ww_erect_tooltip') : "Для работы, одежда 'низ' должна быть снята(выключена) в списке модов";
-        if (!toggleEl) {
-          toggleEl = document.createElement('label');
-          toggleEl.className = 'household-ww-erect-toggle';
-          toggleEl.setAttribute('data-i18n-title', 'household.ww_erect_tooltip');
-          toggleEl.innerHTML = `<input type="checkbox" class="chk-household-ww-erect"><span class="ww-erect-switch"></span><span class="ww-erect-label" data-i18n="household.ww_erect_toggle"></span>`;
-          const chkNew = toggleEl.querySelector('.chk-household-ww-erect');
-          if (chkNew && typeof Household3DManager !== 'undefined' && typeof Household3DManager.setWwErectMode === 'function') {
-            chkNew.addEventListener('change', (e) => {
-              Household3DManager.setWwErectMode(Boolean(e.target.checked));
-            });
+      const isWolfSim = isSimWerewolf(sim);
+      const showWwGenitaliaToggle = Boolean(hasWwInstalled && isWolfSim);
+      const showWwErectToggle = Boolean(
+        hasWwInstalled &&
+        typeof pickRigForSim === 'function' &&
+        pickRigForSim(sim).id === 'ym' &&
+        (!isWolfSim || Household3DManager.wwWerewolfGenitalia)
+      );
+
+      let controlsWrap = headerEl.querySelector('.household-ww-controls');
+      const syncWwSwitch = (container, selector, inputClass, labelClass, i18nKey, tipKey, fallbackLabel, fallbackTip, checked, onChange) => {
+        let el = container.querySelector(selector);
+        const lblText = window.t ? window.t(i18nKey) : fallbackLabel;
+        const tipText = window.t ? window.t(tipKey) : fallbackTip;
+        if (!el) {
+          el = document.createElement('label');
+          el.className = `household-ww-erect-toggle ${selector.slice(1)}`;
+          el.setAttribute('data-i18n-title', tipKey);
+          el.innerHTML = `<input type="checkbox" class="${inputClass}"><span class="ww-erect-switch"></span><span class="ww-erect-label ${labelClass}" data-i18n="${i18nKey}"></span>`;
+          const chkNew = el.querySelector(`.${inputClass}`);
+          if (chkNew && typeof onChange === 'function') {
+            chkNew.addEventListener('change', (e) => onChange(Boolean(e.target.checked)));
           }
-          headerEl.appendChild(toggleEl);
+          container.appendChild(el);
         }
-        toggleEl.title = erectTooltip;
-        const lblSpan = toggleEl.querySelector('.ww-erect-label');
-        if (lblSpan) lblSpan.textContent = erectLabel;
-        const chkEl = toggleEl.querySelector('.chk-household-ww-erect');
-        if (chkEl) chkEl.checked = Boolean(Household3DManager.wwErectMode);
-      } else if (toggleEl) {
-        toggleEl.remove();
+        el.title = tipText;
+        const lblSpan = el.querySelector(`.${labelClass}`);
+        if (lblSpan) lblSpan.textContent = lblText;
+        const chkEl = el.querySelector(`.${inputClass}`);
+        if (chkEl) chkEl.checked = Boolean(checked);
+      };
+
+      if (showWwGenitaliaToggle || showWwErectToggle) {
+        if (!controlsWrap) {
+          controlsWrap = document.createElement('div');
+          controlsWrap.className = 'household-ww-controls';
+          headerEl.appendChild(controlsWrap);
+        }
+        if (showWwGenitaliaToggle) {
+          syncWwSwitch(
+            controlsWrap,
+            '.household-ww-genitalia-toggle',
+            'chk-household-ww-genitalia',
+            'ww-genitalia-label',
+            'household.ww_genitalia_toggle',
+            'household.ww_genitalia_tooltip',
+            'Гениталии',
+            "Включить/выключить гениталии WickedWhims у оборотня (для отображения одежда 'низ' должна быть снята)",
+            Household3DManager.wwWerewolfGenitalia,
+            (val) => {
+              if (typeof Household3DManager !== 'undefined' && typeof Household3DManager.setWwWerewolfGenitalia === 'function') {
+                Household3DManager.setWwWerewolfGenitalia(val);
+              }
+            }
+          );
+        } else {
+          const oldGen = controlsWrap.querySelector('.household-ww-genitalia-toggle');
+          if (oldGen) oldGen.remove();
+        }
+        if (showWwErectToggle) {
+          syncWwSwitch(
+            controlsWrap,
+            '.household-ww-erect-toggle-item',
+            'chk-household-ww-erect',
+            'ww-erect-label',
+            'household.ww_erect_toggle',
+            'household.ww_erect_tooltip',
+            'Эрегированный',
+            "Для работы, одежда 'низ' должна быть снята(выключена) в списке модов",
+            Household3DManager.wwErectMode,
+            (val) => {
+              if (typeof Household3DManager !== 'undefined' && typeof Household3DManager.setWwErectMode === 'function') {
+                Household3DManager.setWwErectMode(val);
+              }
+            }
+          );
+        } else {
+          const oldEr = controlsWrap.querySelector('.household-ww-erect-toggle-item');
+          if (oldEr) oldEr.remove();
+        }
+      } else if (controlsWrap) {
+        controlsWrap.remove();
       }
     }
 
@@ -30373,6 +31996,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (manager.petCoatTex) protectedTextures.add(manager.petCoatTex);
         if (manager.geomSkinTex) protectedTextures.add(manager.geomSkinTex);
         if (manager.currentSimSkinTex) protectedTextures.add(manager.currentSimSkinTex);
+        if (manager.missingDiffuseTex) protectedTextures.add(manager.missingDiffuseTex);
         if (manager.skinBlendCache) {
           for (const t of manager.skinBlendCache.values()) {
             if (t) protectedTextures.add(t);
@@ -30394,7 +32018,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         mats.forEach(m => {
           if (!m) return;
-          ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'bumpMap'].forEach(texProp => {
+          ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'bumpMap', 'emissiveMap'].forEach(texProp => {
             const t = m[texProp];
             if (t && typeof t.dispose === 'function' && !protectedTextures.has(t)) {
               try { t.dispose(); } catch (e) { }
@@ -30487,22 +32111,48 @@ document.addEventListener('DOMContentLoaded', () => {
     return !/\b(?:eyecolor|eye_color|eyes|contact|contacts|lenses|sclera|heterochromia|teeth|eyebrow|eyeshadow|eyeliner|lipstick|mascara|lash)\b|глаз|линз|зуб/i.test(nameStr || '');
   }
 
+  const CLOTHING_NAME_EXCLUDE_RE = /\b(?:dress|shirt|tshirt|t-shirt|tee|hoodie|sweater|sweatshirt|cardigan|blouse|jacket|coat|blazer|vest|pullover|turtleneck|crop[\s_-]*top|tank[\s_-]*top|tanktop|top_tank|pant|pants|trousers?|jeans|jorts|skirt|shorts?|leggings?|jumpsuit|romper|overalls?|bodysuit|corset|swimsuit|swimwear|bikini|lingerie|underwear|bra|panty|panties|boxers?|briefs?|shoe|shoes|boots?|sneakers?|heels?|sandals?|slippers?|socks?|tights?|stockings?|gloves?|outfit|costume|suit)\b|(?:\btop\b(?!.*(?:nude|body|bodeii|anatom|default)))|худи|толстовк|свитер|кофт|куртк|пальто|футболк|майк|рубашк|блузк|плать|юбк|брюк|штаны|джинс|шорт|бель|купальник|комбинезон|костюм|обув|ботинк|кроссов|туфл/i;
+
+  function isExactBaseNudePartName(partName) {
+    const clean = String(partName || '').trim().toLowerCase();
+    return /^(?:[ycptaei][mfu]|default[\s_-]*(?:male|female|m|f)[\s_-]*)(?:top|bottom|body|shoes|feet)_nude$/.test(clean);
+  }
+
+  function isExplicitClothingByName(item, part) {
+    const modText = (item ? `${item.subModName || ''} ${item.name || ''} ${item.modName || ''} ${item.packageFile || ''}` : '').toLowerCase();
+    const rawPart = ((part && part.name) || '').toLowerCase();
+    const cleanedPart = rawPart.replace(/[ycptaei][mfu](?:top|bottom|body|shoes|feet)_nude(?:_[0-9a-f]+)*/g, '');
+    const combined = `${modText} ${cleanedPart}`;
+    if (/(?:body[\s_-]*part|vagina|penis|cock|boobs|breasts|nipples|bodeii|anatom|alluredr|allureacc|nudetop|nudebottom|nudebody|nudeshoes|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes))/i.test(modText)) {
+      return false;
+    }
+    return CLOTHING_NAME_EXCLUDE_RE.test(combined);
+  }
+
   function isAnatomicalBodyPartMesh(item, meshData, isNudeMesh = false) {
-    if (isNudeMesh) return true;
     const part = meshData && meshData.part;
+    const hasExplicitClothing = isExplicitClothingByName(item, part);
+    if (hasExplicitClothing) {
+      return false;
+    }
+    if (isNudeMesh) return true;
     const partComp = Number(part && part.compositionMethod !== undefined ? part.compositionMethod : -1);
     const partBt = Number((part && (part.bodyType !== undefined ? part.bodyType : part.slotCode)) ?? (item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? -1);
     if ((partComp === 3 || partComp === 1) && [3, 4, 5, 6, 7, 8].includes(partBt)) {
       return true;
     }
-    const partName = (part && part.name) || '';
-    const combined = (
-      (item ? `${item.name || ''} ${item.subModName || ''} ${item.modName || ''}` : '') + ' ' + partName
-    ).toLowerCase();
-    if (!/(?:body[\s_-]*part|vagina|penis|boobs|breasts|nipples|bodeii|anatom|alluredr|allureacc|nudetop|nudebottom|nudebody|nudeshoes|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes))/i.test(combined)) {
+    const partName = ((part && part.name) || '').toLowerCase();
+    if (isExactBaseNudePartName(partName)) {
+      return true;
+    }
+    const modText = (item ? `${item.name || ''} ${item.subModName || ''} ${item.modName || ''} ${item.packageFile || ''}` : '').toLowerCase();
+    if (/(?:bodeii|alluredr|allureacc|vagina|penis|cock|boobs|breasts|nipples|anatom|body[\s_-]*part)/i.test(partName)) {
+      return true;
+    }
+    if (!/(?:body[\s_-]*part|vagina|penis|cock|boobs|breasts|nipples|bodeii|anatom|alluredr|allureacc|nudetop|nudebottom|nudebody|nudeshoes|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes))/i.test(modText)) {
       return false;
     }
-    if (/\b(?:dress|shirt|pant|pants|skirt|shoe|shoes|bikini|lingerie|underwear|bra|panty|panties|top_tank|jacket|coat|shorts|jeans|legging|leggings|socks|tights)\b/i.test(combined)) {
+    if (CLOTHING_NAME_EXCLUDE_RE.test(modText)) {
       return false;
     }
     return true;
@@ -30757,11 +32407,13 @@ document.addEventListener('DOMContentLoaded', () => {
       /nipple|areola|snipples|wgnipples/i.test(nameStr)
     );
 
+    const isNamedClothingOverlay = !isBodyScar && !isTattoo && isExplicitClothingByName(ccItem, part);
+
     // 3. Check for Body Overlays / Skin Overlays / Skin Blends / Cleavage / Abs ("накладки на тело")
-    const isBodyOverlay = !isBodyScar && !isTattoo && !isChestAnatomicalDetail && !isNippleBlush && (
+    const isBodyOverlay = !isBodyScar && !isTattoo && !isChestAnatomicalDetail && !isNippleBlush && !isNamedClothingOverlay && (
       isSkinOverlayTattoo ||
       isBodyCosmeticOverlay ||
-      slotCode === 58 || slotCode === 116 || slotCode === 3 || slotCode === 4 || slotCode === 5 ||
+      slotCode === 58 || slotCode === 116 || slotCode === 3 || slotCode === 4 || (slotCode === 5 && /(?:nude|skin|overlay|blend|bodeii)/i.test(nameStr)) ||
       slotName.includes('skinoverlay') || slotName.includes('оверлей кожи') ||
       slotName.includes('bodyoverlay') || slotName.includes('накладка на тело') || slotName.includes('накладка для тела') ||
       nameStr.includes('bodyoverlay') || nameStr.includes('body_overlay') || nameStr.includes('body overlay') ||
@@ -30803,13 +32455,13 @@ document.addEventListener('DOMContentLoaded', () => {
       baseP = 105;
     } else if (slotCode === 58 || slotName.includes('skinoverlay') || slotName.includes('оверлей кожи')) {
       baseP = 100;
-    } else if (slotCode === 3 || slotCode === 4 || slotCode === 5 || slotCode === 116) {
-      // Head, Face, Body, SkinSpecularity
+    } else if (slotCode === 3 || slotCode === 4 || slotCode === 116 || (slotCode === 5 && !isNamedClothingOverlay && (isBodyOverlay || isNamedSkin || /(?:nude|skin|body[\s_-]*overlay|body[\s_-]*blend|bodeii)/i.test(nameStr)))) {
+      // Head, Face, Skin-overlay Body, SkinSpecularity
       baseP = 110;
     } else if (isBodyOverlay) {
       // Layer 2. Body Overlays ("накладки на тело": cleavage, bodyblush, body blends, abs, tans, etc.) (Priority: 140)
       baseP = 140;
-    } else if (isNamedSkin && !isNamedMakeup) {
+    } else if (isNamedSkin && !isNamedMakeup && !isNamedClothingOverlay) {
       // Layer 3. CC skins/skinblends placed in other categories (Priority: 150)
       baseP = 150;
     } else if (!isBodyScar && !isTattoo && (
@@ -30829,7 +32481,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (!isBodyScar && !isTattoo && (slotCode === 89 || (slotName.includes('scar') && !slotName.includes('body')) || (nameStr.includes('scar') && !nameStr.includes('body')))) {
       // Face Scars (Priority: 250)
       baseP = 250;
-    } else if (!isBodyScar && !isTattoo && (slotName.includes('body') || nameStr.includes('body') || slotName.includes('skin') || nameStr.includes('skin'))) {
+    } else if (!isBodyScar && !isTattoo && !isNamedClothingOverlay && (slotName.includes('body') || nameStr.includes('body') || slotName.includes('skin') || nameStr.includes('skin'))) {
       if (!slotName.includes('hair') && !nameStr.includes('hair') && !slotName.includes('face') && !nameStr.includes('face')) {
         baseP = 200;
       }
@@ -30855,6 +32507,9 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (slotCode === 42 || slotCode === 36 || slotName.includes('tight') || slotName.includes('sock') || slotName.includes('колгот') || slotName.includes('носк')) {
       // 10. Tights / Socks (Priority: 1100)
       baseP = 1100;
+    } else if (((slotCode === 5 || slotCode === 6 || slotCode === 7 || slotCode === 8 || slotCode === 12) && !isBodyScar && !isTattoo && !isBodyOverlay && (isNamedClothingOverlay || !isNamedSkin)) || slotName.includes('glove') || slotName.includes('перчат')) {
+      // 10b. 2D Clothing Overlays / Gloves (must draw above tattoos and body hair!)
+      baseP = 1120;
     } else if (slotCode === 33 || slotName.includes('facepaint') || slotName.includes('грим') || slotName.includes('макияж лица')) {
       // 11. Facepaint / Contour / Base makeup (Priority: 1200)
       baseP = 1200;
@@ -30905,6 +32560,9 @@ document.addEventListener('DOMContentLoaded', () => {
     skeleton: null,
     baseSkinTex: null,
     geomSkinTex: null,
+    werewolfFurNormalTex: null,
+    werewolfFurNormalGeomTex: null,
+    werewolfFurNormalImg: null,
     currentGender: null,
     currentSim: null,
     currentRigId: 'yf',
@@ -30934,11 +32592,18 @@ document.addEventListener('DOMContentLoaded', () => {
     wwAnatomyInfo: null,
     _wwAnatomyPromise: null,
     wwErectMode: false,
+    wwWerewolfGenitalia: false,
     wwFallbackMesh: null,
     wwFallbackKey: null,
     wwFallbackCache: new Map(),
     _wwFallbackToken: 0,
     _wwFallbackPendingKey: null,
+    beastNudeBottomMesh: null,
+    beastNudeBottomKey: null,
+    beastNudeBottomCache: new Map(),
+    _beastNudeBottomToken: 0,
+    _beastNudeBottomPendingKey: null,
+    _transparentDummyTex: null,
     wornState: new Map(),
     activeAbortControllers: new Map(),
     currentSimLoadId: 0,
@@ -30969,6 +32634,118 @@ document.addEventListener('DOMContentLoaded', () => {
     meshDataCache: new Map(),
     textureCache: new Map(),
     deformerDataCache: new Map(),
+    missingTextureInstances: new Set(),
+    missingDiffuseTex: null,
+
+    /** Generates or returns a cached Sims-4-style red-and-white '?' checkerboard texture. */
+    getMissingDiffuseTexture() {
+      if (this.missingDiffuseTex) return this.missingDiffuseTex;
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const grid = 4;
+        const cell = size / grid;
+        for (let r = 0; r < grid; r++) {
+          for (let c = 0; c < grid; c++) {
+            const isRed = (r + c) % 2 === 1;
+            ctx.fillStyle = isRed ? '#dc2626' : '#ffffff';
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+            ctx.strokeStyle = '#b91c1c';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(c * cell + 1.5, r * cell + 1.5, cell - 3, cell - 3);
+            ctx.fillStyle = isRed ? '#ffffff' : '#dc2626';
+            ctx.font = `900 ${Math.round(cell * 0.62)}px "Segoe UI", Arial, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('?', c * cell + cell / 2, r * cell + cell / 2 + 4);
+          }
+        }
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(8, 16);
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+      if (this.renderer && this.renderer.capabilities) {
+        tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      }
+      tex.needsUpdate = true;
+      this.missingDiffuseTex = tex;
+      return tex;
+    },
+
+    markMissingTexture(inst) {
+      const norm = normalizeHex(inst);
+      if (!norm) return;
+      if (!this.missingTextureInstances) this.missingTextureInstances = new Set();
+      this.missingTextureInstances.add(norm);
+      if (!this._isBatchEquipping) {
+        this.syncMissingTextureBadges();
+      }
+    },
+
+    hasMissingTexture(inst) {
+      const norm = normalizeHex(inst);
+      return Boolean(norm && this.missingTextureInstances && this.missingTextureInstances.has(norm));
+    },
+
+    syncMissingTextureBadges() {
+      const tooltip = window.t
+        ? window.t('household.missing_texture_tooltip')
+        : 'Отсутствует Diffuse-текстура (в игре вызывает бело-красную сетку со знаками вопроса на симе)';
+      const statusLabel = window.t
+        ? window.t('household.status_missing_texture')
+        : 'Нет текстуры';
+      const rows = document.querySelectorAll('.household-cc-row[data-inst]');
+      rows.forEach(tr => {
+        const isGameRow = String(tr.dataset.rel || '').startsWith('__game__') ||
+          Boolean(tr.querySelector('.household-status-tag.game-base, .household-status-tag.game-dlc, .household-status-tag.missing-dlc'));
+        const isBrokenTex = !isGameRow && this.hasMissingTexture(tr.dataset.inst);
+        tr.classList.toggle('is-missing-texture-row', isBrokenTex);
+        const titleWrap = tr.querySelector('.household-cc-title-wrap');
+        if (titleWrap) {
+          const existingBadge = titleWrap.querySelector('.household-missing-tex-badge');
+          if (isBrokenTex && !existingBadge) {
+            const badge = document.createElement('span');
+            badge.className = 'household-missing-tex-badge';
+            badge.title = tooltip;
+            badge.textContent = '!';
+            const nameEl = titleWrap.querySelector('.household-cc-name-text');
+            if (nameEl && nameEl.nextSibling) {
+              titleWrap.insertBefore(badge, nameEl.nextSibling);
+            } else {
+              titleWrap.appendChild(badge);
+            }
+          } else if (!isBrokenTex && existingBadge) {
+            existingBadge.remove();
+          }
+        }
+        const statusCell = tr.querySelector('.household-col-status-cell');
+        if (statusCell) {
+          const brokenTag = statusCell.querySelector('.household-status-tag.missing-texture');
+          const origTag = statusCell.querySelector('.household-status-tag:not(.missing-texture)');
+          if (isBrokenTex) {
+            if (origTag) origTag.style.display = 'none';
+            if (!brokenTag) {
+              const tag = document.createElement('span');
+              tag.className = 'household-status-tag missing-texture';
+              tag.title = tooltip;
+              tag.textContent = `! ${statusLabel}`;
+              statusCell.appendChild(tag);
+            }
+          } else {
+            if (brokenTag) brokenTag.remove();
+            if (origTag) origTag.style.display = '';
+          }
+        }
+      });
+    },
 
     isTextureGrayscale(img) {
       if (!img) return false;
@@ -31054,7 +32831,7 @@ document.addEventListener('DOMContentLoaded', () => {
         (typeof img.src === 'string' && /HumanSkin|ChildSkin|ToddlerSkin/i.test(img.src))
       );
       const toneSuffix = (!ignoreHumanTone && !isPetRig && this.humanToneTexKey) ? ('_t_' + this.humanToneTexKey) : '';
-      const blendKey = (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (isHumanBaseSkin ? '_base' : '') + toneSuffix + '_v4';
+      const blendKey = (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (isHumanBaseSkin ? '_base' : '') + toneSuffix + '_v5';
 
       img._blendedSkinByHex = img._blendedSkinByHex || {};
       if (img._blendedSkinByHex[blendKey]) {
@@ -31075,17 +32852,23 @@ document.addEventListener('DOMContentLoaded', () => {
         const imgData = ctx.getImageData(0, 0, w, h);
         const data = imgData.data;
 
-        // Canonical human Eye (top-left) and Mouth/Teeth (top-right) UV regions
-        const eyeMaxX = !isPetRig ? Math.ceil(w * 0.112) : -1;
+        // Canonical human Eye (top-left), Tongue (top-right inner), and Teeth (far top-right) UV tiles.
+        // Bounds are strictly tight so back-of-head crown UVs (v >= 0.3045 / u ~ 0.06..0.11 & 0.89..0.94) are NEVER masked out!
+        const eyeMaxX = !isPetRig ? Math.floor(w * 0.100) : -1;
         const eyeMinY = !isPetRig ? Math.floor(h * 0.246) : h;
-        const eyeMaxY = !isPetRig ? Math.ceil(h * 0.328) : -1;
-        const mouthMinX = !isPetRig ? Math.floor(w * 0.885) : w;
-        const mouthMinY = !isPetRig ? Math.floor(h * 0.246) : h;
-        const mouthMaxY = !isPetRig ? Math.ceil(h * 0.342) : -1;
+        const eyeMaxY = !isPetRig ? Math.floor(h * 0.302) : -1;
+        const tongueMinX = !isPetRig ? Math.ceil(w * 0.888) : w;
+        const tongueMaxX = !isPetRig ? Math.floor(w * 0.943) : -1;
+        const tongueMinY = !isPetRig ? Math.floor(h * 0.252) : h;
+        const tongueMaxY = !isPetRig ? Math.floor(h * 0.304) : -1;
+        const teethMinX = !isPetRig ? Math.ceil(w * 0.944) : w;
+        const teethMinY = !isPetRig ? Math.floor(h * 0.248) : h;
+        const teethMaxY = !isPetRig ? Math.floor(h * 0.322) : -1;
 
         const isProtectedHumanUv = (px, py) => (
           (px <= eyeMaxX && py >= eyeMinY && py <= eyeMaxY) ||
-          (px >= mouthMinX && py >= mouthMinY && py <= mouthMaxY)
+          (px >= tongueMinX && px <= tongueMaxX && py >= tongueMinY && py <= tongueMaxY) ||
+          (px >= teethMinX && py >= teethMinY && py <= teethMaxY)
         );
 
         // Reference base luminance (excluding protected eye/mouth tiles for human textures)
@@ -31380,13 +33163,128 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
+    blendWerewolfGrayscaleWithCoat(tex, cacheKey) {
+      if (!tex || !tex.image || tex.isCompressedTexture || !this.petCoatImg) return tex;
+      const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
+      const key = (cacheKey || 'ww_tex') + '_wolfcoat_s' + strength + '_v' + (this.skinVersion || 0);
+      if (this.skinBlendCache.has(key)) {
+        return this.skinBlendCache.get(key);
+      }
+      if (this.skinBlendCache.size >= 24) {
+        const oldestKey = this.skinBlendCache.keys().next().value;
+        if (oldestKey) {
+          const oldTex = this.skinBlendCache.get(oldestKey);
+          this.skinBlendCache.delete(oldestKey);
+          if (oldTex && typeof oldTex.dispose === 'function') {
+            try { oldTex.dispose(); } catch (e) { }
+          }
+        }
+      }
+      try {
+        const srcImg = tex.image;
+        const w = srcImg.naturalWidth || srcImg.width || 1024;
+        const h = srcImg.naturalHeight || srcImg.height || 2048;
+        if (!w || !h) return tex;
+
+        const cvs = document.createElement('canvas');
+        cvs.width = w;
+        cvs.height = h;
+        const ctx = cvs.getContext('2d');
+        ctx.drawImage(srcImg, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        const coatCvs = document.createElement('canvas');
+        coatCvs.width = w;
+        coatCvs.height = h;
+        const coatCtx = coatCvs.getContext('2d');
+        coatCtx.drawImage(this.petCoatImg, 0, 0, w, h);
+        const coatData = coatCtx.getImageData(0, 0, w, h).data;
+
+        // Find median luminance of opaque texels so mid-gray detail textures (e.g. Noir Wolf Feet ~120)
+        // match the werewolf fur brightness instead of collapsing under a 215 human skin anchor.
+        const hist = new Uint32Array(256);
+        let cnt = 0;
+        const stride = Math.max(1, Math.floor((w * h) / 65536));
+        for (let p = 0; p < w * h; p += stride) {
+          const idx = p << 2;
+          if (data[idx + 3] < 128) continue;
+          const lum = (data[idx] * 77 + data[idx + 1] * 150 + data[idx + 2] * 29) >> 8;
+          hist[lum]++;
+          cnt++;
+        }
+        let lRef = 128;
+        if (cnt > 0) {
+          let acc = 0;
+          const half = cnt >> 1;
+          for (let k = 0; k < 256; k++) {
+            acc += hist[k];
+            if (acc >= half) { lRef = k; break; }
+          }
+        }
+        lRef = Math.max(64, Math.min(215, lRef));
+
+        const blendNorm = strength / 100.0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) continue;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const lum = (r * 77 + g * 150 + b * 29) >> 8;
+          const cr = coatData[i], cg = coatData[i + 1], cb = coatData[i + 2];
+
+          let nr, ng, nb;
+          if (lum <= lRef) {
+            const gain = Math.pow(lum / Math.max(1, lRef), 0.85);
+            nr = cr * gain;
+            ng = cg * gain;
+            nb = cb * gain;
+          } else {
+            const t = Math.pow((lum - lRef) / Math.max(1, 255 - lRef), 0.90);
+            const hr = Math.min(255, cr + (255 - cr) * 0.35);
+            const hg = Math.min(255, cg + (255 - cg) * 0.35);
+            const hb = Math.min(255, cb + (255 - cb) * 0.35);
+            nr = cr + (hr - cr) * t;
+            ng = cg + (hg - cg) * t;
+            nb = cb + (hb - cb) * t;
+          }
+
+          const satDelta = Math.max(r, g, b) - Math.min(r, g, b);
+          if (satDelta > 28) {
+            const keepFactor = Math.min(1.0, (satDelta - 28) / 30.0);
+            nr = nr * (1.0 - keepFactor) + r * keepFactor;
+            ng = ng * (1.0 - keepFactor) + g * keepFactor;
+            nb = nb * (1.0 - keepFactor) + b * keepFactor;
+          }
+          if (blendNorm < 1.0) {
+            nr = r * (1.0 - blendNorm) + nr * blendNorm;
+            ng = g * (1.0 - blendNorm) + ng * blendNorm;
+            nb = b * (1.0 - blendNorm) + nb * blendNorm;
+          }
+          data[i] = Math.round(Math.max(0, Math.min(255, nr)));
+          data[i + 1] = Math.round(Math.max(0, Math.min(255, ng)));
+          data[i + 2] = Math.round(Math.max(0, Math.min(255, nb)));
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        const newTex = new THREE.CanvasTexture(cvs);
+        this.configureCcTexture(newTex, true);
+        this.skinBlendCache.set(key, newTex);
+        return newTex;
+      } catch (e) {
+        console.warn('[Household3D] Could not tint werewolf grayscale texture with coat:', e);
+        return tex;
+      }
+    },
+
     blendGrayscaleTextureWithSkin(tex, skinColor, cacheKey) {
       if (!tex || !tex.image || tex.isCompressedTexture) return tex;
+      if (isBeastWerewolfForm(this.currentSim) && this.petCoatImg && tex !== this.petCoatTex) {
+        return this.blendWerewolfGrayscaleWithCoat(tex, cacheKey);
+      }
       const rawHex = (skinColor && skinColor.hex) ? skinColor.hex : '#d49a7a';
       const hex = rawHex.startsWith('#') ? rawHex : ('#' + rawHex);
       const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
       const toneSuffix = this.humanToneTexKey ? ('_t_' + this.humanToneTexKey) : '';
-      const key = (cacheKey || 'tex') + '_' + hex + '_s' + strength + toneSuffix + '_v3';
+      const key = (cacheKey || 'tex') + '_' + hex + '_s' + strength + toneSuffix + '_v4';
       if (this.skinBlendCache.has(key)) {
         return this.skinBlendCache.get(key);
       }
@@ -31487,7 +33385,190 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
+    clearWerewolfFurNormal() {
+      if (this.werewolfFurNormalTex && typeof this.werewolfFurNormalTex.dispose === 'function') {
+        try { this.werewolfFurNormalTex.dispose(); } catch (e) { }
+      }
+      if (this.werewolfFurNormalGeomTex && typeof this.werewolfFurNormalGeomTex.dispose === 'function') {
+        try { this.werewolfFurNormalGeomTex.dispose(); } catch (e) { }
+      }
+      this.werewolfFurNormalTex = null;
+      this.werewolfFurNormalGeomTex = null;
+      this.werewolfFurNormalImg = null;
+    },
+
+    async loadWerewolfFurNormal(sim, rigId, simSignal = null) {
+      this.clearWerewolfFurNormal();
+      if (!isBeastWerewolfForm(sim)) {
+        this.applyWerewolfFurNormalMaps();
+        return false;
+      }
+      try {
+        const res = await fetch('/api/sim/werewolf_fur_normal?rig=' + encodeURIComponent(rigId || this.currentRigId || 'ym'), {
+          signal: simSignal || undefined,
+        });
+        if (!res || res.status === 204 || !res.ok) return false;
+        const blob = await res.blob();
+        if (!blob || blob.size === 0 || (simSignal && simSignal.aborted)) return false;
+        const objUrl = URL.createObjectURL(blob);
+        const img = await new Promise((resolve) => {
+          const im = new Image();
+          im.onload = () => { URL.revokeObjectURL(objUrl); resolve(im); };
+          im.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+          im.src = objUrl;
+        });
+        if (!img || (simSignal && simSignal.aborted)) return false;
+        const rigTex = new THREE.Texture(img);
+        this.configureCcTexture(rigTex, false);
+        rigTex.flipY = (this.currentRigKind === 'json');
+        rigTex.needsUpdate = true;
+
+        const geomTex = new THREE.Texture(img);
+        this.configureCcTexture(geomTex, false);
+        geomTex.needsUpdate = true;
+
+        this.werewolfFurNormalImg = img;
+        this.werewolfFurNormalTex = rigTex;
+        this.werewolfFurNormalGeomTex = geomTex;
+        this.applyWerewolfFurNormalMaps();
+        if (typeof this.requestRender === 'function') this.requestRender(10);
+        return true;
+      } catch (e) {
+        if (e && e.name !== 'AbortError') {
+          console.warn('[Household3D] Could not load werewolf fur normal map:', e);
+        }
+        return false;
+      }
+    },
+
+    applyWerewolfFurNormalMaps(targetMesh = null) {
+      const active = Boolean(this.werewolfFurNormalTex && this.werewolfFurNormalGeomTex && this.werewolfFurNormalImg && isBeastWerewolfForm(this.currentSim));
+
+      if (!targetMesh && this.baseRigModel) {
+        this.baseRigModel.traverse(c => {
+          if (!c.isMesh || !c.material) return;
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          mats.forEach(m => {
+            if (!m) return;
+            const sName = `${c.name || ''} ${m.name || ''}`.toLowerCase();
+            if (/eye|teeth|tooth|tongue|lash|brow/.test(sName)) return;
+            if (!m.userData) m.userData = {};
+            if (active) {
+              m.normalMap = this.werewolfFurNormalTex;
+              if (!m.normalScale) m.normalScale = new THREE.Vector2(1.15, -1.15);
+              else m.normalScale.set(1.15, -1.15);
+              m.userData._hasWolfFurNormal = true;
+              m.needsUpdate = true;
+            } else if (m.userData._hasWolfFurNormal) {
+              m.normalMap = null;
+              if (m.normalScale) m.normalScale.set(1.0, 1.0);
+              m.userData._hasWolfFurNormal = false;
+              m.needsUpdate = true;
+            }
+          });
+        });
+      }
+
+      const targets = targetMesh ? [targetMesh] : Array.from(this.equippedMeshes.values());
+      for (const mesh of targets) {
+        if (!mesh || mesh.isOverlay || !mesh.userData) continue;
+        const item = mesh.userData.ccItem;
+        if (!item) continue;
+        const cat = mesh.userData.category || getClothingCategory(item);
+        const isHeadOverride = (cat === 'head') || Number(item.slotCode !== undefined ? item.slotCode : item.bodyType) === 3 || Boolean(item.isHeadOverride || item.isGeomOverride);
+        if (isHeadOverride || mesh.userData.isEyeMesh || cat === 'hair' || cat === 'facial_hair' || cat === 'eyelashes' || cat === 'wings' || cat === 'eyecolor' || cat === 'hat') continue;
+        if (cat === 'accessory' && !mesh.userData.isBodyFittedAccessory) continue;
+
+        const isNudeOrBody = Boolean(mesh.userData.isNudeMesh || mesh.userData.isBodyPartMesh);
+        const isGarmentBody = ['top', 'bottom', 'fullbody'].includes(cat);
+        if (!isNudeOrBody && !isGarmentBody) continue;
+
+        const mats = mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : [];
+        mats.forEach((m, mIdx) => {
+          if (!m) return;
+          const ud = m.userData || (m.userData = {});
+          if (ud.isMissingDiffuse || ud.isMirror || ud.isGlass) return;
+          if (!active) {
+            if (ud._hasWolfFurNormal) {
+              m.normalMap = ud._origNormalMap || null;
+              if (ud._origNormalScale && m.normalScale) {
+                m.normalScale.set(ud._origNormalScale[0], ud._origNormalScale[1]);
+              } else if (m.normalScale) {
+                m.normalScale.set(1.0, -1.0);
+              }
+              if (ud._wolfCompNormalTex && typeof ud._wolfCompNormalTex.dispose === 'function') {
+                try { ud._wolfCompNormalTex.dispose(); } catch (e) { }
+              }
+              ud._wolfCompNormalTex = null;
+              ud._hasWolfFurNormal = false;
+              m.needsUpdate = true;
+            }
+            return;
+          }
+
+          if (!('_origNormalMap' in ud)) {
+            ud._origNormalMap = m.normalMap || null;
+            ud._origNormalScale = m.normalScale ? [m.normalScale.x, m.normalScale.y] : null;
+          }
+          const rawSubTex = (mesh.userData.rawTexArray && mesh.userData.rawTexArray[mIdx]) || mesh.userData.rawClothingTex;
+          if (isNudeOrBody || ud.isSkinShader || !rawSubTex || rawSubTex === this.geomSkinTex) {
+            m.normalMap = this.werewolfFurNormalGeomTex;
+            if (!m.normalScale) m.normalScale = new THREE.Vector2(1.15, -1.15);
+            else m.normalScale.set(1.15, -1.15);
+            ud._hasWolfFurNormal = true;
+            m.needsUpdate = true;
+            return;
+          }
+          if (rawSubTex && rawSubTex.image && !rawSubTex.isCompressedTexture && this._isDrawableImgReady(rawSubTex.image)) {
+            try {
+              const nw = this.werewolfFurNormalImg.naturalWidth || this.werewolfFurNormalImg.width || 1024;
+              const nh = this.werewolfFurNormalImg.naturalHeight || this.werewolfFurNormalImg.height || 2048;
+              const outCvs = document.createElement('canvas');
+              outCvs.width = nw;
+              outCvs.height = nh;
+              const outCtx = outCvs.getContext('2d');
+              outCtx.drawImage(this.werewolfFurNormalImg, 0, 0, nw, nh);
+              const origNorm = ud._origNormalMap;
+              if (origNorm && origNorm.image && !origNorm.isCompressedTexture && this._isDrawableImgReady(origNorm.image)) {
+                const cCvs = document.createElement('canvas');
+                cCvs.width = nw;
+                cCvs.height = nh;
+                const cCtx = cCvs.getContext('2d');
+                cCtx.drawImage(origNorm.image, 0, 0, nw, nh);
+                cCtx.globalCompositeOperation = 'destination-in';
+                cCtx.drawImage(rawSubTex.image, 0, 0, nw, nh);
+                outCtx.drawImage(cCvs, 0, 0, nw, nh);
+              }
+              if (ud._wolfCompNormalTex && typeof ud._wolfCompNormalTex.dispose === 'function') {
+                try { ud._wolfCompNormalTex.dispose(); } catch (e) { }
+              }
+              const compNorm = new THREE.CanvasTexture(outCvs);
+              this.configureCcTexture(compNorm, false);
+              compNorm.needsUpdate = true;
+              ud._wolfCompNormalTex = compNorm;
+              m.normalMap = compNorm;
+              if (!m.normalScale) m.normalScale = new THREE.Vector2(1.15, -1.15);
+              else m.normalScale.set(1.15, -1.15);
+              ud._hasWolfFurNormal = true;
+              m.needsUpdate = true;
+            } catch (normErr) {
+              console.warn('[Household3D] Could not composite werewolf fur normal map:', normErr);
+            }
+          }
+        });
+      }
+    },
+
+    getEffectiveBodyBlendColor() {
+      if (isBeastWerewolfForm(this.currentSim) && Array.isArray(this.currentSim.peltLayers) && this.currentSim.peltLayers[0] && this.currentSim.peltLayers[0].hex) {
+        return { hex: this.currentSim.peltLayers[0].hex, rgb: this.currentSim.peltLayers[0].rgb };
+      }
+      return this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
+    },
+
     async loadPetCoatTexture(sim, rigId, simSignal = null) {
+      this.humanToneTexImg = null;
+      this.humanToneTexKey = '';
       if (this.petCoatTex && typeof this.petCoatTex.dispose === 'function') {
         try { this.petCoatTex.dispose(); } catch (e) { }
       }
@@ -31495,7 +33576,8 @@ document.addEventListener('DOMContentLoaded', () => {
       this.petCoatImg = null;
       const hasPelt = Array.isArray(sim && sim.peltLayers) && sim.peltLayers.length > 0;
       const hasCustomTex = Boolean(sim && sim.customTextureId);
-      if (!sim || isSimHuman(sim) || (!hasPelt && !hasCustomTex)) {
+      const isBeastWolf = isBeastWerewolfForm(sim);
+      if (!sim || (isSimHuman(sim) && !isBeastWolf) || (!hasPelt && !hasCustomTex)) {
         return false;
       }
       try {
@@ -31550,19 +33632,21 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!rawImg) return;
 
       const isPetRig = ['ac', 'cc', 'ad', 'cd', 'al', 'cl', 'ah', 'ch', 'ax'].includes(this.currentRigId);
+      const isBeastWolf = isBeastWerewolfForm(this.currentSim);
+      const usePetCoat = (isPetRig || isBeastWolf) && this.petCoatTex && this.petCoatImg;
       const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
       const skinColor = this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
 
       if (!this.blendSkinTone) {
         this.tintedBaseSkinTex = null;
-      } else if (isPetRig && this.petCoatTex && this.petCoatImg) {
+      } else if (usePetCoat) {
         if (strength >= 100) {
           this.tintedBaseSkinTex = this.petCoatTex;
         } else {
-          const pKey = 'petcoat_' + (this.currentRigId || 'ad') + '_' + this.skinVersion + '_s' + strength;
+          const pKey = 'petcoat_' + (this.currentRigId || 'ad') + '_' + (isBeastWolf ? 'wolf_' : '') + this.skinVersion + '_s' + strength;
           if (!this.skinBlendCache.has(pKey)) {
             const w = this.petCoatImg.naturalWidth || this.petCoatImg.width || 1024;
-            const h = this.petCoatImg.naturalHeight || this.petCoatImg.height || 512;
+            const h = this.petCoatImg.naturalHeight || this.petCoatImg.height || (isPetRig ? 512 : 2048);
             const cvs = document.createElement('canvas');
             cvs.width = w;
             cvs.height = h;
@@ -31585,7 +33669,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (skinColor && skinColor.hex) {
         const rawHex = skinColor.hex;
         const hex = rawHex.startsWith('#') ? rawHex : ('#' + rawHex);
-        const cacheKey = (this.currentGender || 'female') + '_' + (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '') + (this.currentRigKind === 'json' ? '_json' : '') + '_v4';
+        const cacheKey = (this.currentGender || 'female') + '_' + (this.currentRigId || 'yf') + '_' + hex + '_s' + strength + (this.humanToneTexKey ? ('_' + this.humanToneTexKey) : '') + (this.currentRigKind === 'json' ? '_json' : '') + '_v5';
         if (!this.skinBlendCache.has(cacheKey)) {
           if (this.skinBlendCache.size >= 20) {
             const oldestKey = this.skinBlendCache.keys().next().value;
@@ -31719,7 +33803,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!rawTex || isHeadOverride || rawTex === this.geomSkinTex || (isClothing && !mesh.userData.isNudeMesh) || mesh.userData.isBodyFittedAccessory || itemCat === 'hair' || itemCat === 'facial_hair' || isBodyHair || isEyelashItem || !shouldBlend) continue;
 
         let finalTex = rawTex;
-        const skinColor = this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
+        const skinColor = this.getEffectiveBodyBlendColor();
         if (rawTex.image && !rawTex.isCompressedTexture && this.blendSkinTone && skinColor && this.isTextureGrayscale(rawTex.image)) {
           finalTex = this.blendGrayscaleTextureWithSkin(rawTex, skinColor, inst);
         }
@@ -31748,7 +33832,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return this.baseSkinTex.image;
       }
       const isMale = (this.currentGender === 'male');
-      const nudeSkinUrl = isMale ? '/rig/skin/HumanSkinMale_Nude.png' : '/rig/skin/HumanSkinFemale_Nude.png';
+      const nudeSkinUrl = isMale ? '/rig/skin/HumanSkinMale_Nude.webp' : '/rig/skin/HumanSkinFemale_Nude.webp';
       const imgCache = (typeof skinImagesCache !== 'undefined' ? skinImagesCache : window.skinImagesCache);
       if (imgCache && imgCache[nudeSkinUrl] && imgCache[nudeSkinUrl].complete) {
         return imgCache[nudeSkinUrl];
@@ -31756,7 +33840,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const getSkinUrl = (typeof getMannequinSkinUrl === 'function' ? getMannequinSkinUrl : window.getMannequinSkinUrl);
       const skinUrl = typeof getSkinUrl === 'function'
         ? getSkinUrl(isMale ? 'male' : 'female')
-        : (isMale ? '/rig/skin/HumanSkinMale.png' : '/rig/skin/HumanSkinFemale.png');
+        : (isMale ? '/rig/skin/HumanSkinMale.webp' : '/rig/skin/HumanSkinFemale.webp');
       if (imgCache && imgCache[skinUrl] && imgCache[skinUrl].complete) {
         return imgCache[skinUrl];
       }
@@ -31874,6 +33958,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.wwFallbackMesh && this.wwFallbackMesh.userData && this.wwFallbackMesh.userData.ccItem) {
         targets.push([this.wwFallbackMesh.userData.instanceHex || 'ww_fallback', this.wwFallbackMesh]);
       }
+      if (this.beastNudeBottomMesh && this.beastNudeBottomMesh.userData && this.beastNudeBottomMesh.userData.ccItem) {
+        targets.push([this.beastNudeBottomMesh.userData.instanceHex || 'beast_nude_bottom', this.beastNudeBottomMesh]);
+      }
       for (const [inst, mesh] of targets) {
         if (!mesh || mesh.isOverlay || !mesh.userData) continue;
         const item = mesh.userData.ccItem;
@@ -31906,7 +33993,8 @@ document.addEventListener('DOMContentLoaded', () => {
           const hasDistinctSubTex = Array.isArray(mesh.userData.rawTexArray) && mats.length > 1 && new Set(mesh.userData.rawTexArray.filter(Boolean)).size > 1;
           mats.forEach((m, mIdx) => {
             if (!m) return;
-            if (m.userData && m.userData.isGlass) return;
+            if (m.userData && (m.userData.isGlass || m.userData.hasSimGlassShader || m.userData.shader === 'SimGlass')) return;
+            if (m.userData && m.userData.isMissingDiffuse) return;
             const isSubSkin = Boolean(m.userData && m.userData.isSkinShader);
             const isMatClothing = isClothing || Boolean(m.userData && m.userData.isClothing);
             if (!isMatClothing && !isSkinMesh && !isSubSkin && !isBodyPartMesh) return;
@@ -31918,11 +34006,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const part = mesh.userData.part || null;
             const partCompMethod = Number(part && part.compositionMethod !== undefined ? part.compositionMethod : -1);
             const slotNum = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (part && part.bodyType) ?? -1);
-            const isSkinCompositedBodyPart = (partCompMethod === 3 || partCompMethod === 1) && (slotNum === 3 || slotNum === 4 || slotNum === 5 || slotNum === 6 || slotNum === 7 || slotNum === 8);
-            if (rawSubTex && rawSubTex !== this.geomSkinTex && rawSubTex.image && !rawSubTex.isCompressedTexture && (!isMatClothing || isNudeMesh || isSkinCompositedBodyPart) && !isEyelashItem && !mesh.userData.isBodyFittedAccessory && this.blendSkinTone && this.currentSimSkinColor) {
+            const isSkinCompositedBodyPart = !isExplicitClothingByName(item, part) && (partCompMethod === 3 || partCompMethod === 1) && (slotNum === 3 || slotNum === 4 || slotNum === 5 || slotNum === 6 || slotNum === 7 || slotNum === 8);
+            const blendColor = this.getEffectiveBodyBlendColor();
+            if (rawSubTex && rawSubTex !== this.geomSkinTex && rawSubTex.image && !rawSubTex.isCompressedTexture && (!isMatClothing || isNudeMesh || isSkinCompositedBodyPart) && !isEyelashItem && !mesh.userData.isBodyFittedAccessory && this.blendSkinTone && blendColor) {
               const isBodyHair = (cat === 'body_hair') || isBodyHairItem(item, part);
               if (!isBodyHair && shouldItemBlendWithSkinTone(item, part) && this.isTextureGrayscale(rawSubTex.image)) {
-                rawSubTex = this.blendGrayscaleTextureWithSkin(rawSubTex, this.currentSimSkinColor, inst);
+                rawSubTex = this.blendGrayscaleTextureWithSkin(rawSubTex, blendColor, inst);
               }
             }
 
@@ -31952,6 +34041,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           });
         }
+      }
+      if (this.beastNudeBottomMesh && this.beastNudeBottomMesh.visible && this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+        this.applyWerewolfFurNormalMaps(this.beastNudeBottomMesh);
       }
       if (typeof this.requestRender === 'function') this.requestRender(15);
     },
@@ -32254,6 +34346,20 @@ document.addEventListener('DOMContentLoaded', () => {
       return false;
     },
 
+    setWwWerewolfGenitalia(enabled) {
+      this.wwWerewolfGenitalia = Boolean(enabled);
+      document.querySelectorAll('.chk-household-ww-genitalia').forEach(el => {
+        if (el.checked !== this.wwWerewolfGenitalia) el.checked = this.wwWerewolfGenitalia;
+      });
+      if (!this.wwWerewolfGenitalia && this.wwErectMode) {
+        this.wwErectMode = false;
+      }
+      if (typeof updateAllOutfitBarsUI === 'function' && this.currentSim) {
+        updateAllOutfitBarsUI(this.currentSim);
+      }
+      this.syncWwDefaultGenitalia();
+    },
+
     setWwErectMode(enabled) {
       this.wwErectMode = Boolean(enabled);
       document.querySelectorAll('.chk-household-ww-erect').forEach(el => {
@@ -32295,11 +34401,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
       const info = this.wwAnatomyInfo;
-      if (!info || !info.installed || !info.parts) {
+      const wwDisabledForWerewolf = isSimWerewolf(this.currentSim) && !this.wwWerewolfGenitalia;
+      if (!info || !info.installed || !info.parts || wwDisabledForWerewolf) {
+        this._wwFallbackToken++;
+        this._wwFallbackPendingKey = null;
         if (this.wwFallbackMesh) {
           this.wwFallbackMesh.visible = false;
           this.wwFallbackMesh = null;
           this.wwFallbackKey = null;
+        }
+        if (wwDisabledForWerewolf) {
+          this.updateBaseMannequinVisibility(false);
+          if (typeof this.requestRender === 'function') this.requestRender(10);
         }
         return;
       }
@@ -32331,6 +34444,9 @@ document.addEventListener('DOMContentLoaded', () => {
           this.wwFallbackMesh = cachedMesh;
           this.wwFallbackKey = key;
           this.refreshClothingSkinComposites();
+          if (this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+            this.applyWerewolfFurNormalMaps(cachedMesh);
+          }
           this.updateBaseMannequinVisibility(false);
           if ((this.equippedDeformers && this.equippedDeformers.size > 0) || this.gameDeformData) {
             await this.applyAllEquippedDeformers();
@@ -32382,7 +34498,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (meshData.groups && meshData.groups.length > 0) {
           meshData.groups.forEach(g => geometry.addGroup(g.start, g.count, g.materialIndex || 0));
         }
+        _ensureBindState(geometry);
+        if (typeof _ensureBindSeamCache === 'function') {
+          _ensureBindSeamCache(geometry);
+        }
         geometry.userData.bindPositions = new Float32Array(meshData.positions);
+        if (geometry.attributes && geometry.attributes.normal && !geometry.userData.bindNormals) {
+          geometry.userData.bindNormals = new Float32Array(geometry.attributes.normal.array);
+        }
 
         const diffuseUrl = (texRes && texRes.maps && texRes.maps.DiffuseMap && (texRes.maps.DiffuseMap.httpUrl || texRes.maps.DiffuseMap.url)) ||
           (texRes && texRes.mapsArray && texRes.mapsArray[0] && texRes.mapsArray[0].DiffuseMap && (texRes.mapsArray[0].DiffuseMap.httpUrl || texRes.mapsArray[0].DiffuseMap.url));
@@ -32467,6 +34590,9 @@ document.addEventListener('DOMContentLoaded', () => {
         this.wwFallbackKey = key;
 
         this.refreshClothingSkinComposites();
+        if (this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+          this.applyWerewolfFurNormalMaps(mesh);
+        }
         this.updateBaseMannequinVisibility(false);
         await this.applyAllEquippedDeformers();
         if (typeof this.requestRender === 'function') this.requestRender(25);
@@ -32475,6 +34601,235 @@ document.addEventListener('DOMContentLoaded', () => {
       } finally {
         if (token === this._wwFallbackToken) {
           this._wwFallbackPendingKey = null;
+        }
+      }
+    },
+
+    getTransparentDummyTex() {
+      if (this._transparentDummyTex) return this._transparentDummyTex;
+      const cvs = document.createElement('canvas');
+      cvs.width = 4;
+      cvs.height = 4;
+      const tex = new THREE.CanvasTexture(cvs);
+      this.configureCcTexture(tex, true);
+      this._transparentDummyTex = tex;
+      return tex;
+    },
+
+    async syncBeastNudeBottom() {
+      if (!this.mannequinGroup || !this.skeleton || !this.currentSim) return;
+      if (!this.showMannequin || !isBeastWerewolfForm(this.currentSim)) {
+        this._beastNudeBottomToken++;
+        this._beastNudeBottomPendingKey = null;
+        if (this.beastNudeBottomMesh) {
+          this.beastNudeBottomMesh.visible = false;
+        }
+        return;
+      }
+
+      let hasBottomOrFull = false;
+      for (const mesh of this.equippedMeshes.values()) {
+        if (!mesh || mesh.isOverlay || (mesh.userData && mesh.userData.isOverlay)) continue;
+        const item = mesh.userData && mesh.userData.ccItem;
+        if (item && typeof isBaseAnatomicalItem === 'function' && isBaseAnatomicalItem(item)) continue;
+        const vCnt = (mesh.geometry && mesh.geometry.attributes && mesh.geometry.attributes.position)
+          ? mesh.geometry.attributes.position.count
+          : 0;
+        if (vCnt < 15) continue;
+        const cat = (mesh.userData && mesh.userData.category) ||
+          (typeof getClothingCategory === 'function' ? getClothingCategory(item) : '');
+        if (cat === 'bottom' || cat === 'fullbody') {
+          hasBottomOrFull = true;
+          break;
+        }
+      }
+      const wwActive = Boolean(this.wwFallbackMesh && this.wwFallbackMesh.visible && !hasBottomOrFull);
+      if (hasBottomOrFull || wwActive) {
+        this._beastNudeBottomToken++;
+        this._beastNudeBottomPendingKey = null;
+        if (this.beastNudeBottomMesh) {
+          this.beastNudeBottomMesh.visible = false;
+        }
+        return;
+      }
+
+      const gender = (this.currentGender === 'male') ? 'male' : 'female';
+      const inst = (gender === 'male') ? '0x000000000004c9d3' : '0x000000000004c9d1';
+      const key = `${gender}_${inst}`;
+
+      if (this.beastNudeBottomKey === key && this.beastNudeBottomMesh && this.beastNudeBottomMesh.visible && this.beastNudeBottomMesh.parent === this.mannequinGroup) {
+        return;
+      }
+
+      if (this.beastNudeBottomCache && this.beastNudeBottomCache.has(key)) {
+        const cachedMesh = this.beastNudeBottomCache.get(key);
+        if (cachedMesh) {
+          if (cachedMesh.parent !== this.mannequinGroup) {
+            this.mannequinGroup.add(cachedMesh);
+          }
+          cachedMesh.visible = true;
+          if (this.beastNudeBottomMesh && this.beastNudeBottomMesh !== cachedMesh) {
+            this.beastNudeBottomMesh.visible = false;
+          }
+          this.beastNudeBottomMesh = cachedMesh;
+          this.beastNudeBottomKey = key;
+          this.refreshClothingSkinComposites();
+          if (this.werewolfFurNormalGeomTex) {
+            this.applyWerewolfFurNormalMaps(cachedMesh);
+          }
+          this.updateBaseMannequinVisibility(false);
+          await this.applyAllEquippedDeformers();
+          if (typeof this.requestRender === 'function') this.requestRender(25);
+          return;
+        }
+      }
+
+      if (this._beastNudeBottomPendingKey === key) return;
+      const token = ++this._beastNudeBottomToken;
+      this._beastNudeBottomPendingKey = key;
+
+      try {
+        const pkgCandidates = [
+          '__game__/Delta/GP12/ClientDeltaBuild0.package',
+          '__game__/GP12/ClientFullBuild0.package',
+        ];
+        let meshData = null;
+        for (const pkgPath of pkgCandidates) {
+          const meshRes = await fetch(`/api/package/mesh?path=${encodeURIComponent(pkgPath)}&instance=${encodeURIComponent(inst)}&lod=0`);
+          if (!meshRes || !meshRes.ok) continue;
+          const parsed = await this._parseMeshResponse(meshRes);
+          if (parsed && parsed.positions && parsed.positions.length > 0) {
+            meshData = parsed;
+            break;
+          }
+        }
+        if (token !== this._beastNudeBottomToken || !isBeastWerewolfForm(this.currentSim)) return;
+        if (!meshData || !meshData.positions || meshData.positions.length === 0 || !this.mannequinGroup || !this.skeleton) return;
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(meshData.positions, 3));
+        if (meshData.normals && meshData.normals.length > 0) {
+          geometry.setAttribute('normal', new THREE.Float32BufferAttribute(meshData.normals, 3));
+        } else {
+          geometry.computeVertexNormals();
+        }
+        if (meshData.uvs && meshData.uvs.length > 0) {
+          geometry.setAttribute('uv', new THREE.Float32BufferAttribute(meshData.uvs, 2));
+        }
+        if (meshData.hasUv2 && meshData.uv2s && meshData.uv2s.length > 0) {
+          geometry.setAttribute('uv2', new THREE.Float32BufferAttribute(meshData.uv2s, 2));
+          geometry.userData.morphUv = geometry.attributes.uv2.clone();
+        } else if (geometry.attributes.uv) {
+          geometry.userData.morphUv = geometry.attributes.uv.clone();
+        }
+        geometry.attributes.position.usage = THREE.DynamicDrawUsage;
+        if (meshData.indices && meshData.indices.length > 0) {
+          geometry.setIndex(new THREE.Uint32BufferAttribute(meshData.indices, 1));
+        }
+        if (meshData.groups && meshData.groups.length > 0) {
+          meshData.groups.forEach(g => geometry.addGroup(g.start, g.count, g.materialIndex || 0));
+        }
+        _ensureBindState(geometry);
+        if (typeof _ensureBindSeamCache === 'function') {
+          _ensureBindSeamCache(geometry);
+        }
+        geometry.userData.bindPositions = new Float32Array(meshData.positions);
+        if (geometry.attributes && geometry.attributes.normal && !geometry.userData.bindNormals) {
+          geometry.userData.bindNormals = new Float32Array(geometry.attributes.normal.array);
+        }
+
+        const rawDummy = this.getTransparentDummyTex();
+        const mat = new THREE.MeshStandardMaterial({
+          map: this.geomSkinTex || rawDummy,
+          color: 0xffffff,
+          roughness: 0.78,
+          metalness: 0.02,
+          wireframe: this.isWireframe,
+          side: THREE.DoubleSide,
+          transparent: false,
+          skinning: true,
+        });
+        mat.userData = { shader: 'SimSkin', isSkinShader: true, isClothing: true };
+
+        const geomBoneIdxToSkelIdx = remapGeomBonesToSkeleton(meshData.boneNames, this.skeleton);
+        const totalVerts = meshData.positions.length / 3;
+        const remappedIndices = new Uint16Array(totalVerts * 4);
+        for (let i = 0; i < totalVerts * 4; i++) {
+          const rawIdx = meshData.skinIndices[i];
+          remappedIndices[i] = rawIdx < geomBoneIdxToSkelIdx.length ? geomBoneIdxToSkelIdx[rawIdx] : 0;
+        }
+        geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(remappedIndices, 4));
+        geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(meshData.skinWeights, 4));
+
+        if (this.baseRigModel) {
+          this.baseRigModel.traverse(child => {
+            if (child.isBone && child.userData.bindPosition) {
+              child.position.copy(child.userData.bindPosition);
+              child.quaternion.copy(child.userData.bindQuaternion);
+              child.scale.copy(child.userData.bindScale);
+              child.updateMatrix();
+            }
+          });
+          this.baseRigModel.updateMatrixWorld(true);
+          this.skeleton.update();
+        }
+
+        const beastItem = {
+          instanceHex: inst,
+          name: gender === 'male' ? 'ymBottom_Werewolf_GP12Nude_base' : 'yfBottom_Werewolf_GP12Nude_base',
+          slotCode: 7,
+          bodyType: 7,
+          status: 'game_dlc',
+        };
+        const mesh = new THREE.SkinnedMesh(geometry, mat);
+        mesh.scale.set(1, 1, 1);
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.set(0, 0, 0);
+        mesh.name = beastItem.name;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+
+        mesh.userData = {
+          ccItem: beastItem,
+          instanceHex: inst,
+          part: (meshData && meshData.part) || beastItem,
+          category: 'bottom',
+          isClothing: true,
+          isNudeMesh: true,
+          isBodyPartMesh: true,
+          isSkinMesh: true,
+          isBeastNude: true,
+          hasSkinMat: true,
+          rawClothingTex: rawDummy,
+          rawTexArray: [rawDummy],
+        };
+
+        this.mannequinGroup.add(mesh);
+        mesh.bind(this.skeleton, mesh.matrixWorld);
+        if (mesh.skeleton) mesh.skeleton.update();
+
+        if (this.beastNudeBottomCache) this.beastNudeBottomCache.set(key, mesh);
+        if (this.beastNudeBottomMesh && this.beastNudeBottomMesh !== mesh) {
+          this.beastNudeBottomMesh.visible = false;
+        }
+        this.beastNudeBottomMesh = mesh;
+        this.beastNudeBottomKey = key;
+
+        this.refreshClothingSkinComposites();
+        if (this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+          this.applyWerewolfFurNormalMaps(mesh);
+        }
+        this.updateBaseMannequinVisibility(false);
+        await this.applyAllEquippedDeformers();
+        if (typeof this.requestRender === 'function') this.requestRender(25);
+      } catch (bnErr) {
+        console.warn('[Household3D] Could not equip GP12 werewolf nude bottom:', bnErr);
+      } finally {
+        if (token === this._beastNudeBottomToken) {
+          this._beastNudeBottomPendingKey = null;
         }
       }
     },
@@ -32504,10 +34859,18 @@ document.addEventListener('DOMContentLoaded', () => {
         this.humanToneTexImg = null;
         this.humanToneTexKey = '';
         this.wwErectMode = false;
+        this.wwWerewolfGenitalia = false;
+        this._beastNudeBottomToken++;
+        this._beastNudeBottomPendingKey = null;
+        if (this.beastNudeBottomMesh) {
+          this.beastNudeBottomMesh.visible = false;
+          this.beastNudeBottomMesh = null;
+        }
         this.unequipAll(false, false);
         this.skinToneBlendStrength = 100;
 
         this.currentSim = sim;
+        this.missingTextureInstances = new Set();
         this.disabledGameModifiers = new Set();
         this.wornState = new Map();
         if (this.equippedDeformers) this.equippedDeformers.clear();
@@ -32628,7 +34991,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         this.gameDeformData = null;
         const hasPhysWeight = hasSimPhysiqueWeight(this.currentSim);
-        const gameDeformPromise = (this.currentSim && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasPhysWeight))
+        const isBeastWolfDef = isBeastWerewolfForm(this.currentSim);
+        const gameDeformPromise = (this.currentSim && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasPhysWeight || isBeastWolfDef))
           ? fetch('/api/sim/game_deformers', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -32636,7 +35000,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 modifiers: this.serializeModifiersPayload(this.currentSim.modifiers),
                 gender: this.currentGender || 'female',
                 rigId: rigTarget.id || this.currentRigId || null,
-                physiqueInfo: this.currentSim.physiqueInfo || null
+                physiqueInfo: this.currentSim.physiqueInfo || null,
+                isBeastWerewolf: isBeastWolfDef
               }),
               signal: simSignal
             })
@@ -32672,18 +35037,24 @@ document.addEventListener('DOMContentLoaded', () => {
           : Promise.resolve();
 
         const isHumanSim = isSimHuman(sim);
-        const skinOrCoatPromise = isHumanSim
-          ? this.loadHumanSkinToneTexture(sim, rigTarget.id, simSignal).then(loaded => {
-              if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
-                this.updateMannequinSkinTone();
-                if (!this._isBatchEquipping) {
-                  this.scheduleMannequinOverlaysUpdate(true);
-                }
-                if (typeof this.requestRender === 'function') this.requestRender(8);
-              }
-              return loaded;
-            })
-          : this.loadPetCoatTexture(sim, rigTarget.id, simSignal);
+        const isBeastWolf = isBeastWerewolfForm(sim);
+        const furNormalPromise = isBeastWolf
+          ? this.loadWerewolfFurNormal(sim, rigTarget.id, simSignal)
+          : (async () => { this.clearWerewolfFurNormal(); this.applyWerewolfFurNormalMaps(); return false; })();
+        const skinOrCoatPromise = isBeastWolf
+          ? this.loadPetCoatTexture(sim, rigTarget.id, simSignal)
+          : (isHumanSim
+              ? this.loadHumanSkinToneTexture(sim, rigTarget.id, simSignal).then(loaded => {
+                  if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
+                    this.updateMannequinSkinTone();
+                    if (!this._isBatchEquipping) {
+                      this.scheduleMannequinOverlaysUpdate(true);
+                    }
+                    if (typeof this.requestRender === 'function') this.requestRender(8);
+                  }
+                  return loaded;
+                })
+              : this.loadPetCoatTexture(sim, rigTarget.id, simSignal));
 
         const wwAnatomyPromise = isHumanSim
           ? this.fetchWwAnatomyInfo().then(wwInfo => {
@@ -32698,7 +35069,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await Promise.all([
           petVariantPromise,
           wwAnatomyPromise,
-          Promise.race([skinOrCoatPromise, new Promise(r => setTimeout(r, 2500))])
+          Promise.race([Promise.all([skinOrCoatPromise, furNormalPromise]), new Promise(r => setTimeout(r, 2500))])
         ]);
         if (this.currentSimLoadId !== simLoadId || simSignal.aborted) return;
 
@@ -32717,6 +35088,9 @@ document.addEventListener('DOMContentLoaded', () => {
         await this.applyAllEquippedDeformers();
         this.updateBaseMannequinVisibility(false);
         await this.syncWwDefaultGenitalia();
+        if (typeof updateAllOutfitBarsUI === 'function' && this.currentSim) {
+          updateAllOutfitBarsUI(this.currentSim);
+        }
         if (typeof this.requestRender === 'function') this.requestRender(25);
         this.syncAllTableButtons();
         this.updateWornCounters();
@@ -32768,6 +35142,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.unequipAll(false, false);
 
         this.currentSim = sim;
+        this.missingTextureInstances = new Set();
         this.disabledGameModifiers = new Set();
         this.wornState = new Map();
         if (this.equippedDeformers) this.equippedDeformers.clear();
@@ -32827,7 +35202,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         this.gameDeformData = null;
         const hasFormPhysFat = hasSimPhysiqueWeight(this.currentSim);
-        const gameDeformPromise = (this.currentSim && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasFormPhysFat))
+        const isBeastWolfFormDef = isBeastWerewolfForm(this.currentSim);
+        const gameDeformPromise = (this.currentSim && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasFormPhysFat || isBeastWolfFormDef))
           ? fetch('/api/sim/game_deformers', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -32835,7 +35211,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 modifiers: this.serializeModifiersPayload(this.currentSim.modifiers),
                 gender: this.currentGender || 'female',
                 rigId: this.currentRigId || null,
-                physiqueInfo: this.currentSim.physiqueInfo || null
+                physiqueInfo: this.currentSim.physiqueInfo || null,
+                isBeastWerewolf: isBeastWolfFormDef
               }),
               signal: simSignal
             })
@@ -32866,17 +35243,33 @@ document.addEventListener('DOMContentLoaded', () => {
             })()
           : Promise.resolve();
 
-        const formSkinPromise = this.loadHumanSkinToneTexture(sim, this.currentRigId || 'yf', simSignal).then(loaded => {
-          if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
-            this.updateMannequinSkinTone();
-            if (!this._isBatchEquipping) {
-              this.scheduleMannequinOverlaysUpdate(true);
-            }
-            if (typeof this.requestRender === 'function') this.requestRender(8);
-          }
-          return loaded;
-        });
-        await Promise.race([formSkinPromise, new Promise(r => setTimeout(r, 2500))]);
+        const isBeastWolf = isBeastWerewolfForm(sim);
+        if (isBeastWolf) {
+          this.wwWerewolfGenitalia = false;
+          this.wwErectMode = false;
+        }
+        const formFurNormalPromise = isBeastWolf
+          ? this.loadWerewolfFurNormal(sim, this.currentRigId || 'yf', simSignal)
+          : (async () => { this.clearWerewolfFurNormal(); this.applyWerewolfFurNormalMaps(); return false; })();
+        const formSkinPromise = isBeastWolf
+          ? this.loadPetCoatTexture(sim, this.currentRigId || 'yf', simSignal)
+          : (async () => {
+              if (this.petCoatTex && typeof this.petCoatTex.dispose === 'function') {
+                try { this.petCoatTex.dispose(); } catch (e) { }
+              }
+              this.petCoatTex = null;
+              this.petCoatImg = null;
+              const loaded = await this.loadHumanSkinToneTexture(sim, this.currentRigId || 'yf', simSignal);
+              if (loaded && this.currentSimLoadId === simLoadId && !simSignal.aborted) {
+                this.updateMannequinSkinTone();
+                if (!this._isBatchEquipping) {
+                  this.scheduleMannequinOverlaysUpdate(true);
+                }
+                if (typeof this.requestRender === 'function') this.requestRender(8);
+              }
+              return loaded;
+            })();
+        await Promise.race([Promise.all([formSkinPromise, formFurNormalPromise]), new Promise(r => setTimeout(r, 2500))]);
         if (this.currentSimLoadId !== simLoadId || simSignal.aborted) return;
         this.updateMannequinSkinTone();
         this.renderOutfitSelector();
@@ -32893,6 +35286,9 @@ document.addEventListener('DOMContentLoaded', () => {
         await this.applyAllEquippedDeformers();
         this.updateBaseMannequinVisibility(false);
         await this.syncWwDefaultGenitalia();
+        if (typeof updateAllOutfitBarsUI === 'function' && this.currentSim) {
+          updateAllOutfitBarsUI(this.currentSim);
+        }
         if (typeof this.requestRender === 'function') this.requestRender(25);
         this.syncAllTableButtons();
         this.updateWornCounters();
@@ -33001,11 +35397,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!inst) continue;
         const cacheKey = `${item.relPath}#${inst}`;
         if (this.meshDataCache && this.meshDataCache.has(cacheKey)) continue;
+        const itemCat = (typeof getClothingCategory === 'function') ? getClothingCategory(item) : '';
+        const itemMaxDim = ['accessory', 'eyelashes', 'hat', 'hair', 'wings'].includes(itemCat) ? 4096 : 2048;
         payloadItems.push({
           relPath: item.relPath,
           instanceHex: inst,
           geomInstanceHex: item.geomInstanceHex || '',
-          priority: getOutfitLoadPriority(item)
+          priority: getOutfitLoadPriority(item),
+          maxDim: itemMaxDim
         });
       }
       if (payloadItems.length === 0) return map;
@@ -33268,8 +35667,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this._rigJsonPromises.has(url)) {
         return this._rigJsonPromises.get(url);
       }
+      const isBin = url.split('?')[0].toLowerCase().endsWith('.bin');
       const p = fetch(url)
-        .then(r => (r && r.ok ? r.json() : null))
+        .then(r => (!r || !r.ok ? null : (isBin ? r.arrayBuffer().then(parseRigMeshBuffer) : r.json())))
         .then(data => {
           if (data) {
             this._rigJsonCache.set(url, data);
@@ -33357,7 +35757,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const getSkinUrl = (typeof getMannequinSkinUrl === 'function' ? getMannequinSkinUrl : window.getMannequinSkinUrl);
       const skinUrl = typeof getSkinUrl === 'function'
         ? getSkinUrl(isMale ? 'male' : 'female')
-        : (isMale ? '/rig/skin/HumanSkinMale.png' : '/rig/skin/HumanSkinFemale.png');
+        : (isMale ? '/rig/skin/HumanSkinMale.webp' : '/rig/skin/HumanSkinFemale.webp');
       const imgCache = (typeof skinImagesCache !== 'undefined' ? skinImagesCache : window.skinImagesCache);
 
       const skinImgPromise = skinUrl
@@ -33446,7 +35846,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           if (skinUrl) {
-            const nudeUrl = isMale ? '/rig/skin/HumanSkinMale_Nude.png' : '/rig/skin/HumanSkinFemale_Nude.png';
+            const nudeUrl = isMale ? '/rig/skin/HumanSkinMale_Nude.webp' : '/rig/skin/HumanSkinFemale_Nude.webp';
             if (imgCache && (!imgCache[nudeUrl] || !imgCache[nudeUrl].complete)) {
               setTimeout(() => {
                 if (imgCache && (!imgCache[nudeUrl] || !imgCache[nudeUrl].complete)) {
@@ -33494,6 +35894,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!child.geometry.userData) child.geometry.userData = {};
                 if (!child.geometry.userData.bindPositions) {
                   child.geometry.userData.bindPositions = new Float32Array(child.geometry.attributes.position.array);
+                }
+                if (child.geometry.attributes.normal && !child.geometry.userData.bindNormals) {
+                  child.geometry.userData.bindNormals = new Float32Array(child.geometry.attributes.normal.array);
                 }
                 const count = child.geometry.attributes.position.count;
                 if (count >= 1400 && count <= 1700 && typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[key]) {
@@ -33753,6 +36156,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!geo.userData) geo.userData = {};
       if (mesh.positions && !geo.userData.bindPositions) {
         geo.userData.bindPositions = new Float32Array(mesh.positions);
+      }
+      if (geo.attributes && geo.attributes.normal && !geo.userData.bindNormals) {
+        geo.userData.bindNormals = new Float32Array(geo.attributes.normal.array);
       }
       if (geo.attributes.uv2 && !geo.userData.morphUv) {
         geo.userData.morphUv = geo.attributes.uv2.clone();
@@ -34035,13 +36441,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!this._isDrawableImgReady(ov && ov.img)) continue;
         try {
           if (ov.isHairScalp) {
-            // Hair scalp underlayer is strictly located in the head portion of TS4 UV space (V <= 0.50).
-            // Clip drawing to the head region so it renders the scalp completely while avoiding any bleeding onto the neck or body.
+            // Canonical TS4 hair scalp underlayer & beard shadow sit strictly in V = 0.25..0.50 (Head UV band).
+            // Clipping out V = 0..0.25 prevents 3D hair strand UV islands from ever bleeding onto the head.
             const ovW = ov.img.naturalWidth || ov.img.width || sWidth;
             const ovH = ov.img.naturalHeight || ov.img.height || sHeight;
-            const srcH = Math.max(1, Math.floor(ovH * 0.50));
-            const dstH = Math.max(1, Math.floor(sHeight * 0.50));
-            ctx.drawImage(ov.img, 0, 0, ovW, srcH, 0, 0, sWidth, dstH);
+            const srcY = Math.floor(ovH * 0.25);
+            const srcH = Math.max(1, Math.floor(ovH * 0.25));
+            const dstY = Math.floor(sHeight * 0.25);
+            const dstH = Math.max(1, Math.floor(sHeight * 0.25));
+            ctx.drawImage(ov.img, 0, srcY, ovW, srcH, 0, dstY, sWidth, dstH);
           } else if (ov.isSocksUnderlayer) {
             // 3D socks/tights paint their fitted foot/leg underlayer in the lower-left TS4 UV region (U <= 0.51, V >= 0.66).
             // Clip strictly to this leg/foot region so 3D cuff/accessory UV islands (U > 0.51 or V < 0.66) never bleed onto arms/torso/head.
@@ -34210,6 +36618,110 @@ document.addEventListener('DOMContentLoaded', () => {
           () => finish(null)
         );
       });
+    },
+
+    async applySecondaryMapsToHouseholdMesh(mesh, inst, texRes, item, meshData, isAccessory, isHeadOverrideItem, signal = null) {
+      if (!mesh || !texRes || isHeadOverrideItem) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const partMeta = (meshData && meshData.part) || null;
+      const btName = (partMeta && partMeta.bodyTypeName) || (item && (item.slotName || item.bodyTypeName)) || '';
+      const udMesh = mesh.userData || {};
+      if (udMesh.isNudeMesh || udMesh.isBodyPartMesh || udMesh.isEyeMesh) return;
+
+      const allowSpecular = (typeof useSpecularMap === 'undefined') ? true : Boolean(useSpecularMap);
+      const getRoleUrl = (subMaps, role) => {
+        const entry = subMaps && subMaps[role];
+        return (entry && (entry.httpUrl || entry.url)) || '';
+      };
+      const loadRoleTex = (url) => {
+        if (!url) return Promise.resolve(null);
+        return this.loadCcTextureAsync(url, url.toLowerCase().includes('.dds'), signal, 0).catch(() => null);
+      };
+
+      await Promise.all(mats.map(async (m, mIdx) => {
+        if (!m) return;
+        const ud = m.userData || {};
+        if (ud.isMissingDiffuse || ud.isMirror || ud.isGlass || ud.isSkinShader) return;
+        const subMaps = (texRes.mapsArray && texRes.mapsArray[mIdx]) || texRes.maps || null;
+        if (!subMaps) return;
+
+        ud.bodyTypeName = btName;
+        const normUrl = getRoleUrl(subMaps, 'NormalMap');
+        const specUrl = allowSpecular ? getRoleUrl(subMaps, 'SpecularMap') : '';
+        const maskUrl = (allowSpecular && specUrl) ? getRoleUrl(subMaps, 'SpecularMask') : '';
+        const emUrl = getRoleUrl(subMaps, 'EmissionMap');
+        if (!normUrl && !specUrl && !emUrl) return;
+
+        const [normTex, specTex, maskTex, emTex] = await Promise.all([
+          loadRoleTex(normUrl),
+          loadRoleTex(specUrl),
+          loadRoleTex(maskUrl),
+          loadRoleTex(emUrl),
+        ]);
+        if ((signal && signal.aborted) || this.equippedMeshes.get(inst) !== mesh) return;
+
+        let changed = false;
+        const dImg = m.map ? m.map.image : null;
+        const maxAniso = (this.renderer && this.renderer.capabilities) ? this.renderer.capabilities.getMaxAnisotropy() : 1;
+
+        if (normTex) {
+          const origNormImg = normTex.image;
+          let appliedNormTex = normTex;
+          if (origNormImg && dImg && typeof computeMapShiftOffsets === 'function') {
+            const offsets = computeMapShiftOffsets(dImg, origNormImg, 'auto', btName.toLowerCase());
+            if (offsets && !offsets.isNone && (offsets.targetW !== origNormImg.width || offsets.targetH !== origNormImg.height || offsets.drawY !== 0)) {
+              const nCanvas = document.createElement('canvas');
+              nCanvas.width = offsets.targetW;
+              nCanvas.height = offsets.targetH;
+              const nCtx = nCanvas.getContext('2d');
+              if (nCtx) {
+                nCtx.fillStyle = '#8080FF';
+                nCtx.fillRect(0, 0, nCanvas.width, nCanvas.height);
+                nCtx.drawImage(origNormImg, offsets.drawX, offsets.drawY, offsets.drawW, offsets.drawH);
+                appliedNormTex = new THREE.CanvasTexture(nCanvas);
+              }
+            }
+          }
+          this.configureCcTexture(appliedNormTex, false);
+          if (!m.userData) m.userData = {};
+          m.userData._origNormalMap = appliedNormTex;
+          m.normalMap = appliedNormTex;
+          if (m.normalScale) m.normalScale.set(1.0, -1.0);
+          m.userData._origNormalScale = [1.0, -1.0];
+          changed = true;
+        }
+
+        if (specTex && specTex.image && !specTex.isCompressedTexture && typeof generatePbrSpecularTexture === 'function') {
+          const maskImg = (maskTex && maskTex.image && !maskTex.isCompressedTexture) ? maskTex.image : null;
+          const pbrTex = generatePbrSpecularTexture(m, specTex.image, maskImg, 'auto');
+          if (pbrTex) {
+            if (maxAniso > 1) pbrTex.anisotropy = maxAniso;
+            pbrTex.needsUpdate = true;
+            m.roughnessMap = pbrTex;
+            m.metalnessMap = pbrTex;
+            const isBeastGarment = isBeastWerewolfForm(this.currentSim) && !isAccessory && !ud.isHair;
+            m.roughness = isBeastGarment ? 0.82 : 0.88;
+            m.metalness = isAccessory ? 0.72 : (ud.isHair ? 0.12 : (isBeastGarment ? 0.04 : 0.32));
+            changed = true;
+          }
+        }
+
+        if (emTex) {
+          this.configureCcTexture(emTex, true);
+          m.emissiveMap = emTex;
+          if (m.emissive) m.emissive.setHex(0xffffff);
+          m.emissiveIntensity = 1.0;
+          changed = true;
+        }
+
+        if (changed) {
+          m.needsUpdate = true;
+          if (typeof this.requestRender === 'function') this.requestRender(15);
+        }
+      }));
+      if (!(signal && signal.aborted) && this.equippedMeshes.get(inst) === mesh && this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+        this.applyWerewolfFurNormalMaps(mesh);
+      }
     },
 
     async equipCcItem(item, parentSignal = null, prewarmEntry = null) {
@@ -34388,8 +36900,8 @@ document.addEventListener('DOMContentLoaded', () => {
               meshData = await meshRes.json();
             }
           }
-          if (meshData && !meshData.part && pwEntry && pwEntry.part) {
-            meshData.part = pwEntry.part;
+          if (meshData && !meshData.part && prewarmEntry && prewarmEntry.part) {
+            meshData.part = prewarmEntry.part;
           }
           if (meshData && this.meshDataCache) {
             if (this.meshDataCache.size >= 250) {
@@ -34407,8 +36919,9 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         } else {
           const fetchMeshAndTex = async () => {
+            const reqMaxDim = ['accessory', 'eyelashes', 'hat', 'hair', 'wings'].includes(newCat) ? 4096 : 2048;
             const meshUrl = `/api/package/mesh?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0${geomParam}`;
-            const texUrl = `/api/package/textures?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0&max_dim=2048${geomParam}`;
+            const texUrl = `/api/package/textures?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&lod=0&max_dim=${reqMaxDim}${geomParam}`;
 
             for (let attempt = 0; attempt < 2; attempt++) {
               if (abortCtrl.signal.aborted || (parentSignal && parentSignal.aborted)) return [null, null];
@@ -34502,14 +37015,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const diffuseUrl = (texRes && texRes.maps && texRes.maps.DiffuseMap && (texRes.maps.DiffuseMap.httpUrl || texRes.maps.DiffuseMap.url)) ||
           (texRes && texRes.mapsArray && texRes.mapsArray[0] && texRes.mapsArray[0].DiffuseMap && (texRes.mapsArray[0].DiffuseMap.httpUrl || texRes.mapsArray[0].DiffuseMap.url));
+        const emissionUrl = (texRes && texRes.maps && texRes.maps.EmissionMap && (texRes.maps.EmissionMap.httpUrl || texRes.maps.EmissionMap.url)) ||
+          (texRes && texRes.mapsArray && texRes.mapsArray[0] && texRes.mapsArray[0].EmissionMap && (texRes.mapsArray[0].EmissionMap.httpUrl || texRes.mapsArray[0].EmissionMap.url)) || '';
+        const hasEmission = Boolean(emissionUrl || (texRes && texRes.maps && texRes.maps.hasEmission));
+        const topMissingDiffuse = Boolean(texRes && texRes.maps && texRes.maps.missingDiffuse);
+        const topMissingReason = (texRes && texRes.maps && texRes.maps.missingDiffuseReason) || (topMissingDiffuse ? 'none' : '');
+        const isOfficialGameItem = Boolean(item && (item.status === 'game_base' || item.status === 'game_dlc' || item.status === 'missing_dlc' || String(item.relPath || '').startsWith('__game__')));
 
         // Handle skin/tattoo/detail overlays without 3D geometry
         if (!meshData || !meshData.positions || meshData.positions.length === 0 || meshData.isOverlay) {
-          if (diffuseUrl) {
+          const activeOverlayUrl = diffuseUrl || emissionUrl;
+          if (activeOverlayUrl) {
             const img = new Image();
-            if (!diffuseUrl.startsWith('blob:') && !diffuseUrl.startsWith('data:')) {
+            if (!activeOverlayUrl.startsWith('blob:') && !activeOverlayUrl.startsWith('data:')) {
               img.crossOrigin = 'anonymous';
             }
+            let triedEmissionFallback = !diffuseUrl && Boolean(emissionUrl);
             let triedRawFallback = false;
             await new Promise((resolve) => {
               let settled = false;
@@ -34544,32 +37065,45 @@ document.addEventListener('DOMContentLoaded', () => {
                 finish();
               };
               img.onerror = () => {
-                if (!triedRawFallback && item && item.relPath && !diffuseUrl.includes('/api/package/texture_raw')) {
+                if (!triedEmissionFallback && emissionUrl) {
+                  triedEmissionFallback = true;
+                  img.src = emissionUrl;
+                  return;
+                }
+                if (!triedRawFallback && item && item.relPath && diffuseUrl && !diffuseUrl.includes('/api/package/texture_raw')) {
                   triedRawFallback = true;
                   img.src = `/api/package/texture_raw?path=${encodeURIComponent(item.relPath)}&instance=${encodeURIComponent(inst)}&role=DiffuseMap&max_dim=2048`;
                   return;
                 }
+                const markMissing = !isOfficialGameItem && !hasEmission;
                 this.equippedMeshes.set(inst, {
                   isOverlay: true,
                   overlayImg: null,
-                  userData: { ccItem: item, instanceHex: inst, part: (meshData && meshData.part) }
+                  userData: { ccItem: item, instanceHex: inst, part: (meshData && meshData.part), hasMissingDiffuse: markMissing }
                 });
                 this.wornState.set(inst, true);
+                if (markMissing && !abortCtrl.signal.aborted && !(parentSignal && parentSignal.aborted) && !isBaseAnatomicalItem(item, this.currentSim)) {
+                  this.markMissingTexture(inst);
+                }
                 if (!this._isBatchEquipping) {
                   this.syncAllTableButtons();
                   this.updateWornCounters();
                 }
                 finish();
               };
-              img.src = diffuseUrl;
+              img.src = activeOverlayUrl;
             });
           } else {
+            const isBrokenOverlay = !isOfficialGameItem && !hasEmission && (topMissingReason === 'unresolvable') && !isBaseAnatomicalItem(item, this.currentSim);
             this.equippedMeshes.set(inst, {
               isOverlay: true,
               overlayImg: null,
-              userData: { ccItem: item, instanceHex: inst, part: (meshData && meshData.part) }
+              userData: { ccItem: item, instanceHex: inst, part: (meshData && meshData.part), hasMissingDiffuse: isBrokenOverlay }
             });
             this.wornState.set(inst, true);
+            if (isBrokenOverlay) {
+              this.markMissingTexture(inst);
+            }
             if (!this._isBatchEquipping) {
               this.syncAllTableButtons();
               this.updateWornCounters();
@@ -34621,7 +37155,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const isEar = !isItemWings && !isEyelash && (/ear|уш|ух|elf|эльф/i.test(itemSlotText) || /ear/i.test((item && (item.slotName || item.bodyTypeName)) || '') || Boolean(meshData && meshData.part && /ear/i.test(meshData.part.bodyTypeName || '')));
         const isSocksOrTights = !isItemWings && !isEyelash && isSocksOrTightsItem(item, meshData && meshData.part);
         const itemSlotCode = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (meshData && meshData.part && meshData.part.bodyType) ?? -1);
-        const isHeadAcc = (itemSlotCode === 10 || itemSlotCode === 11 || itemSlotCode === 1 || /\b(?:earrings?|glasses|eyewear|piercings?|nosering|lipring|browring|hat|headdeco)\b|серьг|очки|пирсинг|шляп/i.test(itemSlotText));
+        const isHeadAcc = ([1, 10, 11, 16, 17, 18, 19, 20, 21].includes(itemSlotCode) || /\b(?:earrings?|glasses|eyewear|piercings?|nosering|lipring|browring|hat|headdeco|ear[\s_-]*cuff|septum)\b|серьг|очки|пирсинг|шляп|кафф/i.test(itemSlotText));
         let hasBodyMorphUv2 = false;
         if (newCat === 'accessory' && !isItemWings && !isEyelash && !isHeadAcc && meshData && meshData.uv2s && meshData.uv2s.length >= 2) {
           const uvLen = meshData.uv2s.length;
@@ -34654,8 +37188,9 @@ document.addEventListener('DOMContentLoaded', () => {
           const hasSimGlassShader = !isSubSkin && Boolean(matDef && (matDef.isGlass === true || shaderName === 'SimGlass' || shaderName === 'SimWings' || isWings));
           const isHair = !isEyelash && (newCat === 'hair' || newCat === 'facial_hair' || /hair|beard|mustache|брови|brow/i.test(itemSlotText));
           const isClothing = !isEyelash && (['top', 'bottom', 'fullbody', 'shoes'].includes(newCat) || (!isWings && Boolean(item && /верх|низ|платье|костюм|обувь|ботинки|туфли|одежда|юбка|брюки|штаны|top|bottom|fullbody|shoes|dress|suit|skirt|pants|shirt/i.test(itemSlotText))));
-          // Only actual eyewear lenses / glass accessories with transparency are treated as optical glass with disabled depthWrite
-          const isRealGlass = !isWings && !isHair && !isClothing && !isEyelash && !isSubSkin && Boolean(hasSimGlassShader || (Boolean(matDef && matDef.transparent) && item && /glass|очки|линз/i.test(itemSlotText)));
+          const isExplicitSimGlass = !isWings && !isHair && !isEyelash && !isSubSkin && Boolean(matDef && (matDef.isGlass === true || shaderName === 'SimGlass'));
+          // Optical glass / sheer SimGlass layers keep depthWrite disabled so soft alpha renders cleanly without opaque skin fill
+          const isRealGlass = isExplicitSimGlass || (!isWings && !isHair && !isClothing && !isEyelash && !isSubSkin && Boolean(hasSimGlassShader || (Boolean(matDef && matDef.transparent) && item && /glass|очки|линз/i.test(itemSlotText))));
           const usePolygonOffset = (isEyelash || isSocksOrTights || isBodyFittedAccessory) && !isRealGlass && !isWings;
 
           let roughness = 0.78;
@@ -34694,18 +37229,18 @@ document.addEventListener('DOMContentLoaded', () => {
             transparent = false;
             depthWrite = true;
             alphaTest = 0.05;
+          } else if (isRealGlass) {
+            roughness = isClothing ? 0.65 : 0.1;
+            metalness = isClothing ? 0.05 : 0.1;
+            transparent = true;
+            depthWrite = false;
+            alphaTest = 0.01;
           } else if (isClothing || isEar) {
             roughness = 0.78;
             metalness = 0.02;
             transparent = hasSimGlassShader || Boolean(matDef && matDef.transparent);
             depthWrite = true;
             alphaTest = 0.05;
-          } else if (isRealGlass) {
-            roughness = 0.1;
-            metalness = 0.1;
-            transparent = true;
-            depthWrite = false;
-            alphaTest = 0.01;
           } else {
             roughness = 0.55;
             metalness = 0.1;
@@ -34714,12 +37249,18 @@ document.addEventListener('DOMContentLoaded', () => {
             alphaTest = 0.05;
           }
 
+          const useFrontSideForShell = Boolean(
+            geometry && geometry.userData && geometry.userData._hasOpposingShell &&
+            isClothing && !isHair && !isEyelash && !isWings && !isRealGlass && !hasSimGlassShader && !(matDef && matDef.transparent)
+          );
           const mat = new THREE.MeshStandardMaterial({
             color: (isBodyOrFeet || isHair || isWings || isEar || isEyelash || isSubSkin || isHeadOverrideMesh) ? 0xffffff : 0xcccccc,
             roughness,
             metalness,
             wireframe: this.isWireframe,
-            side: (isHeadOverrideMesh && !hasSimGlassShader && !isWings) ? THREE.FrontSide : ((isHair || isClothing || isRealGlass || isWings || isEar || isEyelash || isSubSkin) ? THREE.DoubleSide : THREE.FrontSide),
+            side: (isHeadOverrideMesh && !hasSimGlassShader && !isWings)
+              ? THREE.FrontSide
+              : (useFrontSideForShell ? THREE.FrontSide : ((isHair || isClothing || isRealGlass || isWings || isEar || isEyelash || isSubSkin) ? THREE.DoubleSide : THREE.FrontSide)),
             transparent,
             opacity: 1.0,
             alphaTest,
@@ -34831,7 +37372,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (Array.isArray(meshData.vertexIds) && geometry.attributes && geometry.attributes.position && meshData.vertexIds.length === geometry.attributes.position.count) {
           geometry.userData.vertexIds = meshData.vertexIds;
         }
-        if (isClothing || isBodyFittedAccessory || newCat === 'head' || (geometry.attributes.uv2 && !isItemWings && !isEyelash && newCat !== 'hair' && newCat !== 'facial_hair' && newCat !== 'hat')) {
+        if (isClothing || isBodyFittedAccessory || newCat === 'head' || (geometry.attributes.uv2 && !isItemWings && !isEyelash && newCat !== 'accessory' && newCat !== 'hair' && newCat !== 'facial_hair' && newCat !== 'hat')) {
           if (geometry.attributes.uv2 && !geometry.userData.morphUv) {
             geometry.userData.morphUv = geometry.attributes.uv2.clone();
           } else if (geometry.attributes.uv && !geometry.userData.morphUv) {
@@ -34897,7 +37438,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           const loadedTexArray = await Promise.all(texPromises);
 
-          const itemSlotText = ((item && (item.slotName || '')) + ' ' + (item && (item.slotNameRu || '')) + ' ' + (item && (item.bodyTypeName || '')) + ' ' + (item && (item.name || '')) + ' ' + (item && (item.modName || '')) + ' ' + (item && (item.packageFile || ''))).toLowerCase();
+          const itemSlotText = ((item && (item.slotName || '')) + ' ' + (item && (item.slotNameRu || '')) + ' ' + (item && (item.bodyTypeName || '')) + ' ' + (item && (item.name || '')) + ' ' + (item && (item.subModName || '')) + ' ' + (item && (item.modName || '')) + ' ' + (item && (item.packageFile || ''))).toLowerCase();
           const isItemWings = newCat === 'wings' || (meshData && (meshData.shader === 'SimWings' || (meshData.materials && meshData.materials.some(d => d && (d.isWings || d.shader === 'SimWings'))))) || /wing|крыл/i.test(itemSlotText);
           const isEar = !isItemWings && !isEyelash && (/ear|уш|ух|elf|эльф/i.test(itemSlotText) || /ear/i.test((item && (item.slotName || item.bodyTypeName)) || '') || Boolean(meshData && meshData.part && /ear/i.test(meshData.part.bodyTypeName || '')));
           const isSkinDetail = !isItemWings && !isEyelash && (/skindetail|skin_detail|occultbrow|mole|freckle|bodyblush|blush|scar|родинк|веснушк|румян|шрам/i.test(itemSlotText) || /skindetail|skin_detail|occultbrow/i.test((item && (item.slotName || item.bodyTypeName)) || ''));
@@ -34913,10 +37454,18 @@ document.addEventListener('DOMContentLoaded', () => {
           const partHasNudeTag = Boolean(meshData && meshData.part && Array.isArray(meshData.part.tagList) && meshData.part.tagList.some(t => /^nudepart:/i.test(String(t))));
           const partCompMethod = Number((meshData && meshData.part && meshData.part.compositionMethod !== undefined) ? meshData.part.compositionMethod : -1);
           const itemSlotNum = Number((item && (item.slotCode !== undefined ? item.slotCode : item.bodyType)) ?? (meshData && meshData.part && meshData.part.bodyType) ?? -1);
-          const isSkinCompositedBodyPart = (partCompMethod === 3 || partCompMethod === 1) && (itemSlotNum === 3 || itemSlotNum === 4 || itemSlotNum === 5 || itemSlotNum === 6 || itemSlotNum === 7 || itemSlotNum === 8);
+          const isNamedClothingItem = isExplicitClothingByName(item, meshData && meshData.part);
+          const isSkinCompositedBodyPart = !isNamedClothingItem && (partCompMethod === 3 || partCompMethod === 1) && (itemSlotNum === 3 || itemSlotNum === 4 || itemSlotNum === 5 || itemSlotNum === 6 || itemSlotNum === 7 || itemSlotNum === 8);
           const isHeadOverrideItem = (newCat === 'head') || Boolean(item && (item.isHeadOverride || item.isGeomOverride));
           const isEyeMesh = !isHeadOverrideItem && !isItemWings && !isEyelash && !isHairOrBeard && !isClothing && isEyeOrContactsItem(item, meshData && meshData.part);
-          const isExplicitNudeName = isHeadOverrideItem || partHasNudeTag || BASE_ANATOMICAL_INSTANCES.has(inst) || isSkinCompositedBodyPart || /_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes)/i.test(itemSlotText + ' ' + partNameText);
+          const modIdentText = ((item && (item.subModName || '')) + ' ' + (item && (item.name || '')) + ' ' + (item && (item.modName || '')) + ' ' + (item && (item.packageFile || ''))).toLowerCase();
+          const isExplicitNudeName = isHeadOverrideItem || partHasNudeTag || BASE_ANATOMICAL_INSTANCES.has(inst) || isSkinCompositedBodyPart || (
+            !isNamedClothingItem && (
+              isExactBaseNudePartName(partNameText) ||
+              /(?:_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc|default[\s_-]*(?:male|female|m|f)[\s_-]*(?:top|bottom|body|feet|shoes))/i.test(modIdentText) ||
+              /(?:bodeii|alluredr|allureacc|vagina|penis|boobs|breasts|nipples|anatom)/i.test(partNameText)
+            )
+          );
           const isNudeMesh = !isEyeMesh && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory && (
             isExplicitNudeName || (!isClothing && shaderName === 'SimSkin' && !diffuseUrl)
           );
@@ -34938,7 +37487,30 @@ document.addEventListener('DOMContentLoaded', () => {
               }
             }
           }
-          if (!loadedTex && (isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && (isSkinMesh || ((newCat === 'body' || isHeadOrFace) && !isClothing && !isHairOrBeard)))) && this.geomSkinTex) {
+
+          const isBaseAnatOrNude = isNudeMesh || isBodyPartMesh || isHeadOverrideItem;
+          const matMissingFlags = [];
+          for (let mIdx = 0; mIdx < matCount; mIdx++) {
+            const subMaps = (texRes && texRes.mapsArray && texRes.mapsArray[mIdx]) || null;
+            const matObj = Array.isArray(mesh.material) ? mesh.material[mIdx] : mesh.material;
+            const isMatGlassOrMirror = Boolean(
+              (matObj && matObj.userData && (matObj.userData.isGlass || matObj.userData.isMirror)) ||
+              (subMaps && (subMaps.isGlass || subMaps.isMirror))
+            );
+            const subHasEmission = Boolean(hasEmission || (subMaps && (subMaps.hasEmission || (subMaps.EmissionMap && subMaps.EmissionMap.url))));
+            const subMissingReason = (subMaps && subMaps.missingDiffuseReason) || ((subMaps && subMaps.missingDiffuse) ? 'none' : topMissingReason);
+            const hadDiffUrl = Boolean(mDiffUrls[mIdx]);
+            const texLoaded = Boolean(loadedTexArray[mIdx]);
+            const isMatMissing = !isOfficialGameItem && !texLoaded && !subHasEmission && (
+              hadDiffUrl ||
+              (subMissingReason === 'unresolvable' && !isBaseAnatOrNude) ||
+              (!hadDiffUrl && !isBaseAnatOrNude && !isMatGlassOrMirror && (isClothing || isHairOrBeard || isAccessory || isEyelash || isItemWings || isEyeMesh))
+            );
+            matMissingFlags.push(isMatMissing);
+          }
+          const anyMatMissing = matMissingFlags.some(Boolean);
+
+          if (!loadedTex && (isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && (isOfficialGameItem || (!isClothing && topMissingReason !== 'unresolvable')) && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && (isSkinMesh || ((newCat === 'body' || isHeadOrFace) && !isClothing && !isHairOrBeard)))) && this.geomSkinTex) {
             loadedTex = this.geomSkinTex;
             loadedTexArray[0] = loadedTex;
           }
@@ -34958,7 +37530,7 @@ document.addEventListener('DOMContentLoaded', () => {
           mesh.userData.hasSkinMat = hasSkinShaderMaterial;
           mesh.userData.isEar = isEar;
 
-          const hasAnyTex = loadedTexArray.some(t => !!t) || !!loadedTex || isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && isSkinMesh);
+          const hasAnyTex = loadedTexArray.some(t => !!t) || !!loadedTex || anyMatMissing || isNudeMesh || isBodyPartMesh || (hasSkinShaderMaterial && (isOfficialGameItem || (!isClothing && topMissingReason !== 'unresolvable')) && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!diffuseUrl && isSkinMesh);
 
           if (hasAnyTex && this.equippedMeshes.get(inst) === mesh) {
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -34969,19 +37541,38 @@ document.addEventListener('DOMContentLoaded', () => {
               const isSubSkin = !isItemWings && !isEyelash && (Boolean(m.userData && m.userData.isSkinShader) || subShader === 'SimSkin' || Boolean(matDef && matDef.isSkin));
 
               const subDiffUrl = mDiffUrls[mIdx] || diffuseUrl || '';
-              let mFinalTex = loadedTexArray[mIdx] || loadedTex || null;
-              if (!mFinalTex && (isNudeMesh || isBodyPartMesh || (isSubSkin && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!subDiffUrl && !isClothing && !isHairOrBeard && !isEyelash && !isItemWings && isSkinMesh)) && this.geomSkinTex) {
+              let mFinalTex = loadedTexArray[mIdx] || (!matMissingFlags[mIdx] ? loadedTex : null) || null;
+              if (!mFinalTex && !matMissingFlags[mIdx] && (isNudeMesh || isBodyPartMesh || (isSubSkin && (isOfficialGameItem || !isClothing) && !isHairOrBeard && !isEyelash && !isItemWings && !isAccessory) || (!subDiffUrl && !isClothing && !isHairOrBeard && !isEyelash && !isItemWings && isSkinMesh)) && this.geomSkinTex) {
                 mFinalTex = this.geomSkinTex;
               }
 
+              if (matMissingFlags[mIdx] && !mFinalTex) {
+                const missingTex = this.getMissingDiffuseTexture();
+                m.map = missingTex;
+                m.color.setHex(0xffffff);
+                m.opacity = 1.0;
+                m.depthTest = true;
+                m.depthWrite = true;
+                m.transparent = false;
+                m.alphaTest = 0.0;
+                m.roughness = 0.65;
+                m.metalness = 0.0;
+                m.side = THREE.DoubleSide;
+                m.userData = m.userData || {};
+                m.userData.isMissingDiffuse = true;
+                m.needsUpdate = true;
+                return;
+              }
+
               if (mFinalTex && mFinalTex.image && !mFinalTex.isCompressedTexture) {
-                const skinColor = this.currentSimSkinColor || { hex: '#d49a7a', rgb: [212, 154, 122] };
+                const skinColor = this.getEffectiveBodyBlendColor();
                 const isBodyHair = (newCat === 'body_hair') || isBodyHairItem(item, meshData && meshData.part);
                 const shouldBlend = shouldItemBlendWithSkinTone(item, meshData && meshData.part);
                 if (this.blendSkinTone && skinColor && mFinalTex !== this.geomSkinTex && (!isClothing || isNudeMesh || isSkinCompositedBodyPart) && !isEyelash && !isHairOrBeard && !isBodyHair && !isItemWings && !isAccessory && !isBodyFittedAccessory && shouldBlend && this.isTextureGrayscale(mFinalTex.image)) {
                   mFinalTex = this.blendGrayscaleTextureWithSkin(mFinalTex, skinColor, inst);
                 }
-                if (!this._isBatchEquipping && !isEyeMesh && !isHairOrBeard && (isClothing || isSkinMesh || isNudeMesh || isSubSkin || isBodyPartMesh) && !isEyelash && mFinalTex) {
+                const isMatGlassOrSimGlass = !isSubSkin && Boolean(m.userData && (m.userData.isGlass || m.userData.hasSimGlassShader || m.userData.shader === 'SimGlass'));
+                if (!this._isBatchEquipping && !isEyeMesh && !isHairOrBeard && !isMatGlassOrSimGlass && (isClothing || isSkinMesh || isNudeMesh || isSubSkin || isBodyPartMesh) && !isEyelash && mFinalTex) {
                   const isSubIdxKey = hasDistinctSubTex ? `_sub${mIdx}` : '';
                   const rawSrc = ((mFinalTex.source && mFinalTex.source.data && mFinalTex.source.data.src) || (mFinalTex.image && mFinalTex.image.src) || diffuseUrl || inst) + isSubIdxKey;
                   const strength = Math.min(200, Math.max(0, parseInt(this.skinToneBlendStrength !== undefined ? this.skinToneBlendStrength : 100, 10)));
@@ -35041,26 +37632,28 @@ document.addEventListener('DOMContentLoaded', () => {
                   m.alphaTest = 0.05;
                   m.side = THREE.DoubleSide;
                 } else if (isSubSkin) {
+                  const useFrontSideForSubSkin = Boolean(geometry && geometry.userData && geometry.userData._hasOpposingShell && (isClothingMat || isClothing) && !isHair && !isEyelashMat && !isWingsMat && !isRealGlass && !hasSimGlassShader && !(m.userData && m.userData.matTransparent));
                   m.roughness = 0.78;
                   m.metalness = 0.02;
                   m.transparent = false;
                   m.depthWrite = true;
                   m.alphaTest = 0.05;
+                  m.side = useFrontSideForSubSkin ? THREE.FrontSide : THREE.DoubleSide;
+                } else if (isRealGlass || hasSimGlassShader) {
+                  m.roughness = isClothingMat ? 0.65 : 0.1;
+                  m.metalness = isClothingMat ? 0.05 : 0.1;
+                  m.transparent = true;
+                  m.depthWrite = false;
+                  m.alphaTest = 0.01;
                   m.side = THREE.DoubleSide;
                 } else if (isClothingMat || isSkinMesh || isEar) {
+                  const useFrontSideForCloth = Boolean(geometry && geometry.userData && geometry.userData._hasOpposingShell && isClothingMat && !isSkinMesh && !isEar && !isHair && !isEyelashMat && !isWingsMat && !isRealGlass && !hasSimGlassShader && !(m.userData && m.userData.matTransparent));
                   m.roughness = 0.78;
                   m.metalness = 0.02;
                   m.transparent = Boolean(hasSimGlassShader || (m.userData && m.userData.matTransparent));
                   m.depthWrite = true;
                   m.alphaTest = 0.05;
-                  m.side = THREE.DoubleSide;
-                } else if (isRealGlass) {
-                  m.roughness = 0.1;
-                  m.metalness = 0.1;
-                  m.transparent = true;
-                  m.depthWrite = false;
-                  m.alphaTest = 0.01;
-                  m.side = THREE.DoubleSide;
+                  m.side = useFrontSideForCloth ? THREE.FrontSide : THREE.DoubleSide;
                 } else {
                   m.roughness = 0.55;
                   m.metalness = 0.1;
@@ -35080,6 +37673,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 m.needsUpdate = true;
               }
             });
+            if (anyMatMissing) {
+              mesh.userData.hasMissingDiffuse = true;
+              this.markMissingTexture(inst);
+            }
             if (!this._isBatchEquipping) {
               this.updateBaseMannequinVisibility();
               if (typeof this.requestRender === 'function') this.requestRender(15);
@@ -35103,6 +37700,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
                 preImg.src = diffuseUrl;
               }
+            }
+            this.applySecondaryMapsToHouseholdMesh(mesh, inst, texRes, item, meshData, isAccessory, isHeadOverrideItem, parentSignal);
+            if (this.werewolfFurNormalGeomTex && isBeastWerewolfForm(this.currentSim)) {
+              this.applyWerewolfFurNormalMaps(mesh);
             }
             if (isSocksOrTights) {
               mesh.userData.isSocksOrTights = true;
@@ -35375,7 +37976,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return !this.disabledGameModifiers || !this.disabledGameModifiers.has(h);
         });
         const defToken = ++this.currentGameDeformToken;
-        if (activeMods.length === 0 && !hasPhysFat) {
+        if (activeMods.length === 0 && !hasPhysFat && !isBeastWerewolfForm(this.currentSim)) {
           this.gameDeformData = null;
           await this.applyAllEquippedDeformers();
           return;
@@ -35389,7 +37990,8 @@ document.addEventListener('DOMContentLoaded', () => {
               modifiers: this.serializeModifiersPayload(activeMods),
               gender: this.currentGender || 'female',
               rigId: this.currentRigId || null,
-              physiqueInfo: this.currentSim.physiqueInfo || null
+              physiqueInfo: this.currentSim.physiqueInfo || null,
+              isBeastWerewolf: isBeastWerewolfForm(this.currentSim)
             }),
             signal: simSignal
           });
@@ -35635,7 +38237,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const bgeoLOD0Base = bgeo.indexBase || 0;
         const bgeoLOD0Count = bgeo.numVertices || 0;
         const isDirect = !!bgeo.isDirectVertexDeltas;
-        if (!isDirect && bgeoLOD0Base === 0 && numBgeoVerts === 1650) return;
+        const isBeastBgeo = !!bgeo.isBeastHead;
+        if (!isDirect && !isBeastBgeo && bgeoLOD0Base === 0 && numBgeoVerts === 1650) return;
 
         this.mannequinGroup.traverse(child => {
           if (!child.isMesh || !child.geometry || !child.geometry.attributes || !child.geometry.attributes.position) return;
@@ -35644,7 +38247,12 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!bind) return;
           const count = posAttr.count;
 
-          const isHeadMesh = Boolean(child.userData && child.userData.category === 'head') || (count >= 1400 && count <= 1700);
+          const isBeastHeadMesh = isBeastWerewolfHeadMesh(child);
+          if (isBeastBgeo && !isBeastHeadMesh) return;
+          if (!isBeastBgeo && isBeastHeadMesh) return;
+
+          const ud = child.userData || {};
+          const isHeadMesh = isBeastHeadMesh || (ud.category === 'head') || (!ud.ccItem && !ud.category && count >= 1400 && count <= 1700);
           if (!isHeadMesh) return;
 
           const vids = child.geometry.userData.vertexIds || baseVidsArr;
@@ -35713,7 +38321,9 @@ document.addEventListener('DOMContentLoaded', () => {
         this.mannequinGroup.traverse(child => {
           if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
             const count = child.geometry.attributes.position.count;
-            if (!child.geometry.userData.vertexIds && count >= 1400 && count <= 1700 && typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[vidsKey]) {
+            const ud = child.userData || {};
+            const canBeHeadByCount = !ud.ccItem && !ud.category && count >= 1400 && count <= 1700;
+            if (!child.geometry.userData.vertexIds && (ud.category === 'head' || canBeHeadByCount) && typeof mannequinVidsCache !== 'undefined' && mannequinVidsCache[vidsKey]) {
               child.geometry.userData.vertexIds = mannequinVidsCache[vidsKey];
             }
           }
@@ -35740,6 +38350,19 @@ document.addEventListener('DOMContentLoaded', () => {
             console.warn('[Household3D] Game BGEO deform error:', err);
           }
         }
+
+        // 3a-wolf. GP12 Werewolf Beast Head BGEO (1650-vert sculpts & presets for ymHead_WereWolf_test)
+        if (this.gameDeformData && this.gameDeformData.hasBeastBgeo && this.gameDeformData.beastBgeo && typeof getBgeoDeltas === 'function') {
+          try {
+            const beastDeltas = await getBgeoDeltas(this.gameDeformData.beastBgeo);
+            if (thisToken !== this.currentDeformToken || simLoadId !== this.currentSimLoadId || !this.mannequinGroup) return;
+            if (beastDeltas) {
+              applyBgeoToHeadMeshes(this.gameDeformData.beastBgeo, beastDeltas, bgeoFaceMult);
+            }
+          } catch (err) {
+            console.warn('[Household3D] Werewolf Beast BGEO deform error:', err);
+          }
+        }
       }
 
       // 3b. Game DMAPs (official EA body presets and body modifiers)
@@ -35760,7 +38383,8 @@ document.addEventListener('DOMContentLoaded', () => {
                   const cat = (child.userData && child.userData.category) || '';
                   const isBodyFittedAcc = Boolean(child.userData && child.userData.isBodyFittedAccessory);
                   if (cat === 'hat' || (cat === 'accessory' && !isBodyFittedAcc) || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return;
-                  if (!isAnimalRig && (cat === 'head' || (count >= 1400 && count <= 1700))) return;
+                  const isHeadOrHeadCount = (cat === 'head') || (!(child.userData && child.userData.ccItem) && !cat && count >= 1400 && count <= 1700);
+                  if (!isAnimalRig && !isBeastWerewolfHeadMesh(child) && isHeadOrHeadCount) return;
                   const hasRealUv2 = Boolean(child.geometry.attributes.uv2);
                   const minVerts = (isBodyFittedAcc && hasRealUv2) ? 15 : 100;
                   if (!isAnimalRig && count < minVerts) return;
@@ -35826,7 +38450,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (thisToken !== this.currentDeformToken || simLoadId !== this.currentSimLoadId || !this.mannequinGroup) return;
             if (grid) {
               const maxV = (dmap.map_h > 0) ? ((dmap.min_row + dmap.height) / dmap.map_h) : 1.0;
-              const isFaceDmap = Boolean(deformData.isEars || maxV <= 0.32);
+              const isFaceDmap = (dmap.map_h > 0) ? (maxV <= 0.32) : Boolean(deformData.isEars);
               this.mannequinGroup.traverse(child => {
                 if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
                   const posAttr = child.geometry.attributes.position;
@@ -35841,9 +38465,10 @@ document.addEventListener('DOMContentLoaded', () => {
                   const minVerts = (isBodyFittedAcc && hasRealUv2) ? 15 : 100;
                   if (count < minVerts) return;
 
-                  const isHeadMesh = Boolean(child.userData && child.userData.category === 'head') || (count >= 1400 && count <= 1700);
-                  if (isFaceDmap && !isHeadMesh) return;
-                  if (!isFaceDmap && isHeadMesh) return;
+                  const isBeastHead = isBeastWerewolfHeadMesh(child);
+                  const isHeadMesh = isBeastHead || (cat === 'head') || (!(child.userData && child.userData.ccItem) && !cat && count >= 1400 && count <= 1700);
+                  if (isFaceDmap && (!isHeadMesh || isBeastHead)) return;
+                  if (!isFaceDmap && isHeadMesh && !isBeastHead) return;
 
                   const morphUv = child.geometry.userData.morphUv || (child.geometry.attributes.uv2 ? child.geometry.attributes.uv2 : null);
                   if (!morphUv) return;
@@ -35914,9 +38539,29 @@ document.addEventListener('DOMContentLoaded', () => {
         this.updateBaseMannequinVisibility(false);
       }
 
+      // Helper: only deform/weld seams & normals on deformable skin/clothing meshes (never collapse tiny accessories/piercings or overwrite their hard normals)
+      const isDeformableWeldTarget = (child) => {
+        if (!child || !child.isMesh || !child.geometry) return false;
+        let inBaseRig = false;
+        if (this.baseRigModel) {
+          let cur = child;
+          while (cur) {
+            if (cur === this.baseRigModel) { inBaseRig = true; break; }
+            cur = cur.parent;
+          }
+        }
+        if (inBaseRig || child === this.wwFallbackMesh) return true;
+        const ud = child.userData || {};
+        if (ud.isEyeMesh || ud.isEyelash || ud.isHair) return false;
+        const cat = ud.category || '';
+        if (cat === 'hat' || cat === 'wings' || cat === 'eyelashes' || cat === 'hair' || cat === 'facial_hair') return false;
+        if (cat === 'accessory' && !ud.isBodyFittedAccessory) return false;
+        return Boolean(['head', 'top', 'bottom', 'fullbody', 'shoes', 'body'].includes(cat) || ud.isBodyFittedAccessory || ud.isBodyPartMesh || ud.isNudeMesh || ud.isSkinMesh);
+      };
+
       // Weld intra-mesh UV seam splits caused by DMAP lookups across mirror/UV seams
       this.mannequinGroup.traverse(child => {
-        if (child.isMesh && child.geometry && child.geometry.userData && child.geometry.userData.bindPositions) {
+        if (child.isMesh && child.geometry && child.geometry.userData && child.geometry.userData.bindPositions && isDeformableWeldTarget(child)) {
           if (typeof weldGeometrySeamPositionsByBind === 'function') {
             weldGeometrySeamPositionsByBind(child.geometry);
           }
@@ -35960,6 +38605,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.wwFallbackMesh && this.wwFallbackMesh.visible && this.wwFallbackMesh.geometry && this.wwFallbackMesh.geometry.userData && this.wwFallbackMesh.geometry.userData.bindPositions) {
         visibleBodyMeshes.push(this.wwFallbackMesh);
       }
+      if (this.beastNudeBottomMesh && this.beastNudeBottomMesh.visible && this.beastNudeBottomMesh.geometry && this.beastNudeBottomMesh.geometry.userData && this.beastNudeBottomMesh.geometry.userData.bindPositions) {
+        visibleBodyMeshes.push(this.beastNudeBottomMesh);
+      }
       if (typeof weldConnectedMeshSeamsByBind === 'function' && visibleBodyMeshes.length >= 2) {
         weldConnectedMeshSeamsByBind(visibleBodyMeshes, 0.002, 0.06, headMesh);
       }
@@ -35974,13 +38622,15 @@ document.addEventListener('DOMContentLoaded', () => {
           child.skeleton.update();
         }
         if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
-          if (typeof weldGeometryVertexNormals === 'function') {
-            weldGeometryVertexNormals(child.geometry);
-          } else {
-            child.geometry.computeVertexNormals();
-          }
-          if (child.geometry.attributes.normal) {
-            child.geometry.attributes.normal.needsUpdate = true;
+          if (isDeformableWeldTarget(child)) {
+            if (typeof weldGeometryVertexNormals === 'function') {
+              weldGeometryVertexNormals(child.geometry);
+            } else {
+              child.geometry.computeVertexNormals();
+            }
+            if (child.geometry.attributes.normal) {
+              child.geometry.attributes.normal.needsUpdate = true;
+            }
           }
           child.geometry.computeBoundingSphere();
         }
@@ -36050,6 +38700,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       this.wornState.set(inst, false);
       this.updateBaseMannequinVisibility();
+      await this.applyAllEquippedDeformers();
       this.syncAllTableButtons();
       this.updateWornCounters();
     },
@@ -36185,7 +38836,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         // 2. Ensure official game deformers are intact and not lost
-        if (!this.gameDeformData && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasAllPhysFat)) {
+        if (!this.gameDeformData && ((this.currentSim.modifiers && this.currentSim.modifiers.length > 0) || hasAllPhysFat || isBeastWerewolfForm(this.currentSim))) {
           try {
             const gRes = await fetch('/api/sim/game_deformers', {
               method: 'POST',
@@ -36194,7 +38845,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 modifiers: this.serializeModifiersPayload(this.currentSim.modifiers),
                 gender: this.currentGender || 'female',
                 rigId: this.currentRigId || null,
-                physiqueInfo: this.currentSim.physiqueInfo || null
+                physiqueInfo: this.currentSim.physiqueInfo || null,
+                isBeastWerewolf: isBeastWerewolfForm(this.currentSim)
               })
             });
             if (gRes.ok) {
@@ -36298,7 +38950,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (this.mannequinGroup) {
         const toRemove = [];
         this.mannequinGroup.traverse(child => {
-          if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem && !child.userData.isWwFallback) {
+          if (child.isMesh && child !== this.baseRigModel && child.userData && child.userData.ccItem && !child.userData.isWwFallback && !child.userData.isBeastNude) {
             toRemove.push(child);
           }
         });
@@ -36330,6 +38982,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const tr = btn.closest('tr');
         if (tr) tr.classList.toggle('is-worn', isWorn);
       });
+      this.syncMissingTextureBadges();
     },
 
     updateWornCounters() {
@@ -36347,6 +39000,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!this.showMannequin) {
         this.baseRigModel.visible = false;
         if (this.wwFallbackMesh) this.wwFallbackMesh.visible = false;
+        if (this.beastNudeBottomMesh) this.beastNudeBottomMesh.visible = false;
         return;
       }
       this.baseRigModel.visible = true;
@@ -36387,7 +39041,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
+      const isBeastWolf = isBeastWerewolfForm(this.currentSim);
       const wwActive = Boolean(this.wwFallbackMesh && this.wwFallbackMesh.visible && !(hasBottom || hasFullbody));
+      const beastBottomActive = Boolean(isBeastWolf && this.beastNudeBottomMesh && this.beastNudeBottomMesh.visible && !(hasBottom || hasFullbody) && !wwActive);
 
       this.baseRigModel.traverse(child => {
         if (!child.isMesh) return;
@@ -36410,7 +39066,7 @@ document.addEventListener('DOMContentLoaded', () => {
           visible = false;
         } else if (isTopMesh && (hasTop || hasFullbody)) {
           visible = false;
-        } else if (isBottomMesh && (hasBottom || hasFullbody || wwActive)) {
+        } else if (isBottomMesh && (hasBottom || hasFullbody || wwActive || beastBottomActive)) {
           visible = false;
         } else if (isShoesMesh && hasShoes) {
           visible = false;
@@ -36421,6 +39077,13 @@ document.addEventListener('DOMContentLoaded', () => {
         child.visible = visible;
       });
 
+      if (!isBeastWolf || hasBottom || hasFullbody || wwActive) {
+        this._beastNudeBottomToken++;
+        this._beastNudeBottomPendingKey = null;
+        if (this.beastNudeBottomMesh) this.beastNudeBottomMesh.visible = false;
+      } else if (syncWw || !(this.beastNudeBottomMesh && this.beastNudeBottomMesh.visible)) {
+        this.syncBeastNudeBottom();
+      }
       if (hasBottom || hasFullbody) {
         this._wwFallbackToken++;
         this._wwFallbackPendingKey = null;
@@ -36742,6 +39405,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.baseSkinTex.dispose();
         this.baseSkinTex = null;
       }
+      this.clearWerewolfFurNormal();
 
       if (this.groundGrid && this.scene) {
         this.scene.remove(this.groundGrid);
@@ -37034,6 +39698,9 @@ document.addEventListener('DOMContentLoaded', () => {
     sim.skinToneHex = form.skinToneHex;
     sim.skinToneValShift = form.skinToneValShift;
     sim.skinToneInfo = form.skinToneInfo;
+    sim.peltLayers = Array.isArray(form.peltLayers) ? form.peltLayers : [];
+    sim.customTextureId = form.customTextureId || 0;
+    sim.customTextureIdHex = form.customTextureIdHex || '';
     sim.physique = form.physique;
     sim.physiqueInfo = form.physiqueInfo;
   }
@@ -38293,6 +40960,17 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const isAnatomical = isBaseAnatomicalItem(m, sim);
+      const isMissingTex = (m.status === 'found') && !String(m.relPath || '').startsWith('__game__') && !isAnatomical && typeof Household3DManager !== 'undefined' && Household3DManager.hasMissingTexture(m.instanceHex);
+      const missingTexTooltip = isMissingTex
+        ? (window.t ? window.t('household.missing_texture_tooltip') : 'Отсутствует Diffuse-текстура (в игре вызывает бело-красную сетку со знаками вопроса на симе)')
+        : '';
+      const missingTexBadgeHtml = isMissingTex
+        ? `<span class="household-missing-tex-badge" title="${escapeHtml(missingTexTooltip)}">!</span>`
+        : '';
+      if (isMissingTex) {
+        const noTexLabel = window.t ? window.t('household.status_missing_texture') : 'Нет текстуры';
+        statusBadge = `<span class="household-status-tag missing-texture" title="${escapeHtml(missingTexTooltip)}">! ${noTexLabel}</span>`;
+      }
       const isWorn = isInstalled && !isAnatomical && Household3DManager.isEquipped(m.instanceHex);
       let wearBtnHtml = '';
       if (isAnatomical) {
@@ -38359,12 +41037,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const fileTooltip = fileName ? `${fileTooltipPrefix} ${m.relPath || fileName}` : '';
 
       return `
-        <tr class="household-cc-row ${isWorn ? 'is-worn' : ''}" data-idx="${idx}" data-inst="${m.instanceHex || ''}" data-rel="${escapeHtml(m.relPath || '')}">
+        <tr class="household-cc-row ${isWorn ? 'is-worn' : ''}${isMissingTex ? ' is-missing-texture-row' : ''}" data-idx="${idx}" data-inst="${m.instanceHex || ''}" data-rel="${escapeHtml(m.relPath || '')}">
           <td class="household-col-wear" style="padding-right: 0;">${wearBtnHtml}</td>
           <td class="household-col-thumb" style="padding-right: 2px;">${thumbHtml}</td>
           <td class="household-col-name-cell">
             <div class="household-cc-title-wrap" title="${escapeHtml(m.relPath || displayName)}">
               <span class="household-cc-name-text">${escapeHtml(displayName)}</span>
+              ${missingTexBadgeHtml}
               ${typeBadge}
             </div>
             <div style="font-size: 11px; color: var(--text-muted); font-family: monospace; display: flex; align-items: center; gap: 6px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
@@ -39079,6 +41758,292 @@ document.addEventListener('DOMContentLoaded', () => {
   window.previewHouseholdMod = previewHouseholdMod;
   window.previewPackageMod = previewHouseholdMod;
   window.openPackage3DPreviewModal = openPackage3DPreviewModal;
+  let catalogInfoAbort = null;
+
+  function formatSidebarFileSize(bytes) {
+    const b = Number(bytes) || 0;
+    if (b <= 0) return '0 MB';
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  window.dock3DViewportTo = function (hostEl) {
+    if (!hostEl) return;
+    const canvasContainer = document.querySelector('.viewport-canvas-container');
+    const sidebar = document.querySelector('.viewport-sidebar');
+    const posePanel = document.getElementById('poseViewerPanel');
+    const stblPanel = document.getElementById('stblViewerPanel');
+    const viewportLoader = document.getElementById('viewportLoadingOverlay');
+    if (posePanel) posePanel.style.display = 'none';
+    if (stblPanel) stblPanel.style.display = 'none';
+    if (viewportLoader && !active3DLoadingPath) viewportLoader.style.display = 'none';
+    if (canvasContainer && canvasContainer.parentElement !== hostEl) {
+      hostEl.appendChild(canvasContainer);
+    }
+    if (sidebar && sidebar.parentElement !== hostEl) {
+      hostEl.appendChild(sidebar);
+    }
+    if (canvasContainer) {
+      canvasContainer.style.display = '';
+      canvasContainer.style.flex = '';
+      canvasContainer.style.width = '';
+      canvasContainer.style.height = '';
+    }
+    if (sidebar) sidebar.style.display = '';
+    if (typeof updateThreeCanvasBounds === 'function') {
+      updateThreeCanvasBounds();
+      requestAnimationFrame(() => {
+        updateThreeCanvasBounds();
+        if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+      });
+    }
+    if (typeof window.requestThreeRender === 'function') {
+      window.requestThreeRender(30);
+    }
+  };
+
+  window.restore3DViewportFrom = function (hostEl) {
+    if (catalogInfoAbort) {
+      try { catalogInfoAbort.abort(); } catch (e) { }
+      catalogInfoAbort = null;
+    }
+    const canvasContainer = document.querySelector('.viewport-canvas-container');
+    const sidebar = document.querySelector('.viewport-sidebar');
+    const originalViewport = document.querySelector('.viewport-panel');
+    const viewportLoader = document.getElementById('viewportLoadingOverlay');
+    if (viewportLoader) viewportLoader.style.display = 'none';
+    if (!originalViewport) return;
+    if (canvasContainer && (!hostEl || canvasContainer.parentElement === hostEl)) {
+      originalViewport.insertBefore(canvasContainer, originalViewport.firstChild);
+      if (sidebar) originalViewport.appendChild(sidebar);
+    }
+    if (canvasContainer) {
+      canvasContainer.style.display = '';
+      canvasContainer.style.flex = '';
+      canvasContainer.style.width = '';
+      canvasContainer.style.height = '';
+    }
+    if (sidebar) sidebar.style.display = '';
+    if (typeof updateThreeCanvasBounds === 'function') {
+      updateThreeCanvasBounds();
+      requestAnimationFrame(() => updateThreeCanvasBounds());
+    }
+    if (typeof window.requestThreeRender === 'function') {
+      window.requestThreeRender(30);
+    }
+  };
+
+  window.previewCatalogItemIn3D = function (item) {
+    if (!item || !item.relPath) return;
+    const relPath = item.relPath;
+    if (catalogInfoAbort) {
+      try { catalogInfoAbort.abort(); } catch (e) { }
+      catalogInfoAbort = null;
+    }
+    if (!item.isMerged || item.subIndex === null || item.subIndex === undefined) {
+      open3DViewer(relPath, false, item.instanceHex || null, item);
+      return;
+    }
+
+    const subIdx = Number(item.subIndex);
+    if (typeof resetViewportState === 'function') resetViewportState();
+    const thisReqId = ++activeLoadRequestId;
+    active3DPath = relPath;
+    active3DLoadingPath = relPath;
+    currentMergedSubIndex = null;
+    hideViewportInfoPlaceholder();
+    if (typeof updateThreeCanvasBounds === 'function') updateThreeCanvasBounds();
+
+    const viewportLoader = document.getElementById('viewportLoadingOverlay');
+    if (viewportLoader) viewportLoader.style.display = 'flex';
+
+    catalogInfoAbort = new AbortController();
+    const signal = catalogInfoAbort.signal;
+
+    fetch(`/api/package/info?path=${encodeURIComponent(relPath)}`, { priority: 'high', signal })
+      .then(r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then(info => {
+        if (signal.aborted || thisReqId !== activeLoadRequestId) return;
+        if (!info || info.error) {
+          if (viewportLoader) viewportLoader.style.display = 'none';
+          return;
+        }
+        currentPackageInfo = info;
+        currentMergedSubIndex = subIdx;
+        const mergeList = Array.isArray(info.mergeData) ? info.mergeData : [];
+        const sub = mergeList[subIdx] || mergeList.find(s => item.subName && s.name === item.subName);
+        if (!sub) {
+          if (viewportLoader) viewportLoader.style.display = 'none';
+          open3DViewer(relPath, false, item.instanceHex || null, item);
+          return;
+        }
+
+        const isSubPresetOrSlider = Boolean(
+          sub.modType === 'preset' || sub.modType === 'slider' ||
+          sub.isPreset || sub.isSlider ||
+          item.casCat === 'Preset' || item.casCat === 'Slider' ||
+          item.bodyType === 'Preset' || item.casCat === 'body_presets' ||
+          (typeof item.casCat === 'string' && item.casCat.startsWith('preset_'))
+        );
+        const isCurrentSubObject = !isSubPresetOrSlider && Boolean(
+          sub.modType === 'object' || sub.modType === 'wall' || sub.modType === 'floor' ||
+          sub.isObject || sub.build_mode_type || sub.objectMetadata || item.section === 'BuildBuy'
+        );
+
+        if (modalModTitle) modalModTitle.textContent = sub.name || item.displayName || info.name;
+        const btnS4S = document.getElementById('btnOpenInS4S');
+        if (btnS4S) btnS4S.style.display = 'inline-flex';
+        const btnModChk = document.getElementById('btnOpenModCheckFrom3D');
+        if (btnModChk) btnModChk.style.display = 'inline-flex';
+        const subRc = (sub && sub.resourceCounts) || {};
+        const subGeomCount = (subRc.GEOM !== undefined) ? subRc.GEOM : (Number(item.geomCount) || 0);
+        const subCasCount = (subRc.CASP !== undefined)
+          ? subRc.CASP
+          : (!isCurrentSubObject && Array.isArray(sub.parts) ? sub.parts.length : (Number(item.casCount) || 0));
+        const subEntriesCount = Number(sub.totalEntries)
+          || (Array.isArray(sub.keys) ? sub.keys.length : 0)
+          || Number(item.entryCount)
+          || 0;
+        const subSizeBytes = Number(sub.size) || Number(item.size) || 0;
+        if (modalGeomCount) modalGeomCount.textContent = subGeomCount;
+        if (modalCasCount) modalCasCount.textContent = subCasCount;
+        if (modalTotalEntries) modalTotalEntries.textContent = subEntriesCount || '—';
+        if (modalFileSize) modalFileSize.textContent = subSizeBytes > 0 ? formatSidebarFileSize(subSizeBytes) : '—';
+
+        const swatchCol = document.querySelector('.viewport-swatch-column');
+        const presetPanel = document.getElementById('viewportPresetPanel');
+        const strengthBox = document.getElementById('presetStrengthBox');
+        const btnEditCasTagsEl = document.getElementById('btnEditCasTags');
+        const btnEditObjectTagsEl = document.getElementById('btnEditObjectTags');
+        const objMetaContainer = document.getElementById('objectMetadataContainer');
+        const objMetaToggle = document.getElementById('objMetaToggleIcon');
+        const btnTogglePoses = document.getElementById('btnTogglePoses');
+        const posesWrapper = btnTogglePoses ? btnTogglePoses.closest('.settings-3d-wrapper') : null;
+
+        if (isSubPresetOrSlider) {
+          const isSubSlider = Boolean(sub.modType === 'slider' || sub.isSlider || item.casCat === 'Slider');
+          if (swatchCol) swatchCol.style.display = 'none';
+          if (btnEditCasTagsEl) btnEditCasTagsEl.style.display = 'none';
+          if (btnEditObjectTagsEl) btnEditObjectTagsEl.style.display = 'none';
+          if (objMetaContainer) {
+            objMetaContainer.dataset.active = '';
+            objMetaContainer.style.display = 'none';
+          }
+          if (objMetaToggle) objMetaToggle.style.display = 'none';
+          if (posesWrapper) posesWrapper.style.display = 'inline-flex';
+          if (presetPanel) presetPanel.style.display = isSubSlider ? 'flex' : 'none';
+          if (strengthBox) strengthBox.style.display = isSubSlider ? 'block' : 'none';
+          if (typeof updateGenericThumb === 'function') updateGenericThumb(relPath, subIdx);
+
+          return fetch(`/api/package/deformers?path=${encodeURIComponent(relPath)}&sub_index=${subIdx}`, { priority: 'high', signal })
+            .then(r => r.json())
+            .then(deformData => {
+              if (signal.aborted || thisReqId !== activeLoadRequestId) return;
+              if (viewportLoader) viewportLoader.style.display = 'none';
+              if (deformData && deformData.success !== false) {
+                const targetGender = deformData.gender === 'male' ? 'male' : 'female';
+                if (typeof loadGLBMannequin === 'function') {
+                  currentGender = targetGender;
+                  loadGLBMannequin(targetGender);
+                }
+                if (mannequinGroup) mannequinGroup.visible = true;
+                if (typeof applyPresetDeformations === 'function') applyPresetDeformations(deformData, 1.0);
+                if (typeof renderPresetBadges === 'function') renderPresetBadges(sub, deformData, targetGender);
+                framePresetCamera(deformData, sub, relPath, targetGender, item);
+                if (typeof window.requestThreeRender === 'function') window.requestThreeRender(30);
+              } else {
+                framePresetCamera(null, sub, relPath, currentGender || 'female', item);
+              }
+            });
+        }
+
+        if (presetPanel) presetPanel.style.display = 'none';
+        if (strengthBox) strengthBox.style.display = 'none';
+        if (swatchCol) swatchCol.style.display = 'flex';
+
+        if (isCurrentSubObject) {
+          if (mannequinGroup) {
+            mannequinGroup.visible = false;
+            mannequinGroup.traverse(c => { if (c.isMesh) c.visible = false; });
+          }
+          if (btnToggleMannequin) btnToggleMannequin.hidden = true;
+        } else {
+          if (btnToggleMannequin) {
+            btnToggleMannequin.hidden = false;
+            btnToggleMannequin.classList.toggle('active', showMannequin);
+          }
+          if (typeof showAllMannequinParts === 'function') showAllMannequinParts();
+          if (mannequinGroup) mannequinGroup.visible = showMannequin;
+        }
+
+        const subParts = Array.isArray(info.parts) ? info.parts.filter(p => (sub.parts || []).includes(p.index)) : [];
+        const sortedSubParts = (typeof getSortedPartsWithThumbsFirst === 'function') ? getSortedPartsWithThumbsFirst(subParts) : subParts;
+        let activePart = null;
+        if (item.instanceHex) {
+          const cleanPref = String(item.instanceHex).toLowerCase().replace(/^0x/, '');
+          activePart = subParts.find(p => {
+            const pInst = (p.instance || '').toString().toLowerCase().replace(/^0x/, '');
+            const pHex = (p.instanceHex || '').toString().toLowerCase().replace(/^0x/, '');
+            return pInst === cleanPref || pHex === cleanPref;
+          });
+        }
+        if (!activePart) {
+          activePart = (sortedSubParts && sortedSubParts.length > 0) ? sortedSubParts[0] : (subParts[0] || null);
+        }
+        const firstPartIndex = activePart ? activePart.index : null;
+        currentPartIndex = firstPartIndex !== null ? firstPartIndex : 0;
+
+        const subHasCasp = !isCurrentSubObject && ((sub.keys || []).some(k => k[0] === 0x034AEECB || k[0] === 55242443) || subParts.length > 0);
+        const subHasObject = isCurrentSubObject || ((sub.keys || []).some(k => k[0] === 0x319E4F1D || k[0] === 832458525));
+        if (btnEditCasTagsEl) btnEditCasTagsEl.style.display = subHasCasp ? 'inline-flex' : 'none';
+        if (btnEditObjectTagsEl) btnEditObjectTagsEl.style.display = subHasObject ? 'inline-flex' : 'none';
+
+        const tempInfo = { ...info, parts: subParts, objectMetadata: sub.objectMetadata || null, resourceCounts: sub.resourceCounts || null };
+        renderPartSwatches(tempInfo, relPath);
+        if (activePart) renderPartBadges(activePart, tempInfo);
+
+        if (sub.objectMetadata) {
+          if (objMetaContainer) {
+            objMetaContainer.dataset.active = 'true';
+            objMetaContainer.style.display = isObjMetaExpanded ? 'block' : 'none';
+          }
+          if (objMetaToggle) {
+            objMetaToggle.style.display = 'block';
+            objMetaToggle.style.transform = isObjMetaExpanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+          }
+          if (posesWrapper) posesWrapper.style.display = 'none';
+          renderObjectMetadata(sub.objectMetadata);
+        } else {
+          if (objMetaContainer) {
+            objMetaContainer.dataset.active = '';
+            objMetaContainer.style.display = 'none';
+          }
+          if (objMetaToggle) objMetaToggle.style.display = 'none';
+          if (posesWrapper) posesWrapper.style.display = isCurrentSubObject ? 'none' : 'inline-flex';
+        }
+
+        if (typeof updateGenericThumb === 'function') updateGenericThumb(relPath, subIdx, firstPartIndex);
+        if (firstPartIndex !== null) {
+          const isFloorMod = (sub && (sub.modType === 'floor' || sub.build_mode_type === 'floor' || sub.buildModeType === 'floor'))
+            || (info && (info.build_mode_type === 'floor' || info.buildModeType === 'floor'))
+            || (activePart && activePart.bodyTypeName === 'floor');
+          const shouldPreserveCamera = isFloorMod ? false : freeCameraMode;
+          load3DMesh(relPath, 0, firstPartIndex, shouldPreserveCamera, subIdx);
+        } else if (thisReqId === activeLoadRequestId && viewportLoader) {
+          viewportLoader.style.display = 'none';
+        }
+      })
+      .catch(err => {
+        if (err && err.name === 'AbortError') return;
+        if (thisReqId === activeLoadRequestId && viewportLoader) {
+          viewportLoader.style.display = 'none';
+        }
+      });
+  };
   window.getCurrentPackages = () => currentPackages;
   window.currentPackages = currentPackages;
 
@@ -39523,7 +42488,11 @@ document.addEventListener('DOMContentLoaded', () => {
         skinToneBlendStrength: Household3DManager.skinToneBlendStrength !== undefined ? Household3DManager.skinToneBlendStrength : 100,
         disabledGameModifiers: Array.from(Household3DManager.disabledGameModifiers || []),
         wwErectMode: Boolean(Household3DManager.wwErectMode),
-        useWwAnatomy: Boolean(Household3DManager.wwAnatomyInfo && Household3DManager.wwAnatomyInfo.installed),
+        useWwAnatomy: Boolean(
+          Household3DManager.wwAnatomyInfo &&
+          Household3DManager.wwAnatomyInfo.installed &&
+          (!isSimWerewolf(sim) || Household3DManager.wwWerewolfGenitalia)
+        ),
       },
       items: Array.from(itemMap.values()),
       deformers: deformersList,
@@ -40869,7 +43838,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const packType = (p.type || code.slice(0, 2) || 'ep').toLowerCase();
         const nameInfo = (typeof SIMS4_PACK_NAMES !== 'undefined') ? SIMS4_PACK_NAMES[code] : null;
         const pName = nameInfo ? (isRu ? nameInfo.ru : nameInfo.en) : (isRu ? (p.nameRu || code) : (p.nameEn || code));
-        const iconPath = `images/packs/${encodeURIComponent(code)}.png`;
+        const iconPath = `images/packs/${encodeURIComponent(code)}.webp`;
         return `
               <div class="household-pack-badge pack-${packType}" data-code="${escapeHtml(code)}" data-tooltip="${escapeHtml(pName)}" data-icon="${escapeHtml(iconPath)}">
                 <img class="household-pack-icon" src="${escapeHtml(iconPath)}" alt="${escapeHtml(code)}" onerror="this.style.display='none'" loading="lazy">
@@ -41906,6 +44875,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Modularized into public/saves_manager.js
   // ==========================================
   window.loadFolder = loadFolder;
+  window.getCurrentFolderPath = () => (typeof currentFolder !== 'undefined' ? currentFolder : '');
   window.loadDirectoryTree = loadDirectoryTree;
   window.showHouseholdCcContextMenu = showHouseholdCcContextMenu;
   window.formatDuplicateReason = formatDuplicateReason;
@@ -42182,7 +45152,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      currentEditingIsMerge = typeof isMergeModalVisible === 'function' && isMergeModalVisible();
+      currentEditingIsMerge = (typeof isMergeModalVisible === 'function' && isMergeModalVisible()) || Boolean(currentPackageInfo && currentPackageInfo.isMerged && typeof currentMergedSubIndex === 'number' && currentMergedSubIndex >= 0);
       currentEditingCaspInstances = null;
       currentEditingSubModName = null;
 
@@ -42458,6 +45428,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           closeModal();
+          window.dispatchEvent(new CustomEvent('zs:catalog-meta-updated', { detail: { path: targetPath } }));
 
           if (currentEditingIsMerge) {
             for (let k of frontendMeshCache.keys()) {
@@ -42474,12 +45445,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof resetViewportState === 'function') resetViewportState();
 
             const subIdxToRestore = (typeof currentMergedSubIndex === 'number' && currentMergedSubIndex >= 0) ? currentMergedSubIndex : 0;
+            const mergeVisible = typeof isMergeModalVisible === 'function' && isMergeModalVisible();
             fetch(`/api/package/info?path=${encodeURIComponent(targetPath)}&_t=${Date.now()}`)
               .then(r => r.json())
               .then(newInfo => {
                 if (newInfo && !newInfo.error) {
                   currentPackageInfo = newInfo;
-                  if (typeof openMergeModal === 'function') {
+                  if (mergeVisible && typeof openMergeModal === 'function') {
                     openMergeModal(newInfo, targetPath, subIdxToRestore, true);
                   }
                 }
@@ -42580,7 +45552,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      currentEditingIsMerge = typeof isMergeModalVisible === 'function' && isMergeModalVisible();
+      currentEditingIsMerge = (typeof isMergeModalVisible === 'function' && isMergeModalVisible()) || Boolean(currentPackageInfo && currentPackageInfo.isMerged && typeof currentMergedSubIndex === 'number' && currentMergedSubIndex >= 0);
       currentEditingCobjInstances = null;
       currentEditingSubModName = null;
       currentEditingSubIndex = null;
@@ -42779,6 +45751,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           closeModal();
+          window.dispatchEvent(new CustomEvent('zs:catalog-meta-updated', { detail: { path: targetPath } }));
 
           if (currentEditingIsMerge) {
             for (let k of frontendMeshCache.keys()) {
@@ -42796,12 +45769,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const subIdxToRestore = (typeof currentEditingSubIndex === 'number' && currentEditingSubIndex >= 0)
               ? currentEditingSubIndex
               : ((typeof currentMergedSubIndex === 'number' && currentMergedSubIndex >= 0) ? currentMergedSubIndex : 0);
+            const mergeVisible = typeof isMergeModalVisible === 'function' && isMergeModalVisible();
             fetch(`/api/package/info?path=${encodeURIComponent(targetPath)}&_t=${Date.now()}`)
               .then(r => r.json())
               .then(newInfo => {
                 if (newInfo && !newInfo.error) {
                   currentPackageInfo = newInfo;
-                  if (typeof openMergeModal === 'function') {
+                  if (mergeVisible && typeof openMergeModal === 'function') {
                     openMergeModal(newInfo, targetPath, subIdxToRestore, true);
                   }
                 }
@@ -42922,6 +45896,8 @@ document.addEventListener('DOMContentLoaded', () => {
     'Массовое удаление модов': 'history.action_mod_bulk_delete',
     'Переименование файла': 'history.action_mod_rename',
     'Переименование мода': 'history.action_mod_rename',
+    'Перемещение мода': 'history.action_mod_move',
+    'Массовое перемещение модов': 'history.action_mod_batch_move',
     'Переименование папки': 'history.action_folder_rename',
     'Перемещение папки': 'history.action_folder_move',
     'Удаление папки': 'history.action_folder_delete',
@@ -43057,6 +46033,20 @@ document.addEventListener('DOMContentLoaded', () => {
           <span style="color: #f87171; text-decoration: line-through;">${escapeHtml(d.old_name)}</span>
           <span>➔</span>
           <span style="color: #34d399; font-weight: 600;">${escapeHtml(d.new_name)}</span>
+        </div>`;
+    } else if (item.action_type === 'mod_move' && d.old_path && d.new_path) {
+      detailsHtml = `
+        <div style="font-size: calc(11.5px * var(--app-font-scale, 1)); color: var(--text-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <span style="color: #f87171;">${escapeHtml(d.old_path)}</span>
+          <span>➔</span>
+          <span style="color: #34d399; font-weight: 600;">${escapeHtml(d.new_path)}</span>
+        </div>`;
+    } else if (item.action_type === 'mod_batch_move') {
+      const destShow = d.dest_dir ? `Mods/${d.dest_dir}` : 'Mods';
+      const movedCount = d.count || (Array.isArray(d.moved) ? d.moved.length : 0);
+      detailsHtml = `
+        <div style="font-size: calc(11.5px * var(--app-font-scale, 1)); color: var(--text-muted);">
+          <span><strong style="color: var(--accent-cyan);">${movedCount}</strong> ➔ <strong style="color: #34d399;">${escapeHtml(destShow)}</strong></span>
         </div>`;
     } else if (item.action_type === 'folder_rename' && d.old_path && d.new_path) {
       detailsHtml = `
@@ -44906,6 +47896,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnLbExternal = document.getElementById('btnMediaLbExternal');
     const btnLbExif = document.getElementById('btnMediaLbExif');
     const btnLbConvert = document.getElementById('btnMediaLbConvert');
+    const btnLbMakeLs = document.getElementById('btnMediaLbMakeLoadingScreen');
     const btnLbConvertVideo = document.getElementById('btnMediaLbConvertVideo');
     const btnLbRename = document.getElementById('btnMediaLbRename');
     const btnLbSaveAs = document.getElementById('btnMediaLbSaveAs');
@@ -45274,6 +48265,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (btnLbCopy) btnLbCopy.style.display = isVid ? 'none' : '';
       if (btnLbExif) btnLbExif.style.display = isVid ? 'none' : '';
       if (btnLbConvert) btnLbConvert.style.display = (!isVid && /\.png$/i.test(item.name || '')) ? '' : 'none';
+      if (btnLbMakeLs) btnLbMakeLs.style.display = isVid ? 'none' : '';
       if (btnLbConvertVideo) btnLbConvertVideo.style.display = (isVid && item.needsTranscode && item.canTranscode) ? '' : 'none';
 
       if (lbVideoLoading) lbVideoLoading.style.display = 'none';
@@ -45384,6 +48376,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       closeMediaModal(lbModal);
     }
+    window.closeMediaLightbox = closeLightbox;
 
     if (btnLbClose) btnLbClose.addEventListener('click', closeLightbox);
     if (lbModal) {
@@ -45931,6 +48924,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const it = lbList[lbIndex];
       if (it) openConvertModal(it.relPath, 'image');
     });
+    if (btnLbMakeLs) btnLbMakeLs.addEventListener('click', () => {
+      const it = lbList[lbIndex];
+      if (it && typeof window.openLoadingScreenCreatorFromMedia === 'function') {
+        window.openLoadingScreenCreatorFromMedia(it);
+      }
+    });
     if (btnLbConvertVideo) btnLbConvertVideo.addEventListener('click', () => {
       const it = lbList[lbIndex];
       if (it) openConvertModal(it.relPath, 'video');
@@ -46088,6 +49087,7 @@ document.addEventListener('DOMContentLoaded', () => {
         rows.push(`<div class="context-menu-item" data-act="reveal">${escapeHtml(window.t ? window.t('ctx.open_location') : '📂 Открыть расположение')}</div>`);
         if (!isVid) rows.push(`<div class="context-menu-item" data-act="exif">🏷️ ${escapeHtml(window.t ? window.t('media.btn_exif') : 'Описание и теги (EXIF)')}</div>`);
         if (!isVid && /\.png$/i.test(item.name || '')) rows.push(`<div class="context-menu-item" data-act="convert">🔄 ${escapeHtml(window.t ? window.t('media.btn_convert') : 'Конвертировать')}</div>`);
+        if (!isVid) rows.push(`<div class="context-menu-item" data-act="make_ls">✨ ${escapeHtml(window.t ? window.t('media.btn_make_loading_screen') : 'Экран загрузки')}</div>`);
         rows.push(`<div class="context-menu-item" data-act="rename">✏️ ${escapeHtml(window.t ? window.t('media.btn_rename') : 'Переименовать')}</div>`);
         if (!isVid) rows.push(`<div class="context-menu-item" data-act="copy">📋 ${escapeHtml(window.t ? window.t('media.btn_copy') : 'Копировать')}</div>`);
         rows.push(`<div class="context-menu-item" data-act="save_as">💾 ${escapeHtml(window.t ? window.t('media.btn_save_as') : 'Сохранить как...')}</div>`);
@@ -46121,6 +49121,11 @@ document.addEventListener('DOMContentLoaded', () => {
           else if (act === 'batch_unfav') window.batchToggleMediaFavorite(selArr, false);
           else if (act === 'exif') openExifModal(selArr);
           else if (act === 'convert') openConvertModal(isMulti ? imageSelArr : [item.relPath]);
+          else if (act === 'make_ls') {
+            if (typeof window.openLoadingScreenCreatorFromMedia === 'function') {
+              window.openLoadingScreenCreatorFromMedia(item);
+            }
+          }
           else if (act === 'rename') openRenameModal(item.relPath);
           else if (act === 'save_as') saveMediaAs(item.relPath);
           else if (act === 'zip') exportMediaZip(selArr);
@@ -46130,11 +49135,2207 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  function initLoadingScreenManager() {
+    const modal = document.getElementById('loadingScreensModal');
+    const prevModal = document.getElementById('loadingScreenPreviewModal');
+    const creatorModal = document.getElementById('loadingScreenCreatorModal');
+    if (!modal) return;
+
+    const btnClose = document.getElementById('btnCloseLsModal');
+    const btnRefresh = document.getElementById('btnLsRefresh');
+    const btnRandom = document.getElementById('btnLsRandom');
+    const btnOpenCreator = document.getElementById('btnLsOpenCreator');
+    const btnSelectFolder = document.getElementById('btnLsSelectFolder');
+    const btnOpenFolder = document.getElementById('btnLsOpenFolder');
+    const folderPathEl = document.getElementById('lsFolderPath');
+    const chkAutoRotate = document.getElementById('chkLsAutoRotate');
+    const chkAutoFavOnly = document.getElementById('chkLsAutoRotateFavOnly');
+    const conflictBanner = document.getElementById('lsConflictBanner');
+    const activeCountBadge = document.getElementById('lsActiveCountBadge');
+    const activeContainer = document.getElementById('lsActiveContainer');
+    const libCountBadge = document.getElementById('lsLibCountBadge');
+    const libGrid = document.getElementById('lsLibraryGrid');
+    const searchInput = document.getElementById('lsSearchInput');
+    const filterPills = modal.querySelectorAll('.ls-filter-pill');
+    const loadingBarWrap = document.getElementById('lsLoadingBarWrap');
+    const loadingStatusText = document.getElementById('lsLoadingStatusText');
+    const loadingCountText = document.getElementById('lsLoadingCountText');
+    const loadingPercentEl = document.getElementById('lsLoadingPercent');
+    const loadingProgressFill = document.getElementById('lsLoadingProgressFill');
+
+    // Preview Modal elements
+    const btnClosePrev = document.getElementById('btnCloseLsPreview');
+    const btnPrevMaximize = document.getElementById('btnLsPrevMaximize');
+    const prevStage = document.getElementById('lsPreviewStage');
+    const prevImg = document.getElementById('lsPreviewImg');
+    const prevLoader = document.getElementById('lsPreviewLoader');
+    const prevTitle = document.getElementById('lsPrevTitle');
+    const prevStatusPill = document.getElementById('lsPrevStatusPill');
+    const prevMeta = document.getElementById('lsPrevMeta');
+    const btnToggleSimOverlay = document.getElementById('btnLsToggleSimOverlay');
+    const togglePlumbobLabel = document.getElementById('lsTogglePlumbobLabel');
+    const simOverlay = document.getElementById('lsSimOverlay');
+    const lsCtxMenu = document.getElementById('lsContextMenu');
+    const lsOptModal = document.getElementById('lsOptimizeConfirmModal');
+    const lsOptFileName = document.getElementById('lsOptFileName');
+    const lsOptSavingsInfo = document.getElementById('lsOptSavingsInfo');
+    const btnLsOptClose = document.getElementById('btnLsOptClose');
+    const btnLsOptCancel = document.getElementById('btnLsOptCancel');
+    const btnLsOptConfirm = document.getElementById('btnLsOptConfirm');
+    const lsRenameModal = document.getElementById('lsRenameModal');
+    const lsRenameInput = document.getElementById('lsRenameInput');
+    const btnLsRenameClose = document.getElementById('btnLsRenameClose');
+    const btnLsRenameCancel = document.getElementById('btnLsRenameCancel');
+    const btnLsRenameSave = document.getElementById('btnLsRenameSave');
+    const lsDeleteModal = document.getElementById('lsDeleteConfirmModal');
+    const lsDeleteHeading = document.getElementById('lsDeleteHeading');
+    const btnLsDeleteClose = document.getElementById('btnLsDeleteClose');
+    const btnLsDeleteCancel = document.getElementById('btnLsDeleteCancel');
+    const btnLsDeleteConfirm = document.getElementById('btnLsDeleteConfirm');
+    const lsNeedFolderModal = document.getElementById('lsNeedFolderModal');
+    const lsNeedFolderErr = document.getElementById('lsNeedFolderErr');
+    const btnLsNeedFolderClose = document.getElementById('btnLsNeedFolderClose');
+    const btnLsNeedFolderCancel = document.getElementById('btnLsNeedFolderCancel');
+    const btnLsNeedFolderChoose = document.getElementById('btnLsNeedFolderChoose');
+    const lsNeedGameDirModal = document.getElementById('lsNeedGameDirModal');
+    const lsNeedGameDirErr = document.getElementById('lsNeedGameDirErr');
+    const btnLsNeedGameDirClose = document.getElementById('btnLsNeedGameDirClose');
+    const btnLsNeedGameDirCancel = document.getElementById('btnLsNeedGameDirCancel');
+    const btnLsNeedGameDirChoose = document.getElementById('btnLsNeedGameDirChoose');
+    const lsModalBody = document.getElementById('lsModalBody');
+    const customPlumbobImg = document.getElementById('lsCustomPlumbobImg');
+    const defaultPlumbobEl = document.getElementById('lsDefaultPlumbob');
+    const btnPrevActivate = document.getElementById('btnLsPrevActivate');
+    const btnPrevDeactivate = document.getElementById('btnLsPrevDeactivate');
+    const btnPrevFav = document.getElementById('btnLsPrevFav');
+    const btnPrevOptimize = document.getElementById('btnLsPrevOptimize');
+    const btnPrevExportPng = document.getElementById('btnLsPrevExportPng');
+    const btnPrevRename = document.getElementById('btnLsPrevRename');
+    const btnPrevReveal = document.getElementById('btnLsPrevReveal');
+    const btnPrevDelete = document.getElementById('btnLsPrevDelete');
+
+    // Creator Modal elements
+    const btnCloseCreator = document.getElementById('btnCloseLsCreator');
+    const creatorDropZone = document.getElementById('lsCreatorDropZone');
+    const creatorCanvas = document.getElementById('lsCreatorCanvas');
+    const creatorEmpty = document.getElementById('lsCreatorEmpty');
+    const creatorFileInput = document.getElementById('lsCreatorFileInput');
+    const creatorSimOverlay = document.getElementById('lsCreatorSimOverlay');
+    const chkCreatorSimOverlay = document.getElementById('chkLsCreatorSimOverlay');
+    const btnCreatorChooseFile = document.getElementById('btnLsCreatorChooseFile');
+    const btnCreatorCenter = document.getElementById('btnLsCreatorCenter');
+    const creatorNameInput = document.getElementById('lsCreatorName');
+    const creatorFitSelect = document.getElementById('lsCreatorFitMode');
+    const creatorZoom = document.getElementById('lsCreatorZoom');
+    const creatorZoomVal = document.getElementById('lsCreatorZoomVal');
+    const creatorDarken = document.getElementById('lsCreatorDarken');
+    const creatorDarkenVal = document.getElementById('lsCreatorDarkenVal');
+    const creatorGradient = document.getElementById('lsCreatorGradient');
+    const creatorGradientVal = document.getElementById('lsCreatorGradientVal');
+    const creatorRes = document.getElementById('lsCreatorRes');
+    const creatorQuality = document.getElementById('lsCreatorQuality');
+    const btnCreatorSaveLib = document.getElementById('btnLsCreatorSaveLib');
+    const btnCreatorSaveInstall = document.getElementById('btnLsCreatorSaveInstall');
+    const creatorSimDefaultPlumbob = document.getElementById('lsCreatorSimDefaultPlumbob');
+    const creatorPlumbobCanvas = document.getElementById('lsCreatorPlumbobCanvas');
+    const creatorPlumbobImg = document.getElementById('lsCreatorPlumbobImg');
+    const creatorPbModeBtns = creatorModal ? creatorModal.querySelectorAll('.ls-pb-mode-btn') : [];
+    const creatorPbColorPanel = document.getElementById('lsPbColorPanel');
+    const creatorPbImagePanel = document.getElementById('lsPbImagePanel');
+    const creatorPbHiddenHint = document.getElementById('lsPbHiddenHint');
+    const creatorPbSwatches = creatorModal ? creatorModal.querySelectorAll('.ls-pb-swatch') : [];
+    const creatorPbColorInput = document.getElementById('lsCreatorPbColor');
+    const chkCreatorPbGlow = document.getElementById('chkLsCreatorPbGlow');
+    const btnCreatorPbChoose = document.getElementById('btnLsCreatorPbChoose');
+    const creatorPbFile = document.getElementById('lsCreatorPbFile');
+    const creatorPbFileName = document.getElementById('lsCreatorPbFileName');
+    const creatorPbStaticAnimWrap = document.getElementById('lsPbStaticAnimWrap');
+    const creatorPbAnimSelect = document.getElementById('lsCreatorPbAnim');
+    const creatorPbGifControls = document.getElementById('lsPbGifControls');
+    const creatorPbSpeedSlider = document.getElementById('lsCreatorPbSpeed');
+    const creatorPbSpeedVal = document.getElementById('lsCreatorPbSpeedVal');
+    const creatorPbRemoveBgWrap = document.getElementById('lsPbRemoveBgWrap');
+    const btnCreatorPbRemoveBg = document.getElementById('btnLsCreatorPbRemoveBg');
+    const creatorPbBgSwatch = document.getElementById('lsPbDetectedBgSwatch');
+    const creatorPbRemoveBgLabel = document.getElementById('lsPbRemoveBgLabel');
+    const creatorPbBgTolWrap = document.getElementById('lsPbBgTolWrap');
+    const creatorPbBgTolSlider = document.getElementById('lsCreatorPbBgTol');
+    const creatorPbBgTolVal = document.getElementById('lsCreatorPbBgTolVal');
+    const chkCreatorPbRemoveBgAll = document.getElementById('chkLsCreatorPbRemoveBgAll');
+    const creatorTipSwatches = creatorModal ? creatorModal.querySelectorAll('.ls-tip-swatch') : [];
+    const creatorTipColorInput = document.getElementById('lsCreatorTipColor');
+    const creatorSimLoadingLabel = document.getElementById('lsCreatorSimLoadingLabel');
+    const creatorSimTipText = document.getElementById('lsCreatorSimTipText');
+    const creatorPbScaleWrap = document.getElementById('lsPbScaleWrap');
+    const creatorPbScaleSlider = document.getElementById('lsCreatorPbScale');
+    const creatorPbScaleVal = document.getElementById('lsCreatorPbScaleVal');
+    const chkCreatorPbImgGlow = document.getElementById('chkLsCreatorPbImgGlow');
+
+    const tt = (k, params, fb) => (window.t ? window.t(k, params, fb) : (fb || k));
+    const LS_ERR_KEY_MAP = {
+      'Не указан путь к папке загрузочных экранов.': 'loading_screens.err_dir_empty',
+      'Указанная папка не существует.': 'loading_screens.err_dir_not_exists',
+      'Папка загрузочных экранов не может совпадать с папкой Mods.': 'loading_screens.err_dir_same_mods',
+      'Папка загрузочных экранов не может находиться внутри папки Mods.': 'loading_screens.err_dir_inside_mods',
+      'Папка загрузочных экранов не может быть родительской папкой для Mods.': 'loading_screens.err_dir_parent_mods',
+      'Папка Mods не найдена.': 'loading_screens.err_mods_not_found',
+      'Выбранный файл загрузочного экрана не найден.': 'loading_screens.err_file_not_found',
+      'Устанавливаемый файл должен находиться в указанной папке библиотеки загрузочных экранов.': 'loading_screens.err_must_be_in_library',
+      'Файл не находится в папке Mods.': 'loading_screens.err_not_in_mods',
+      'Оставляемый файл должен находиться внутри папки Mods.': 'loading_screens.err_must_be_in_mods',
+      'Ошибка проверки созданного DBPF-пакета.': 'loading_screens.err_dbpf_verify',
+      'Файл загрузочного экрана не найден.': 'loading_screens.err_file_not_found',
+      'Ресурс TransitionScreen.gfx не найден в файле.': 'loading_screens.err_gfx_not_found',
+      'Сначала укажите папку для загрузочных экранов.': 'loading_screens.err_select_lib_first',
+      'Выберите изображение для кастомного Пламбоба.': 'loading_screens.creator_pb_need_image',
+      'Файл не найден.': 'loading_screens.err_file_not_found',
+      'Файл с таким именем уже существует.': 'loading_screens.err_file_exists',
+      'В библиотеке нет других загрузочных экранов.': 'loading_screens.err_no_other_screens',
+      'Изображение не передано.': 'loading_screens.err_no_image_data',
+      'Не найден базовый шаблон TransitionScreen.gfx (ни в UI.package игры, ни среди установленных экранов). Укажите папку установленной игры в настройках.': 'loading_screens.err_template_not_found'
+    };
+    const localizeLsError = (rawErr) => {
+      const msg = String(rawErr || '').trim();
+      if (!msg) return tt('loading_screens.err_generic', {}, 'Error');
+      const mappedKey = LS_ERR_KEY_MAP[msg];
+      return mappedKey ? tt(mappedKey, {}, msg) : msg;
+    };
+
+    let lsState = {
+      modsDir: '',
+      libraryDir: '',
+      activeScreens: [],
+      libraryScreens: [],
+      autoRotate: false,
+      autoRotateFavOnly: false,
+    };
+    let activeFilter = 'all';
+    let searchQuery = '';
+    let previewItem = null;
+    let simOverlayVisible = true;
+    let lsHasLoaded = false;
+    let lsLastSignature = '';
+    let lsRenderedLang = '';
+    let lsProgressTimer = null;
+    let lsFetchPromise = null;
+    let lsPreviewBust = 0;
+    let lsPrevMaximized = localStorage.getItem('zs_sims4_ls_prev_maximized') === '1';
+    let pendingOptItem = null;
+    let pendingRenameItem = null;
+    let pendingDeleteItem = null;
+
+    // Creator state
+    let creatorImage = null;
+    let creatorImageDataUrl = '';
+    let creatorMediaRelPath = '';
+    let creatorOffsetX = 0;
+    let creatorOffsetY = 0;
+    let creatorDragging = false;
+    let creatorDragStartX = 0;
+    let creatorDragStartY = 0;
+    let creatorDragOrigX = 0;
+    let creatorDragOrigY = 0;
+    let creatorBusy = false;
+
+    // Creator Plumbob state
+    let creatorPbMode = 'color';
+    let creatorPbColor = '#2ecc40';
+    let creatorPbGlow = true;
+    let creatorPbImgGlow = false;
+    let creatorPbImageDataUrl = '';
+    let creatorPbIsAnimated = false;
+    let creatorPbAnim = 'spin';
+    let creatorPbScale = 1.0;
+    let creatorPbSpeed = 1.0;
+    let creatorPbHasSolidBg = false;
+    let creatorPbDetectedBgColor = '';
+    let creatorPbRemoveBg = false;
+    let creatorPbRemoveBgAll = false;
+    let creatorPbBgTol = 36;
+    let creatorTipColor = '#ffffff';
+    let creatorPbGifFrames = [];
+    let creatorPbGifFrameIdx = 0;
+    let creatorPbGifLastTs = 0;
+    let creatorPbGifAccumMs = 0;
+    let creatorPbGifReqId = 0;
+    let creatorPbBgTolTimer = null;
+    let creatorPbRafId = null;
+
+    function openModalEl(el) {
+      if (!el) return;
+      el.style.display = 'flex';
+      el.classList.add('active');
+    }
+    function closeModalEl(el) {
+      if (!el) return;
+      el.classList.remove('active');
+      el.style.display = 'none';
+      if (el === creatorModal) {
+        stopCreatorPbAnimation();
+      } else if (el === modal) {
+        stopLoadingProgressPoll();
+      }
+    }
+
+    function previewThumbUrl(item, full = false) {
+      const ver = Math.floor(item.mtime || Date.now());
+      return `/api/loading_screens/preview?path=${encodeURIComponent(item.path)}&full=${full ? '1' : '0'}&v=${ver}&s=${item.fileSize || 0}&b=${lsPreviewBust}`;
+    }
+
+    function plumbobPreviewUrl(item, isStatic = false) {
+      const ver = Math.floor(item.mtime || Date.now());
+      return `/api/loading_screens/plumbob?path=${encodeURIComponent(item.path)}&static=${isStatic ? '1' : '0'}&v=${ver}&s=${item.fileSize || 0}&b=${lsPreviewBust}&pv=2`;
+    }
+
+    function syncTogglePlumbobBtn() {
+      if (btnToggleSimOverlay) btnToggleSimOverlay.classList.toggle('active', simOverlayVisible);
+      if (togglePlumbobLabel) {
+        togglePlumbobLabel.textContent = simOverlayVisible
+          ? tt('loading_screens.btn_hide_plumbob', {}, 'Скрыть пламбоб')
+          : tt('loading_screens.btn_show_plumbob', {}, 'Показать пламбоб');
+      }
+    }
+
+    function applyPrevMaximizedState() {
+      if (!prevModal) return;
+      prevModal.classList.toggle('is-maximized', lsPrevMaximized);
+      if (btnPrevMaximize) btnPrevMaximize.classList.toggle('active', lsPrevMaximized);
+    }
+
+    function hideLsContextMenu() {
+      if (lsCtxMenu) lsCtxMenu.style.display = 'none';
+    }
+
+    function computeStateSignature(data) {
+      if (!data) return '';
+      const pick = (arr) => (Array.isArray(arr) ? arr.map(x => [
+        x.path, x.mtime, x.fileSize, x.isFavorite, x.canOptimize, x.hasCustomPlumbob, x.width, x.height
+      ]) : []);
+      return JSON.stringify([
+        data.libraryDir || '',
+        !!data.autoRotate,
+        !!data.autoRotateFavOnly,
+        !!data.hasConflict,
+        pick(data.activeScreens),
+        pick(data.libraryScreens),
+      ]);
+    }
+
+    function formatScanPhaseLabel(phase) {
+      if (phase === 'scanning_mods') return tt('loading_screens.loading_scanning_mods', {}, 'Поиск загрузочного экрана в папке Mods...');
+      if (phase === 'scanning_library') return tt('loading_screens.loading_scanning_lib', {}, 'Сканирование библиотеки загрузочных экранов...');
+      if (phase === 'inspecting') return tt('loading_screens.loading_inspecting', {}, 'Анализ файлов загрузочных экранов...');
+      return tt('loading_screens.loading_scanning', {}, 'Сканирование загрузочных экранов...');
+    }
+
+    function stopLoadingProgressPoll() {
+      if (lsProgressTimer !== null) {
+        clearInterval(lsProgressTimer);
+        lsProgressTimer = null;
+      }
+    }
+
+    function applyProgressUi(st) {
+      if (!loadingBarWrap) return;
+      const pct = Math.max(0, Math.min(100, Number(st && st.percent) || 0));
+      if (loadingStatusText) {
+        const base = formatScanPhaseLabel(st && st.phase);
+        const curF = st && st.currentFile ? ` — ${st.currentFile}` : '';
+        loadingStatusText.textContent = base + curF;
+      }
+      if (loadingCountText) {
+        const total = Number(st && st.total) || 0;
+        const proc = Number(st && st.processed) || 0;
+        loadingCountText.textContent = total > 0 ? `${proc} / ${total}` : '';
+      }
+      if (loadingPercentEl) loadingPercentEl.textContent = `${pct}%`;
+      if (loadingProgressFill) loadingProgressFill.style.width = `${pct}%`;
+    }
+
+    function showLoadingBar() {
+      stopLoadingProgressPoll();
+      if (!loadingBarWrap) return;
+      loadingBarWrap.style.display = 'flex';
+      applyProgressUi({ phase: 'scanning_mods', processed: 0, total: 0, percent: 6, currentFile: '' });
+      lsProgressTimer = setInterval(async () => {
+        try {
+          const pr = await fetch('/api/loading_screens/progress?t=' + Date.now());
+          if (!pr.ok) return;
+          const st = await pr.json();
+          if (st && st.success) {
+            applyProgressUi(st);
+          }
+        } catch (e) { }
+      }, 180);
+    }
+
+    function hideLoadingBar() {
+      stopLoadingProgressPoll();
+      if (!loadingBarWrap) return;
+      if (loadingProgressFill) loadingProgressFill.style.width = '100%';
+      if (loadingPercentEl) loadingPercentEl.textContent = '100%';
+      setTimeout(() => {
+        if (!lsFetchPromise && loadingBarWrap) {
+          loadingBarWrap.style.display = 'none';
+        }
+      }, 160);
+    }
+
+    function renderLoadingSkeletons() {
+      const waitTxt = tt('loading_screens.loading_scanning', {}, 'Сканирование загрузочных экранов...');
+      const hintTxt = tt('loading_screens.loading_wait_hint', {}, 'Первое сканирование кэшируется — последующие открытия будут мгновенными.');
+      if (activeContainer) {
+        activeContainer.innerHTML = `
+          <div class="ls-loading-placeholder">
+            <div style="font-weight:600;color:#38bdf8;">⏳ ${escapeHtml(waitTxt)}</div>
+            <div style="font-size:12px;opacity:0.85;">${escapeHtml(hintTxt)}</div>
+          </div>
+        `;
+      }
+      if (libGrid) {
+        libGrid.innerHTML = `<div class="ls-loading-skeleton-grid">${'<div class="ls-skeleton-card"></div>'.repeat(6)}</div>`;
+      }
+    }
+
+    async function fetchStatus(options = {}) {
+      const opts = (options && typeof options === 'object' && !options.target) ? options : {};
+      const force = !!opts.force;
+      const silent = !!opts.silent;
+
+      if (lsFetchPromise && !force) {
+        return lsFetchPromise;
+      }
+
+      const showBar = !silent || !lsHasLoaded || force;
+      if (!lsHasLoaded) {
+        renderLoadingSkeletons();
+      }
+      if (showBar) {
+        showLoadingBar();
+      }
+
+      const run = (async () => {
+        try {
+          const res = await fetch(`/api/loading_screens/status?force=${force ? '1' : '0'}&t=${Date.now()}`);
+          const data = await res.json();
+          if (data && data.success) {
+            const curLang = window.i18n ? window.i18n.getCurrentLanguage() : 'ru';
+            const newSig = computeStateSignature(data);
+            const changed = !lsHasLoaded || force || newSig !== lsLastSignature || curLang !== lsRenderedLang;
+            lsState = data;
+            lsHasLoaded = true;
+            lsLastSignature = newSig;
+            if (changed) {
+              renderAll();
+            }
+            if (data.libraryDirError && typeof showToast === 'function') {
+              showToast(localizeLsError(data.libraryDirError), 'warning');
+            }
+          }
+        } catch (e) {
+          if (typeof showToast === 'function') showToast(String(e), 'error');
+        } finally {
+          if (lsFetchPromise === run) {
+            lsFetchPromise = null;
+          }
+          if (showBar) {
+            hideLoadingBar();
+          }
+        }
+      })();
+
+      lsFetchPromise = run;
+      return run;
+    }
+
+    function renderAll() {
+      lsRenderedLang = window.i18n ? window.i18n.getCurrentLanguage() : 'ru';
+      // Folder bar
+      if (folderPathEl) {
+        folderPathEl.textContent = lsState.libraryDir || tt('loading_screens.folder_not_selected', {}, 'Папка не выбрана');
+        folderPathEl.title = lsState.libraryDir || '';
+      }
+      if (btnOpenFolder) {
+        btnOpenFolder.style.display = lsState.libraryDir ? '' : 'none';
+      }
+      if (chkAutoRotate) chkAutoRotate.checked = !!lsState.autoRotate;
+      if (chkAutoFavOnly) {
+        chkAutoFavOnly.checked = !!lsState.autoRotateFavOnly;
+        chkAutoFavOnly.disabled = !lsState.autoRotate;
+      }
+
+      // Conflict banner
+      const actives = Array.isArray(lsState.activeScreens) ? lsState.activeScreens : [];
+      if (conflictBanner) {
+        if (actives.length > 1) {
+          conflictBanner.style.display = 'flex';
+          conflictBanner.innerHTML = `
+            <div style="font-weight:700;">⚠️ ${escapeHtml(tt('loading_screens.conflict_title', { count: actives.length }, `Обнаружено несколько загрузочных экранов в Mods (${actives.length})!`))}</div>
+            <div style="font-size:12px;opacity:0.92;">${escapeHtml(tt('loading_screens.conflict_desc', {}, 'В игре должен быть установлен только 1 загрузочный экран. Оставьте нужный — остальные будут перенесены в библиотеку.'))}</div>
+            ${actives.map(a => `
+              <div class="ls-conflict-row">
+                <span style="font-family:monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(a.relPath || a.name)} (${escapeHtml(a.sizeFormatted)})</span>
+                <button type="button" class="tool-btn ls-keep-conflict-btn" data-path="${escapeHtml(a.path)}">✅ ${escapeHtml(tt('loading_screens.btn_keep_this', {}, 'Оставить этот'))}</button>
+              </div>
+            `).join('')}
+          `;
+          conflictBanner.querySelectorAll('.ls-keep-conflict-btn').forEach(btn => {
+            btn.addEventListener('click', () => resolveConflict(btn.dataset.path));
+          });
+        } else {
+          conflictBanner.style.display = 'none';
+          conflictBanner.innerHTML = '';
+        }
+      }
+
+      // Active section
+      if (activeCountBadge) activeCountBadge.textContent = String(actives.length);
+      if (activeContainer) {
+        if (actives.length === 0) {
+          activeContainer.innerHTML = `
+            <div class="ls-empty-box">
+              <div style="font-weight:600;margin-bottom:4px;">💎 ${escapeHtml(tt('loading_screens.active_empty_title', {}, 'Пользовательский загрузочный экран не установлен'))}</div>
+              <div style="font-size:12px;opacity:0.85;">${escapeHtml(tt('loading_screens.active_empty_hint', {}, 'Сейчас игра использует стандартный загрузочный экран The Sims 4. Выберите экран из библиотеки ниже или создайте свой.'))}</div>
+            </div>
+          `;
+        } else {
+          const cur = actives[0];
+          const resTxt = (cur.width && cur.height) ? `${cur.width}×${cur.height}` : '—';
+          const optChip = cur.canOptimize
+            ? `<button type="button" class="tool-btn" id="btnLsActiveOptimize">🧹 ${escapeHtml(tt('loading_screens.can_save_mb', { saved: cur.orphanedSizeFormatted }, `Можно сжать: ${cur.orphanedSizeFormatted}`))}</button>`
+            : '';
+          activeContainer.innerHTML = `
+            <div class="ls-active-card">
+              <div class="ls-active-thumb-wrap" id="lsActiveThumbWrap" title="${escapeHtml(tt('loading_screens.btn_preview', {}, 'Просмотр'))}">
+                <img src="${previewThumbUrl(cur, false)}" alt="${escapeHtml(cur.displayName)}">
+                ${cur.hasCustomPlumbob ? `<img class="ls-card-plumbob-preview" src="${plumbobPreviewUrl(cur, true)}" alt="">` : ''}
+              </div>
+              <div class="ls-active-info">
+                <div>
+                  <div class="ls-active-name">${escapeHtml(cur.displayName)}</div>
+                  <div class="ls-active-path">${escapeHtml(cur.relPath || cur.path)}</div>
+                </div>
+                <div class="ls-active-meta">
+                  <span>📐 ${resTxt}</span>
+                  <span>•</span>
+                  <span>💾 ${escapeHtml(cur.sizeFormatted)}</span>
+                  ${cur.hasCustomPlumbob ? `<span>• 💎 ${escapeHtml(tt('loading_screens.badge_custom_plumbob', {}, 'Кастомный пламбоб'))}</span>` : ''}
+                  ${cur.isFavorite ? '<span>• ⭐</span>' : ''}
+                </div>
+                <div class="ls-active-actions">
+                  <button type="button" class="btn-primary" id="btnLsActivePreview">${escapeHtml(tt('loading_screens.btn_preview', {}, 'Просмотр'))}</button>
+                  ${optChip}
+                  <button type="button" class="tool-btn" id="btnLsActiveReveal">📂 ${escapeHtml(tt('loading_screens.btn_open_folder', {}, 'Открыть в папке'))}</button>
+                  <button type="button" class="tool-btn" id="btnLsActiveDeactivate">↩️ ${escapeHtml(tt('loading_screens.btn_deactivate', {}, 'Убрать из Mods'))}</button>
+                </div>
+              </div>
+            </div>
+          `;
+          const activeCardEl = activeContainer.querySelector('.ls-active-card');
+          const thumbW = document.getElementById('lsActiveThumbWrap');
+          const btnPrev = document.getElementById('btnLsActivePreview');
+          const btnOpt = document.getElementById('btnLsActiveOptimize');
+          const btnRev = document.getElementById('btnLsActiveReveal');
+          const btnDeact = document.getElementById('btnLsActiveDeactivate');
+          if (thumbW) thumbW.addEventListener('click', () => openPreview(cur));
+          if (btnPrev) btnPrev.addEventListener('click', () => openPreview(cur));
+          if (btnOpt) btnOpt.addEventListener('click', () => optimizeItem(cur));
+          if (btnRev) btnRev.addEventListener('click', () => revealItem(cur.path));
+          if (btnDeact) btnDeact.addEventListener('click', () => deactivateItem(cur.path));
+          if (activeCardEl) {
+            activeCardEl.addEventListener('contextmenu', (e) => showLsContextMenu(e, cur));
+          }
+        }
+      }
+
+      // Library section
+      const libs = Array.isArray(lsState.libraryScreens) ? lsState.libraryScreens : [];
+      if (libCountBadge) libCountBadge.textContent = String(libs.length);
+      if (btnRandom) btnRandom.disabled = libs.length === 0 || !lsState.libraryDir;
+
+      if (libGrid) {
+        if (!lsState.libraryDir) {
+          libGrid.innerHTML = `<div class="ls-empty-box" style="grid-column:1/-1;">${escapeHtml(tt('loading_screens.library_empty_no_dir', {}, 'Укажите отдельную папку (вне папки Mods), где хранятся ваши загрузочные экраны.'))}</div>`;
+          return;
+        }
+        let filtered = libs;
+        if (activeFilter === 'favorites') {
+          filtered = filtered.filter(x => x.isFavorite);
+        } else if (activeFilter === 'optimizable') {
+          filtered = filtered.filter(x => x.canOptimize);
+        }
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          filtered = filtered.filter(x =>
+            (x.displayName || '').toLowerCase().includes(q) ||
+            (x.name || '').toLowerCase().includes(q)
+          );
+        }
+        if (filtered.length === 0) {
+          libGrid.innerHTML = `<div class="ls-empty-box" style="grid-column:1/-1;">${escapeHtml(tt('loading_screens.library_empty', {}, 'В выбранной папке не найдено файлов загрузочных экранов (.package).'))}</div>`;
+          return;
+        }
+
+        libGrid.innerHTML = filtered.map((item, i) => {
+          const resTxt = (item.width && item.height) ? `${item.width}×${item.height}` : '—';
+          return `
+            <div class="ls-card" data-idx="${i}">
+              <div class="ls-card-thumb">
+                <img src="${previewThumbUrl(item, false)}" loading="lazy" alt="${escapeHtml(item.displayName)}">
+                ${item.hasCustomPlumbob ? `<img class="ls-card-plumbob-preview" src="${plumbobPreviewUrl(item, true)}" loading="lazy" alt="" title="${escapeHtml(tt('loading_screens.badge_custom_plumbob', {}, 'Кастомный пламбоб'))}">` : ''}
+                <button type="button" class="ls-card-fav ${item.isFavorite ? 'is-fav' : ''}" data-fav-name="${escapeHtml(item.name)}" title="${escapeHtml(tt('loading_screens.btn_fav', {}, 'В избранное'))}">${item.isFavorite ? '⭐' : '☆'}</button>
+                ${item.canOptimize ? `<span class="ls-card-opt-badge">🧹 ${escapeHtml(tt('loading_screens.badge_can_compress', { saved: item.orphanedSizeFormatted }, `Можно сжать: ${item.orphanedSizeFormatted}`))}</span>` : ''}
+              </div>
+              <div class="ls-card-body">
+                <div class="ls-card-title" title="${escapeHtml(item.name)}">${escapeHtml(item.displayName)}</div>
+                <div class="ls-card-meta">
+                  <span>${resTxt}${item.hasCustomPlumbob ? ' • 💎' : ''}</span>
+                  <span>${escapeHtml(item.sizeFormatted)}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        libGrid.querySelectorAll('.ls-card').forEach(cardEl => {
+          const idx = Number(cardEl.dataset.idx);
+          const item = filtered[idx];
+          if (!item) return;
+          cardEl.addEventListener('click', (e) => {
+            if (e.target.closest('.ls-card-fav')) return;
+            openPreview(item);
+          });
+          cardEl.addEventListener('contextmenu', (e) => showLsContextMenu(e, item));
+          const favBtn = cardEl.querySelector('.ls-card-fav');
+          if (favBtn) {
+            favBtn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              await toggleFavorite(item.name);
+            });
+          }
+        });
+      }
+    }
+
+    function syncPreviewLangLabels(item) {
+      if (!item) return;
+      if (prevStatusPill) {
+        prevStatusPill.className = 'ls-status-pill' + (item.isActive ? ' is-active' : '');
+        prevStatusPill.textContent = item.isActive
+          ? tt('loading_screens.badge_active', {}, 'В Mods')
+          : tt('loading_screens.badge_library', {}, 'Библиотека');
+      }
+      const resTxt = (item.width && item.height) ? `${item.width}×${item.height}` : '—';
+      const hasCustomPb = Boolean(item.hasCustomPlumbob);
+      if (prevMeta) {
+        prevMeta.textContent = `${item.name} • ${resTxt} • ${item.sizeFormatted}` +
+          (hasCustomPb ? ` • 💎 ${tt('loading_screens.badge_custom_plumbob', {}, 'Кастомный пламбоб')}` : '') +
+          (item.canOptimize ? ` (${tt('loading_screens.can_save_mb', { saved: item.orphanedSizeFormatted }, `Можно сжать: ${item.orphanedSizeFormatted}`)})` : '');
+      }
+    }
+
+    function openPreview(item) {
+      if (!item || !prevModal) return;
+      previewItem = item;
+      applyPrevMaximizedState();
+      if (prevTitle) prevTitle.textContent = item.displayName || item.name;
+      const hasCustomPb = Boolean(item.hasCustomPlumbob);
+      syncPreviewLangLabels(item);
+      if (btnPrevActivate) btnPrevActivate.style.display = item.isActive ? 'none' : '';
+      if (btnPrevDeactivate) btnPrevDeactivate.style.display = item.isActive ? '' : 'none';
+      if (btnPrevOptimize) btnPrevOptimize.style.display = item.canOptimize ? '' : 'none';
+      if (btnPrevFav) {
+        btnPrevFav.textContent = item.isFavorite ? '⭐' : '☆';
+        btnPrevFav.classList.toggle('active', !!item.isFavorite);
+      }
+
+      simOverlayVisible = true;
+      if (hasCustomPb) {
+        if (customPlumbobImg) {
+          customPlumbobImg.src = plumbobPreviewUrl(item, false);
+          customPlumbobImg.style.display = 'block';
+        }
+        if (defaultPlumbobEl) defaultPlumbobEl.style.display = 'none';
+      } else {
+        if (customPlumbobImg) {
+          customPlumbobImg.style.display = 'none';
+          customPlumbobImg.removeAttribute('src');
+        }
+        if (defaultPlumbobEl) defaultPlumbobEl.style.display = '';
+      }
+      if (simOverlay) simOverlay.style.display = simOverlayVisible ? 'flex' : 'none';
+      syncTogglePlumbobBtn();
+
+      if (prevStage) {
+        const iw = Number(item.width) || 0;
+        const ih = Number(item.height) || 0;
+        const ratio = (iw > 0 && ih > 0) ? (iw / ih) : (16 / 9);
+        prevStage.style.aspectRatio = (ratio >= 1.2 && ratio <= 3.6) ? `${iw} / ${ih}` : '16 / 9';
+      }
+      if (prevLoader) prevLoader.style.display = 'flex';
+      if (prevImg) {
+        prevImg.onload = () => { if (prevLoader) prevLoader.style.display = 'none'; };
+        prevImg.onerror = () => { if (prevLoader) prevLoader.style.display = 'none'; };
+        prevImg.removeAttribute('src');
+        prevImg.src = previewThumbUrl(item, true);
+      }
+      openModalEl(prevModal);
+    }
+
+    async function selectLibraryFolder(rawOpts = {}) {
+      const opts = (rawOpts && typeof rawOpts === 'object' && !('isTrusted' in rawOpts)) ? rawOpts : {};
+      try {
+        const res = await fetch('/api/select_folder?kind=loading_screens');
+        const data = await res.json();
+        if (!data || data.canceled || !data.path) return { canceled: true };
+        const setRes = await fetch('/api/loading_screens/set_dir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: data.path }),
+        });
+        const setData = await setRes.json();
+        if (!setData || !setData.success) {
+          const errMsg = localizeLsError(setData && setData.error);
+          if (!opts.suppressToast && typeof showToast === 'function') showToast(errMsg, 'error');
+          return { ok: false, error: errMsg };
+        }
+        await fetchStatus();
+        return { ok: true, path: setData.path || data.path };
+      } catch (e) {
+        const errMsg = String(e);
+        if (!opts.suppressToast && typeof showToast === 'function') showToast(errMsg, 'error');
+        return { ok: false, error: errMsg };
+      }
+    }
+
+    let needFolderResolver = null;
+    function closeNeedFolderModal(result) {
+      if (lsNeedFolderModal) closeModalEl(lsNeedFolderModal);
+      if (needFolderResolver) {
+        const resolve = needFolderResolver;
+        needFolderResolver = null;
+        resolve(!!result);
+      }
+    }
+
+    async function promptLibraryFolderWithWarning() {
+      if (lsState.libraryDir) return true;
+      if (!lsNeedFolderModal) {
+        await selectLibraryFolder();
+        return !!lsState.libraryDir;
+      }
+      if (needFolderResolver) closeNeedFolderModal(false);
+      if (lsNeedFolderErr) {
+        lsNeedFolderErr.style.display = 'none';
+        lsNeedFolderErr.textContent = '';
+      }
+      openModalEl(lsNeedFolderModal);
+      return new Promise((resolve) => {
+        needFolderResolver = resolve;
+      });
+    }
+
+    let needGameDirResolver = null;
+    function closeNeedGameDirModal(result) {
+      if (lsNeedGameDirModal) closeModalEl(lsNeedGameDirModal);
+      if (needGameDirResolver) {
+        const resolve = needGameDirResolver;
+        needGameDirResolver = null;
+        resolve(!!result);
+      }
+    }
+
+    async function promptGameDirForTemplate() {
+      if (!lsNeedGameDirModal) return false;
+      if (needGameDirResolver) closeNeedGameDirModal(false);
+      if (lsNeedGameDirErr) {
+        lsNeedGameDirErr.style.display = 'none';
+        lsNeedGameDirErr.textContent = '';
+      }
+      openModalEl(lsNeedGameDirModal);
+      return new Promise((resolve) => {
+        needGameDirResolver = resolve;
+      });
+    }
+
+    async function activateItem(item) {
+      if (!item) return;
+      if (!lsState.libraryDir) {
+        const picked = await promptLibraryFolderWithWarning();
+        if (!picked || !lsState.libraryDir) return;
+      }
+      try {
+        const res = await fetch('/api/loading_screens/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: item.path, dialogTitle: tt('loading_screens.save_png_dialog_title', {}, 'Save image as PNG') }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        closeModalEl(prevModal);
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.activated_toast', { name: item.displayName || item.name }, `Основной загрузочный экран установлен: ${item.displayName}`), 'success');
+        }
+        await fetchStatus({ silent: true });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      }
+    }
+
+    async function deactivateItem(path) {
+      if (!lsState.libraryDir) {
+        const picked = await promptLibraryFolderWithWarning();
+        if (!picked || !lsState.libraryDir) return;
+      }
+      try {
+        const res = await fetch('/api/loading_screens/deactivate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        closeModalEl(prevModal);
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.deactivated_toast', {}, 'Загрузочный экран перенесён в библиотеку'), 'success');
+        }
+        await fetchStatus({ silent: true });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      }
+    }
+
+    async function resolveConflict(keepPath) {
+      if (!lsState.libraryDir) {
+        const picked = await promptLibraryFolderWithWarning();
+        if (!picked || !lsState.libraryDir) return;
+      }
+      try {
+        const res = await fetch('/api/loading_screens/resolve_conflicts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keepPath }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.conflict_resolved_toast', {}, 'Конфликт устранён'), 'success');
+        }
+        await fetchStatus({ silent: true });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      }
+    }
+
+    async function activateRandom() {
+      if (!lsState.libraryDir) {
+        const picked = await promptLibraryFolderWithWarning();
+        if (!picked || !lsState.libraryDir) return;
+      }
+      try {
+        const res = await fetch('/api/loading_screens/random', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'warning');
+          return;
+        }
+        const ch = data.chosen || {};
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.activated_toast', { name: ch.displayName || ch.name || '' }, `Установлен: ${ch.displayName}`), 'success');
+        }
+        await fetchStatus({ silent: true });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      }
+    }
+
+    async function toggleFavorite(name) {
+      if (!name) return;
+      try {
+        await fetch('/api/loading_screens/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ toggleFavoriteName: name }),
+        });
+        await fetchStatus({ silent: true });
+        if (previewItem && previewItem.name === name) {
+          const all = [...(lsState.activeScreens || []), ...(lsState.libraryScreens || [])];
+          const updated = all.find(x => x.name === name);
+          if (updated) openPreview(updated);
+        }
+      } catch (e) { }
+    }
+
+    async function saveItemPngAs(item) {
+      if (!item) return;
+      try {
+        const res = await fetch('/api/loading_screens/save_png_as', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: item.path, dialogTitle: tt('loading_screens.save_png_dialog_title', {}, 'Save image as PNG') }),
+        });
+        const data = await res.json();
+        if (data && data.canceled) return;
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.export_png_saved_toast', { path: data.destPath || '' }, `Изображение сохранено: ${data.destPath || ''}`), 'success');
+        }
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      }
+    }
+
+    function optimizeItem(item) {
+      if (!item || !lsOptModal) return;
+      pendingOptItem = item;
+      if (lsOptFileName) lsOptFileName.textContent = item.name || item.displayName || '';
+      if (lsOptSavingsInfo) {
+        lsOptSavingsInfo.textContent = tt(
+          'loading_screens.opt_modal_summary',
+          { count: item.orphanedCount || 0, saved: item.orphanedSizeFormatted || '0 B' },
+          `Неиспользуемых изображений: ${item.orphanedCount || 0} • Можно сжать: ${item.orphanedSizeFormatted || '0 B'}`
+        );
+      }
+      openModalEl(lsOptModal);
+    }
+
+    async function executeOptimize() {
+      const item = pendingOptItem;
+      if (!item) return;
+      if (btnLsOptConfirm) btnLsOptConfirm.disabled = true;
+      if (btnPrevOptimize) btnPrevOptimize.disabled = true;
+      try {
+        const res = await fetch('/api/loading_screens/optimize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: item.path, dialogTitle: tt('loading_screens.save_png_dialog_title', {}, 'Save image as PNG') }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        closeModalEl(lsOptModal);
+        pendingOptItem = null;
+        lsPreviewBust++;
+        const savedStr = formatFileSize ? formatFileSize(data.savedBytes || 0) : `${data.savedBytes} B`;
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.optimized_toast', { count: data.removedImages || 0, saved: savedStr }, `Сэкономлено: ${savedStr}`), 'success');
+        }
+        await fetchStatus({ force: true, silent: true });
+        if (previewItem && prevModal && prevModal.classList.contains('active')) {
+          const all = [...(lsState.activeScreens || []), ...(lsState.libraryScreens || [])];
+          const updated = all.find(x => x.path === item.path);
+          if (updated) openPreview(updated);
+        }
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      } finally {
+        if (btnLsOptConfirm) btnLsOptConfirm.disabled = false;
+        if (btnPrevOptimize) btnPrevOptimize.disabled = false;
+      }
+    }
+
+    async function revealItem(path) {
+      if (!path) return;
+      try {
+        await fetch('/api/loading_screens/reveal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path }),
+        });
+      } catch (e) { }
+    }
+
+    function renameItem(item) {
+      if (!item || !lsRenameModal) return;
+      pendingRenameItem = item;
+      if (lsRenameInput) {
+        lsRenameInput.value = item.displayName || '';
+        setTimeout(() => { lsRenameInput.focus(); lsRenameInput.select(); }, 30);
+      }
+      openModalEl(lsRenameModal);
+    }
+
+    async function executeRename() {
+      const item = pendingRenameItem;
+      const newName = lsRenameInput ? lsRenameInput.value.trim() : '';
+      if (!item || !newName) return;
+      if (btnLsRenameSave) btnLsRenameSave.disabled = true;
+      try {
+        const res = await fetch('/api/loading_screens/rename', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: item.path, newName }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        closeModalEl(lsRenameModal);
+        pendingRenameItem = null;
+        lsPreviewBust++;
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.renamed_toast', { name: data.name }, `Переименовано в ${data.name}`), 'success');
+        }
+        await fetchStatus({ force: true, silent: true });
+        if (prevModal && prevModal.classList.contains('active')) {
+          const all = [...(lsState.activeScreens || []), ...(lsState.libraryScreens || [])];
+          const updated = all.find(x => x.path === data.path);
+          if (updated) openPreview(updated);
+        }
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      } finally {
+        if (btnLsRenameSave) btnLsRenameSave.disabled = false;
+      }
+    }
+
+    function deleteItem(item) {
+      if (!item || !lsDeleteModal) return;
+      pendingDeleteItem = item;
+      if (lsDeleteHeading) {
+        lsDeleteHeading.textContent = tt('loading_screens.delete_confirm', { name: item.name }, `Переместить загрузочный экран "${item.name}" в корзину?`);
+      }
+      openModalEl(lsDeleteModal);
+    }
+
+    async function executeDelete() {
+      const item = pendingDeleteItem;
+      if (!item) return;
+      if (btnLsDeleteConfirm) btnLsDeleteConfirm.disabled = true;
+      try {
+        const res = await fetch('/api/loading_screens/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: item.path, dialogTitle: tt('loading_screens.save_png_dialog_title', {}, 'Save image as PNG') }),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (typeof showToast === 'function') showToast(localizeLsError(data && data.error), 'error');
+          return;
+        }
+        closeModalEl(lsDeleteModal);
+        pendingDeleteItem = null;
+        closeModalEl(prevModal);
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.deleted_toast', {}, 'Файл перемещён в корзину'), 'success');
+        }
+        await fetchStatus({ force: true, silent: true });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      } finally {
+        if (btnLsDeleteConfirm) btnLsDeleteConfirm.disabled = false;
+      }
+    }
+
+    function showLsContextMenu(e, item) {
+      if (!lsCtxMenu || !item) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const favLabel = item.isFavorite
+        ? tt('loading_screens.ctx_remove_fav', {}, 'Убрать из избранного')
+        : tt('loading_screens.ctx_add_fav', {}, 'Добавить в избранное');
+      const rows = [];
+      if (!item.isActive) {
+        rows.push(`<div class="context-menu-item" data-act="activate" style="font-weight: 600;">⚡ ${escapeHtml(tt('loading_screens.ctx_set_active', {}, 'Установить как основной'))}</div>`);
+      }
+      rows.push(
+        `<div class="context-menu-item" data-act="fav" style="font-weight: 600;">${item.isFavorite ? '🤍' : '⭐'} ${escapeHtml(favLabel)}</div>`,
+        `<div class="context-menu-divider"></div>`,
+        `<div class="context-menu-item" data-act="reveal">📂 ${escapeHtml(tt('loading_screens.btn_open_folder', {}, 'Открыть в папке'))}</div>`
+      );
+      if (item.canOptimize) {
+        rows.push(`<div class="context-menu-item" data-act="optimize">🧹 ${escapeHtml(tt('loading_screens.btn_optimize', {}, 'Оптимизировать'))} (${escapeHtml(item.orphanedSizeFormatted || '')})</div>`);
+      }
+      rows.push(`<div class="context-menu-item" data-act="save_png">💾 ${escapeHtml(tt('loading_screens.ctx_save_png', {}, 'Сохранить в PNG'))}</div>`);
+      rows.push(`<div class="context-menu-item" data-act="rename">✏️ ${escapeHtml(tt('loading_screens.btn_rename', {}, 'Переименовать'))}</div>`);
+      rows.push(`<div class="context-menu-divider"></div>`);
+      rows.push(`<div class="context-menu-item danger" data-act="delete">🗑️ ${escapeHtml(tt('loading_screens.btn_delete', {}, 'Удалить в корзину'))}</div>`);
+
+      lsCtxMenu.innerHTML = rows.join('');
+      lsCtxMenu.style.display = 'block';
+      const mw = lsCtxMenu.offsetWidth || 220;
+      const mh = lsCtxMenu.offsetHeight || 220;
+      const x = Math.min(e.clientX, window.innerWidth - mw - 10);
+      const y = Math.min(e.clientY, window.innerHeight - mh - 10);
+      lsCtxMenu.style.left = `${Math.max(8, x)}px`;
+      lsCtxMenu.style.top = `${Math.max(8, y)}px`;
+
+      lsCtxMenu.querySelectorAll('.context-menu-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const act = el.dataset.act;
+          hideLsContextMenu();
+          if (act === 'activate') activateItem(item);
+          else if (act === 'fav') toggleFavorite(item.name);
+          else if (act === 'reveal') revealItem(item.path);
+          else if (act === 'optimize') optimizeItem(item);
+          else if (act === 'save_png') saveItemPngAs(item);
+          else if (act === 'rename') renameItem(item);
+          else if (act === 'delete') deleteItem(item);
+        });
+      });
+    }
+
+    // ---------------------------------------------------------
+    // Creator Plumbob Live Preview & 3D Renderer
+    // ---------------------------------------------------------
+    function parseHexRgb(hexStr) {
+      let s = String(hexStr || '').trim().replace(/^#/, '');
+      if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+      if (s.length !== 6) return [56, 189, 248];
+      const r = parseInt(s.slice(0, 2), 16);
+      const g = parseInt(s.slice(2, 4), 16);
+      const b = parseInt(s.slice(4, 6), 16);
+      return (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) ? [r, g, b] : [56, 189, 248];
+    }
+
+    function drawCreator3dPlumbobFrame(ts) {
+      if (!creatorPlumbobCanvas) return;
+      const ctx = creatorPlumbobCanvas.getContext('2d');
+      const w = creatorPlumbobCanvas.width;
+      const h = creatorPlumbobCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const [br, bg, bb] = parseHexRgb(creatorPbColor);
+      const sc = Math.max(0.35, Math.min(1.0, creatorPbScale || 1.0));
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const sx = w * 0.80 * sc;
+      const sy = h * 0.41 * sc;
+      const tilt = 9 * Math.PI / 180;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+      const rad = 0.43;
+
+      const ang0 = ((ts || 0) * 0.0012) % (Math.PI * 2);
+      const cosA = Math.cos(ang0);
+      const sinA = Math.sin(ang0);
+
+      const rotPt = (px, py, pz) => {
+        const rx = px * cosA - pz * sinA;
+        const rz = px * sinA + pz * cosA;
+        return [rx, py * cosT - rz * sinT, py * sinT + rz * cosT];
+      };
+      const proj = (p) => {
+        const persp = 3.8 / (3.8 - p[2]);
+        return [cx + p[0] * sx * persp, cy - p[1] * sy * persp];
+      };
+
+      const topV = rotPt(0, 1, 0);
+      const botV = rotPt(0, -1, 0);
+      const ring = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3;
+        ring.push(rotPt(rad * Math.cos(a), 0, rad * Math.sin(a)));
+      }
+
+      const norm3 = (v) => {
+        const l = Math.hypot(v[0], v[1], v[2]) || 1;
+        return [v[0] / l, v[1] / l, v[2] / l];
+      };
+      const l1 = norm3([-0.46, 0.54, 0.70]);
+      const l2 = norm3([0.58, -0.30, 0.45]);
+      const h1 = norm3([l1[0], l1[1], l1[2] + 1]);
+
+      const tris = [];
+      for (let k = 0; k < 6; k++) {
+        const v0 = ring[k];
+        const v1 = ring[(k + 1) % 6];
+        const pairs = [[topV, v1, v0], [botV, v0, v1]];
+        for (const tri of pairs) {
+          const e1 = [tri[1][0] - tri[0][0], tri[1][1] - tri[0][1], tri[1][2] - tri[0][2]];
+          const e2 = [tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]];
+          let n = norm3([
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+          ]);
+          const cent = [
+            (tri[0][0] + tri[1][0] + tri[2][0]) / 3,
+            (tri[0][1] + tri[1][1] + tri[2][1]) / 3,
+            (tri[0][2] + tri[1][2] + tri[2][2]) / 3,
+          ];
+          if (n[0] * cent[0] + n[1] * cent[1] + n[2] * cent[2] < 0) n = [-n[0], -n[1], -n[2]];
+          if (n[2] <= -0.04) continue;
+          const d1 = Math.max(0, n[0] * l1[0] + n[1] * l1[1] + n[2] * l1[2]);
+          const d2 = Math.max(0, n[0] * l2[0] + n[1] * l2[1] + n[2] * l2[2]);
+          const spec = Math.pow(Math.max(0, n[0] * h1[0] + n[1] * h1[1] + n[2] * h1[2]), 18) * 0.42;
+          const shade = 0.40 + 0.68 * d1 + 0.28 * d2;
+          const cr = Math.min(255, Math.max(0, Math.round(br * shade + 255 * spec)));
+          const cg = Math.min(255, Math.max(0, Math.round(bg * shade + 255 * spec)));
+          const cb = Math.min(255, Math.max(0, Math.round(bb * shade + 255 * spec)));
+          tris.push({ z: cent[2], tri, col: `rgb(${cr},${cg},${cb})` });
+        }
+      }
+      tris.sort((a, b) => a.z - b.z);
+
+      ctx.save();
+      if (creatorPbGlow) {
+        const gr = Math.min(255, Math.round(br * 0.8 + 55));
+        const gg = Math.min(255, Math.round(bg * 0.8 + 55));
+        const gb = Math.min(255, Math.round(bb * 0.8 + 55));
+        ctx.shadowColor = `rgba(${gr},${gg},${gb},0.85)`;
+        ctx.shadowBlur = 16;
+      }
+      const er = Math.min(255, Math.round(br * 0.65 + 95));
+      const eg = Math.min(255, Math.round(bg * 0.65 + 95));
+      const eb = Math.min(255, Math.round(bb * 0.65 + 95));
+      ctx.strokeStyle = `rgba(${er},${eg},${eb},0.55)`;
+      ctx.lineWidth = 1;
+      for (const item of tris) {
+        const p0 = proj(item.tri[0]);
+        const p1 = proj(item.tri[1]);
+        const p2 = proj(item.tri[2]);
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.closePath();
+        ctx.fillStyle = item.col;
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function stopCreatorPbAnimation() {
+      if (creatorPbRafId !== null) {
+        cancelAnimationFrame(creatorPbRafId);
+        creatorPbRafId = null;
+      }
+    }
+
+    function drawCreatorGifPlumbobFrame(ts) {
+      if (!creatorPlumbobCanvas || !creatorPbGifFrames.length) return;
+      const ctx = creatorPlumbobCanvas.getContext('2d');
+      const w = creatorPlumbobCanvas.width;
+      const h = creatorPlumbobCanvas.height;
+
+      if (!creatorPbGifLastTs) {
+        creatorPbGifLastTs = ts || performance.now();
+      } else if (ts) {
+        const dt = Math.max(0, Math.min(200, ts - creatorPbGifLastTs));
+        creatorPbGifLastTs = ts;
+        creatorPbGifAccumMs += dt;
+        const spd = Math.max(0.25, Math.min(3.0, creatorPbSpeed || 1.0));
+        const curDur = (creatorPbGifFrames[creatorPbGifFrameIdx]?.durationMs || 100) / spd;
+        const stepDur = Math.max(16, curDur);
+        if (creatorPbGifAccumMs >= stepDur) {
+          creatorPbGifAccumMs = creatorPbGifAccumMs % stepDur;
+          creatorPbGifFrameIdx = (creatorPbGifFrameIdx + 1) % creatorPbGifFrames.length;
+        }
+      }
+
+      ctx.clearRect(0, 0, w, h);
+      const fr = creatorPbGifFrames[creatorPbGifFrameIdx];
+      if (!fr || !fr.img || !fr.img.naturalWidth) return;
+      const iw = fr.img.naturalWidth;
+      const ih = fr.img.naturalHeight;
+      const sc = Math.max(0.4, Math.min(1.0, creatorPbScale || 1.0));
+      const fitScale = Math.min((w * 0.84 * sc) / iw, (h * 0.84 * sc) / ih);
+      const dw = iw * fitScale;
+      const dh = ih * fitScale;
+      ctx.drawImage(fr.img, (w - dw) * 0.5, (h - dh) * 0.5, dw, dh);
+    }
+
+    function startCreatorPbAnimation() {
+      stopCreatorPbAnimation();
+      const isColorAnim = creatorPbMode === 'color';
+      const isGifAnim = creatorPbMode === 'image' && creatorPbIsAnimated && creatorPbGifFrames.length > 0;
+      const shouldRun = (
+        creatorModal &&
+        creatorModal.classList.contains('active') &&
+        creatorSimOverlay &&
+        creatorSimOverlay.style.display !== 'none' &&
+        (isColorAnim || isGifAnim)
+      );
+      if (!shouldRun) return;
+      creatorPbGifLastTs = 0;
+      const tick = (ts) => {
+        const stillColor = creatorPbMode === 'color';
+        const stillGif = creatorPbMode === 'image' && creatorPbIsAnimated && creatorPbGifFrames.length > 0;
+        if (!creatorModal || !creatorModal.classList.contains('active') || (!stillColor && !stillGif)) {
+          creatorPbRafId = null;
+          return;
+        }
+        if (stillColor) drawCreator3dPlumbobFrame(ts);
+        else drawCreatorGifPlumbobFrame(ts);
+        creatorPbRafId = requestAnimationFrame(tick);
+      };
+      creatorPbRafId = requestAnimationFrame(tick);
+    }
+
+    async function refreshCreatorPbGifPreview() {
+      if (!creatorPbImageDataUrl) return;
+      const reqId = ++creatorPbGifReqId;
+      try {
+        const res = await fetch('/api/loading_screens/process_plumbob_gif', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: creatorPbImageDataUrl,
+            removeBg: !!creatorPbRemoveBg,
+            removeBgAll: !!creatorPbRemoveBgAll,
+            bgTolerance: creatorPbBgTol,
+          }),
+        });
+        const data = await res.json();
+        if (reqId !== creatorPbGifReqId) return;
+        if (!data || !data.success) return;
+
+        creatorPbIsAnimated = !!data.isAnimated;
+        creatorPbHasSolidBg = !!data.hasSolidBg;
+        creatorPbDetectedBgColor = data.detectedBgColor || '';
+        if (!creatorPbHasSolidBg) creatorPbRemoveBg = false;
+
+        const rawFrames = Array.isArray(data.frames) ? data.frames : [];
+        if (creatorPbIsAnimated && rawFrames.length > 1) {
+          const loaded = await Promise.all(rawFrames.map((f) => new Promise((resolve) => {
+            const im = new Image();
+            im.onload = () => resolve({ img: im, durationMs: Number(f.durationMs) || 100 });
+            im.onerror = () => resolve(null);
+            im.src = f.dataUrl;
+          })));
+          if (reqId !== creatorPbGifReqId) return;
+          creatorPbGifFrames = loaded.filter(Boolean);
+          if (creatorPbGifFrameIdx >= creatorPbGifFrames.length) creatorPbGifFrameIdx = 0;
+        } else {
+          creatorPbGifFrames = [];
+        }
+        updateCreatorPlumbobUI();
+      } catch (e) {
+        // Fallback: remain on raw <img> preview
+      }
+    }
+
+    function updateCreatorTipColorUI() {
+      const col = creatorTipColor || '#ffffff';
+      if (creatorTipSwatches) {
+        creatorTipSwatches.forEach(sw => {
+          sw.classList.toggle('active', (sw.dataset.color || '').toLowerCase() === col.toLowerCase());
+        });
+      }
+      if (creatorTipColorInput && creatorTipColorInput.value.toLowerCase() !== col.toLowerCase()) {
+        creatorTipColorInput.value = col;
+      }
+      const [tr, tg, tb] = parseHexRgb(col);
+      const lum = (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255;
+      const tipShadow = lum < 0.35
+        ? '0 1px 4px rgba(255, 255, 255, 0.72)'
+        : '0 1px 4px rgba(0, 0, 0, 0.9)';
+      const lblShadow = lum < 0.35
+        ? '0 2px 6px rgba(255, 255, 255, 0.7)'
+        : '0 2px 6px rgba(0, 0, 0, 0.85)';
+      if (creatorSimTipText) {
+        creatorSimTipText.style.color = col;
+        creatorSimTipText.style.textShadow = tipShadow;
+      }
+      if (creatorSimLoadingLabel) {
+        creatorSimLoadingLabel.style.color = col;
+        creatorSimLoadingLabel.style.textShadow = lblShadow;
+      }
+    }
+
+    function updateCreatorPlumbobUI() {
+      creatorPbModeBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.pbMode === creatorPbMode);
+      });
+      if (creatorPbColorPanel) creatorPbColorPanel.style.display = creatorPbMode === 'color' ? 'flex' : 'none';
+      if (creatorPbImagePanel) creatorPbImagePanel.style.display = creatorPbMode === 'image' ? 'flex' : 'none';
+      if (creatorPbScaleWrap) creatorPbScaleWrap.style.display = creatorPbMode === 'hidden' ? 'none' : 'flex';
+      if (creatorPbHiddenHint) creatorPbHiddenHint.style.display = creatorPbMode === 'hidden' ? 'block' : 'none';
+
+      if (creatorPbSwatches) {
+        creatorPbSwatches.forEach(sw => {
+          sw.classList.toggle('active', (sw.dataset.color || '').toLowerCase() === creatorPbColor.toLowerCase());
+        });
+      }
+      if (creatorPbStaticAnimWrap) {
+        creatorPbStaticAnimWrap.style.display = creatorPbIsAnimated ? 'none' : 'flex';
+      }
+      if (creatorPbAnimSelect) {
+        creatorPbAnimSelect.disabled = creatorPbIsAnimated;
+      }
+      if (creatorPbGifControls) {
+        creatorPbGifControls.style.display = creatorPbIsAnimated ? 'flex' : 'none';
+      }
+      if (creatorPbRemoveBgWrap) {
+        creatorPbRemoveBgWrap.style.display = (creatorPbIsAnimated && creatorPbHasSolidBg) ? 'flex' : 'none';
+      }
+      if (btnCreatorPbRemoveBg) {
+        btnCreatorPbRemoveBg.classList.toggle('active', !!creatorPbRemoveBg);
+      }
+      if (creatorPbRemoveBgLabel) {
+        creatorPbRemoveBgLabel.textContent = creatorPbRemoveBg
+          ? tt('loading_screens.creator_pb_bg_removed', {}, '✅ Фон вырезан')
+          : tt('loading_screens.creator_pb_remove_bg', {}, '✂️ Вырезать фон');
+      }
+      if (creatorPbBgSwatch) {
+        creatorPbBgSwatch.style.display = creatorPbDetectedBgColor ? 'inline-block' : 'none';
+        if (creatorPbDetectedBgColor) creatorPbBgSwatch.style.background = creatorPbDetectedBgColor;
+      }
+      if (creatorPbBgTolWrap) {
+        creatorPbBgTolWrap.style.display = (creatorPbIsAnimated && creatorPbHasSolidBg && creatorPbRemoveBg) ? 'flex' : 'none';
+      }
+
+      // Live stage overlay preview elements
+      if (creatorSimDefaultPlumbob) {
+        creatorSimDefaultPlumbob.style.display = 'none';
+      }
+      const useGifCanvas = creatorPbMode === 'image' && creatorPbIsAnimated && creatorPbGifFrames.length > 0;
+      const canvasBoxScale = Math.max(1.0, Math.min(2.2, creatorPbScale || 1.0));
+      const canvasTransform = canvasBoxScale > 1.001 ? `scale(${canvasBoxScale})` : '';
+      if (creatorPlumbobCanvas) {
+        if (creatorPbMode === 'color') {
+          creatorPlumbobCanvas.style.display = 'block';
+          creatorPlumbobCanvas.style.filter = '';
+          creatorPlumbobCanvas.style.transform = canvasTransform;
+        } else if (useGifCanvas) {
+          creatorPlumbobCanvas.style.display = 'block';
+          creatorPlumbobCanvas.style.transform = canvasTransform;
+          creatorPlumbobCanvas.style.filter = creatorPbImgGlow
+            ? 'drop-shadow(0 0 10px rgba(255,255,255,0.85))'
+            : 'drop-shadow(0 3px 8px rgba(0,0,0,0.45))';
+        } else {
+          creatorPlumbobCanvas.style.display = 'none';
+          creatorPlumbobCanvas.style.filter = '';
+          creatorPlumbobCanvas.style.transform = '';
+        }
+      }
+      if (creatorPlumbobImg) {
+        if (creatorPbMode === 'image' && creatorPbImageDataUrl && !useGifCanvas) {
+          if (creatorPlumbobImg.getAttribute('src') !== creatorPbImageDataUrl) {
+            creatorPlumbobImg.src = creatorPbImageDataUrl;
+          }
+          creatorPlumbobImg.style.display = 'block';
+          creatorPlumbobImg.style.setProperty('--pb-scale', String(creatorPbScale));
+          creatorPlumbobImg.style.filter = creatorPbImgGlow
+            ? 'drop-shadow(0 0 10px rgba(255,255,255,0.85))'
+            : 'drop-shadow(0 3px 8px rgba(0,0,0,0.45))';
+          creatorPlumbobImg.classList.remove('ls-pb-anim-spin', 'ls-pb-anim-pulse', 'ls-pb-anim-rotate', 'ls-pb-anim-static');
+          const cls = creatorPbIsAnimated ? 'ls-pb-anim-static' : `ls-pb-anim-${creatorPbAnim || 'spin'}`;
+          creatorPlumbobImg.classList.add(cls);
+        } else {
+          creatorPlumbobImg.style.display = 'none';
+        }
+      }
+
+      if (creatorPbMode === 'color' || useGifCanvas) startCreatorPbAnimation();
+      else stopCreatorPbAnimation();
+    }
+
+    function loadCreatorPlumbobFile(file) {
+      if (!file || !file.type || !file.type.startsWith('image/')) return;
+      const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name || '');
+      const isMaybeAnim = isGif || file.type === 'image/webp' || /\.webp$/i.test(file.name || '');
+      const reader = new FileReader();
+      reader.onload = () => {
+        creatorPbImageDataUrl = String(reader.result || '');
+        creatorPbIsAnimated = isGif;
+        creatorPbHasSolidBg = false;
+        creatorPbDetectedBgColor = '';
+        creatorPbRemoveBg = false;
+        creatorPbRemoveBgAll = false;
+        creatorPbGifFrames = [];
+        creatorPbGifFrameIdx = 0;
+        creatorPbGifLastTs = 0;
+        creatorPbGifAccumMs = 0;
+        creatorPbSpeed = 1.0;
+        creatorPbBgTol = 36;
+        if (creatorPbSpeedSlider) creatorPbSpeedSlider.value = '100';
+        if (creatorPbSpeedVal) creatorPbSpeedVal.textContent = '100%';
+        if (creatorPbBgTolSlider) creatorPbBgTolSlider.value = '36';
+        if (creatorPbBgTolVal) creatorPbBgTolVal.textContent = '36';
+        if (chkCreatorPbRemoveBgAll) chkCreatorPbRemoveBgAll.checked = false;
+
+        if (creatorPbFileName) {
+          creatorPbFileName.textContent = isGif
+            ? `${file.name} (${tt('loading_screens.creator_pb_anim_gif', {}, 'GIF')})`
+            : file.name;
+          creatorPbFileName.title = file.name;
+        }
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+        if (isMaybeAnim) {
+          refreshCreatorPbGifPreview();
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // ---------------------------------------------------------
+    // Creator Canvas Rendering & Interaction
+    // ---------------------------------------------------------
+    function parseCreatorResolution() {
+      const raw = creatorRes ? String(creatorRes.value || '1920x1080') : '1920x1080';
+      const m = raw.match(/^(\d+)x(\d+)$/i);
+      if (!m) return { w: 1920, h: 1080 };
+      const w = Math.max(320, Number(m[1]) || 1920);
+      const h = Math.max(180, Number(m[2]) || 1080);
+      return { w, h };
+    }
+
+    function updateCreatorStageAspect() {
+      const { w, h } = parseCreatorResolution();
+      if (creatorDropZone) {
+        creatorDropZone.style.aspectRatio = `${w} / ${h}`;
+      }
+      if (creatorCanvas) {
+        const baseH = 540;
+        const targetCw = Math.max(320, Math.round((w / h) * baseH));
+        if (creatorCanvas.width !== targetCw || creatorCanvas.height !== baseH) {
+          creatorCanvas.width = targetCw;
+          creatorCanvas.height = baseH;
+        }
+      }
+    }
+
+    function renderCreatorCanvas() {
+      if (!creatorCanvas) return;
+      const ctx = creatorCanvas.getContext('2d');
+      const cw = creatorCanvas.width;
+      const ch = creatorCanvas.height;
+      ctx.fillStyle = '#080b13';
+      ctx.fillRect(0, 0, cw, ch);
+      if (!creatorImage || !creatorImage.naturalWidth) return;
+
+      const iw = creatorImage.naturalWidth;
+      const ih = creatorImage.naturalHeight;
+      const fit = creatorFitSelect ? creatorFitSelect.value : 'cover';
+      const zoom = creatorZoom ? (Number(creatorZoom.value) / 100.0) : 1.0;
+
+      if (fit === 'contain_blur') {
+        const bgScale = Math.max(cw / iw, ch / ih);
+        const bw = iw * bgScale;
+        const bh = ih * bgScale;
+        ctx.save();
+        ctx.filter = 'blur(18px) brightness(0.68)';
+        ctx.drawImage(creatorImage, (cw - bw) / 2, (ch - bh) / 2, bw, bh);
+        ctx.restore();
+
+        const fgScale = Math.min(cw / iw, ch / ih) * zoom;
+        const fw = iw * fgScale;
+        const fh = ih * fgScale;
+        const px = (cw - fw) / 2 + creatorOffsetX * Math.max(0, (cw - fw) * 0.5);
+        const py = (ch - fh) / 2 + creatorOffsetY * Math.max(0, (ch - fh) * 0.5);
+        ctx.drawImage(creatorImage, px, py, fw, fh);
+      } else {
+        const scale = Math.max(cw / iw, ch / ih) * zoom;
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const slackX = Math.max(0, dw - cw);
+        const slackY = Math.max(0, dh - ch);
+        const dx = -(slackX * 0.5 - creatorOffsetX * slackX * 0.5);
+        const dy = -(slackY * 0.5 - creatorOffsetY * slackY * 0.5);
+        ctx.drawImage(creatorImage, dx, dy, dw, dh);
+      }
+
+      const darken = creatorDarken ? (Number(creatorDarken.value) / 100.0) : 0;
+      if (darken > 0) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${darken})`;
+        ctx.fillRect(0, 0, cw, ch);
+      }
+
+      const gradVal = creatorGradient ? (Number(creatorGradient.value) / 100.0) : 0;
+      if (gradVal > 0) {
+        const gh = ch * 0.36;
+        const grad = ctx.createLinearGradient(0, ch - gh, 0, ch);
+        grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        grad.addColorStop(1, `rgba(0, 0, 0, ${gradVal})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, ch - gh, cw, gh);
+      }
+    }
+
+    function loadCreatorFile(file) {
+      if (!file || !file.type || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        creatorImageDataUrl = String(reader.result || '');
+        creatorMediaRelPath = '';
+        const img = new Image();
+        img.onload = () => {
+          creatorImage = img;
+          creatorOffsetX = 0;
+          creatorOffsetY = 0;
+          if (creatorZoom) creatorZoom.value = '100';
+          if (creatorZoomVal) creatorZoomVal.textContent = '100%';
+          if (creatorEmpty) creatorEmpty.style.display = 'none';
+          if (creatorNameInput && !creatorNameInput.value.trim()) {
+            const base = (file.name || 'Custom_LoadingScreen').replace(/\.[^.]+$/, '');
+            creatorNameInput.value = `LoadingScreen_${base}`;
+          }
+          renderCreatorCanvas();
+        };
+        img.src = creatorImageDataUrl;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function openCreator(mediaItem = null) {
+      if (!creatorModal) return;
+      creatorImage = null;
+      creatorImageDataUrl = '';
+      creatorMediaRelPath = '';
+      creatorOffsetX = 0;
+      creatorOffsetY = 0;
+      if (creatorZoom) creatorZoom.value = '100';
+      if (creatorZoomVal) creatorZoomVal.textContent = '100%';
+      if (creatorDarken) creatorDarken.value = '0';
+      if (creatorDarkenVal) creatorDarkenVal.textContent = '0%';
+      if (creatorGradient) creatorGradient.value = '25';
+      if (creatorGradientVal) creatorGradientVal.textContent = '25%';
+      if (creatorEmpty) creatorEmpty.style.display = 'flex';
+      if (creatorNameInput) creatorNameInput.value = '';
+      if (chkCreatorSimOverlay) chkCreatorSimOverlay.checked = false;
+      if (creatorSimOverlay) creatorSimOverlay.style.display = 'none';
+
+      // Reset Plumbob customization state
+      creatorPbMode = 'color';
+      creatorPbColor = '#2ecc40';
+      creatorPbGlow = true;
+      creatorPbImgGlow = false;
+      creatorPbGifReqId++;
+      creatorPbImageDataUrl = '';
+      creatorPbIsAnimated = false;
+      creatorPbAnim = 'spin';
+      creatorPbScale = 1.0;
+      creatorPbSpeed = 1.0;
+      creatorPbHasSolidBg = false;
+      creatorPbDetectedBgColor = '';
+      creatorPbRemoveBg = false;
+      creatorPbRemoveBgAll = false;
+      creatorPbBgTol = 36;
+      creatorTipColor = '#ffffff';
+      creatorPbGifFrames = [];
+      creatorPbGifFrameIdx = 0;
+      creatorPbGifLastTs = 0;
+      creatorPbGifAccumMs = 0;
+      if (creatorPbSpeedSlider) creatorPbSpeedSlider.value = '100';
+      if (creatorPbSpeedVal) creatorPbSpeedVal.textContent = '100%';
+      if (creatorPbBgTolSlider) creatorPbBgTolSlider.value = '36';
+      if (creatorPbBgTolVal) creatorPbBgTolVal.textContent = '36';
+      if (chkCreatorPbRemoveBgAll) chkCreatorPbRemoveBgAll.checked = false;
+      if (creatorPbColorInput) creatorPbColorInput.value = creatorPbColor;
+      updateCreatorTipColorUI();
+      if (chkCreatorPbGlow) chkCreatorPbGlow.checked = true;
+      if (chkCreatorPbImgGlow) chkCreatorPbImgGlow.checked = false;
+      if (creatorPbFileName) creatorPbFileName.textContent = '';
+      if (creatorPbAnimSelect) {
+        creatorPbAnimSelect.value = 'spin';
+        creatorPbAnimSelect.disabled = false;
+      }
+      if (creatorPbScaleSlider) creatorPbScaleSlider.value = '100';
+      if (creatorPbScaleVal) creatorPbScaleVal.textContent = '100%';
+      if (creatorPlumbobImg) creatorPlumbobImg.removeAttribute('src');
+      updateCreatorPlumbobUI();
+
+      if (creatorRes) {
+        try {
+          const savedRes = localStorage.getItem('zs_sims4_ls_creator_res');
+          if (savedRes && Array.from(creatorRes.options).some(o => o.value === savedRes)) {
+            creatorRes.value = savedRes;
+          }
+        } catch (e) { }
+      }
+      updateCreatorStageAspect();
+      renderCreatorCanvas();
+
+      if (mediaItem && mediaItem.relPath) {
+        creatorMediaRelPath = mediaItem.relPath;
+        const base = (mediaItem.name || 'Screenshot').replace(/\.[^.]+$/, '');
+        if (creatorNameInput) creatorNameInput.value = `LoadingScreen_${base}`;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          creatorImage = img;
+          if (creatorEmpty) creatorEmpty.style.display = 'none';
+          renderCreatorCanvas();
+        };
+        img.src = `/api/media/file?path=${encodeURIComponent(mediaItem.relPath)}&v=${Math.floor(mediaItem.mtime || Date.now())}`;
+      }
+      openModalEl(creatorModal);
+      updateCreatorPlumbobUI();
+    }
+
+    async function submitCreator(installNow, isRetry = false) {
+      if (creatorBusy) return;
+      if (!creatorImage || (!creatorImageDataUrl && !creatorMediaRelPath)) {
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.creator_need_image', {}, 'Сначала выберите или перетащите картинку.'), 'warning');
+        }
+        return;
+      }
+      if (creatorPbMode === 'image' && !creatorPbImageDataUrl) {
+        if (typeof showToast === 'function') {
+          showToast(tt('loading_screens.creator_pb_need_image', {}, 'Сначала выберите картинку или GIF для кастомного Пламбоба.'), 'warning');
+        }
+        return;
+      }
+      if (!lsState.libraryDir) {
+        const picked = await promptLibraryFolderWithWarning();
+        if (!picked || !lsState.libraryDir) return;
+      }
+      creatorBusy = true;
+      const activeBtn = installNow ? btnCreatorSaveInstall : btnCreatorSaveLib;
+      const origHtml = activeBtn ? activeBtn.innerHTML : '';
+      if (activeBtn) {
+        activeBtn.disabled = true;
+        activeBtn.textContent = tt('loading_screens.creating_status', {}, 'Сборка .package...');
+      }
+      try {
+        const payload = {
+          name: (creatorNameInput ? creatorNameInput.value.trim() : '') || 'Custom_LoadingScreen',
+          resolution: creatorRes ? creatorRes.value : '1920x1080',
+          fitMode: creatorFitSelect ? creatorFitSelect.value : 'cover',
+          zoom: creatorZoom ? Number(creatorZoom.value) / 100.0 : 1.0,
+          offsetX: creatorOffsetX,
+          offsetY: creatorOffsetY,
+          darken: creatorDarken ? Number(creatorDarken.value) / 100.0 : 0.0,
+          bottomGradient: creatorGradient ? Number(creatorGradient.value) / 100.0 : 0.25,
+          qualityMode: 'lossless',
+          installNow: !!installNow,
+          plumbobMode: creatorPbMode,
+          plumbobColor: creatorPbColor,
+          plumbobGlow: creatorPbMode === 'image' ? creatorPbImgGlow : creatorPbGlow,
+          plumbobAnim: creatorPbAnim,
+          plumbobScale: creatorPbScale,
+          plumbobSpeed: creatorPbSpeed,
+          plumbobRemoveBg: !!(creatorPbIsAnimated && creatorPbHasSolidBg && creatorPbRemoveBg),
+          plumbobRemoveBgAll: !!(creatorPbIsAnimated && creatorPbHasSolidBg && creatorPbRemoveBg && creatorPbRemoveBgAll),
+          plumbobBgTolerance: creatorPbBgTol,
+          tipColor: creatorTipColor || '#ffffff',
+        };
+        if (creatorPbMode === 'image' && creatorPbImageDataUrl) {
+          payload.plumbobImageBase64 = creatorPbImageDataUrl;
+        }
+        const openedFromMedia = !!creatorMediaRelPath;
+        if (creatorMediaRelPath) payload.mediaRelPath = creatorMediaRelPath;
+        else payload.imageBase64 = creatorImageDataUrl;
+
+        const res = await fetch('/api/loading_screens/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          if (data && data.needGameDir && !isRetry && lsNeedGameDirModal) {
+            creatorBusy = false;
+            if (activeBtn) {
+              activeBtn.disabled = false;
+              activeBtn.innerHTML = origHtml;
+            }
+            const pickedGame = await promptGameDirForTemplate();
+            if (pickedGame) {
+              return await submitCreator(installNow, true);
+            }
+            return;
+          }
+          if (typeof showToast === 'function') showToast((data && data.error) || 'Error', 'error');
+          return;
+        }
+        closeModalEl(creatorModal);
+        if (typeof showToast === 'function') {
+          const msgKey = data.installed ? 'loading_screens.created_installed_toast' : 'loading_screens.created_saved_toast';
+          showToast(tt(msgKey, { name: data.name }, `Готово: ${data.name}`), 'success');
+        }
+        if (openedFromMedia || !modal.classList.contains('active')) {
+          if (typeof window.closeMediaLightbox === 'function') window.closeMediaLightbox();
+          openModalEl(modal);
+        }
+        await fetchStatus({ force: true, silent: lsHasLoaded });
+      } catch (e) {
+        if (typeof showToast === 'function') showToast(String(e), 'error');
+      } finally {
+        creatorBusy = false;
+        if (activeBtn) {
+          activeBtn.disabled = false;
+          activeBtn.innerHTML = origHtml;
+        }
+      }
+    }
+
+    // Event bindings
+    if (btnClose) btnClose.addEventListener('click', () => closeModalEl(modal));
+    if (btnRefresh) btnRefresh.addEventListener('click', () => fetchStatus({ force: true }));
+    if (btnSelectFolder) btnSelectFolder.addEventListener('click', selectLibraryFolder);
+    if (btnOpenFolder) btnOpenFolder.addEventListener('click', () => revealItem(lsState.libraryDir));
+    if (btnRandom) btnRandom.addEventListener('click', activateRandom);
+    if (btnOpenCreator) btnOpenCreator.addEventListener('click', () => openCreator(null));
+
+    if (chkAutoRotate) {
+      chkAutoRotate.addEventListener('change', async () => {
+        await fetch('/api/loading_screens/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ autoRotate: chkAutoRotate.checked }),
+        });
+        await fetchStatus({ silent: true });
+      });
+    }
+    if (chkAutoFavOnly) {
+      chkAutoFavOnly.addEventListener('change', async () => {
+        await fetch('/api/loading_screens/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ autoRotateFavOnly: chkAutoFavOnly.checked }),
+        });
+        await fetchStatus({ silent: true });
+      });
+    }
+
+    filterPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        filterPills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        activeFilter = pill.dataset.lsFilter || 'all';
+        renderAll();
+      });
+    });
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        searchQuery = (searchInput.value || '').trim();
+        renderAll();
+      });
+    }
+
+    // Preview bindings
+    if (btnClosePrev) btnClosePrev.addEventListener('click', () => closeModalEl(prevModal));
+    if (btnPrevMaximize) {
+      btnPrevMaximize.addEventListener('click', () => {
+        lsPrevMaximized = !lsPrevMaximized;
+        localStorage.setItem('zs_sims4_ls_prev_maximized', lsPrevMaximized ? '1' : '0');
+        applyPrevMaximizedState();
+      });
+    }
+    if (btnToggleSimOverlay) {
+      btnToggleSimOverlay.addEventListener('click', () => {
+        simOverlayVisible = !simOverlayVisible;
+        if (simOverlay) simOverlay.style.display = simOverlayVisible ? 'flex' : 'none';
+        syncTogglePlumbobBtn();
+      });
+    }
+    if (btnPrevActivate) btnPrevActivate.addEventListener('click', () => activateItem(previewItem));
+    if (btnPrevDeactivate) btnPrevDeactivate.addEventListener('click', () => deactivateItem(previewItem && previewItem.path));
+    if (btnPrevFav) btnPrevFav.addEventListener('click', () => previewItem && toggleFavorite(previewItem.name));
+    if (btnPrevOptimize) btnPrevOptimize.addEventListener('click', () => optimizeItem(previewItem));
+    if (btnPrevExportPng) {
+      btnPrevExportPng.addEventListener('click', () => {
+        if (!previewItem) return;
+        saveItemPngAs(previewItem);
+      });
+    }
+    if (btnPrevRename) btnPrevRename.addEventListener('click', () => renameItem(previewItem));
+    if (btnPrevReveal) btnPrevReveal.addEventListener('click', () => previewItem && revealItem(previewItem.path));
+    if (btnPrevDelete) btnPrevDelete.addEventListener('click', () => deleteItem(previewItem));
+
+    // Optimize / Rename / Delete sub-modals & Context Menu bindings
+    if (btnLsOptClose) btnLsOptClose.addEventListener('click', () => closeModalEl(lsOptModal));
+    if (btnLsOptCancel) btnLsOptCancel.addEventListener('click', () => closeModalEl(lsOptModal));
+    if (btnLsOptConfirm) btnLsOptConfirm.addEventListener('click', executeOptimize);
+
+    if (btnLsRenameClose) btnLsRenameClose.addEventListener('click', () => closeModalEl(lsRenameModal));
+    if (btnLsRenameCancel) btnLsRenameCancel.addEventListener('click', () => closeModalEl(lsRenameModal));
+    if (btnLsRenameSave) btnLsRenameSave.addEventListener('click', executeRename);
+    if (lsRenameInput) {
+      lsRenameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          executeRename();
+        }
+      });
+    }
+
+    if (btnLsDeleteClose) btnLsDeleteClose.addEventListener('click', () => closeModalEl(lsDeleteModal));
+    if (btnLsDeleteCancel) btnLsDeleteCancel.addEventListener('click', () => closeModalEl(lsDeleteModal));
+    if (btnLsDeleteConfirm) btnLsDeleteConfirm.addEventListener('click', executeDelete);
+
+    if (btnLsNeedFolderClose) btnLsNeedFolderClose.addEventListener('click', () => closeNeedFolderModal(false));
+    if (btnLsNeedFolderCancel) btnLsNeedFolderCancel.addEventListener('click', () => closeNeedFolderModal(false));
+    if (btnLsNeedFolderChoose) {
+      btnLsNeedFolderChoose.addEventListener('click', async () => {
+        btnLsNeedFolderChoose.disabled = true;
+        try {
+          if (lsNeedFolderErr) {
+            lsNeedFolderErr.style.display = 'none';
+            lsNeedFolderErr.textContent = '';
+          }
+          const r = await selectLibraryFolder({ suppressToast: true });
+          if (r && r.ok && lsState.libraryDir) {
+            closeNeedFolderModal(true);
+          } else if (r && r.error && lsNeedFolderErr) {
+            lsNeedFolderErr.textContent = r.error;
+            lsNeedFolderErr.style.display = '';
+          }
+        } finally {
+          btnLsNeedFolderChoose.disabled = false;
+        }
+      });
+    }
+
+    if (btnLsNeedGameDirClose) btnLsNeedGameDirClose.addEventListener('click', () => closeNeedGameDirModal(false));
+    if (btnLsNeedGameDirCancel) btnLsNeedGameDirCancel.addEventListener('click', () => closeNeedGameDirModal(false));
+    if (btnLsNeedGameDirChoose) {
+      btnLsNeedGameDirChoose.addEventListener('click', async () => {
+        btnLsNeedGameDirChoose.disabled = true;
+        try {
+          if (lsNeedGameDirErr) {
+            lsNeedGameDirErr.style.display = 'none';
+            lsNeedGameDirErr.textContent = '';
+          }
+          const selRes = await fetch('/api/select_folder?kind=game');
+          const selData = await selRes.json();
+          if (!selData || selData.canceled || !selData.path) return;
+
+          const setRes = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gameDir: selData.path }),
+          });
+          const setData = await setRes.json();
+          if (!setData || !setData.success) {
+            if (lsNeedGameDirErr) {
+              lsNeedGameDirErr.textContent = localizeLsError(setData && setData.error);
+              lsNeedGameDirErr.style.display = '';
+            }
+            return;
+          }
+          const settingsGameInput = document.getElementById('settingsGameDir');
+          if (settingsGameInput && setData.gameDir) {
+            settingsGameInput.value = setData.gameDir;
+          }
+          closeNeedGameDirModal(true);
+        } catch (e) {
+          if (lsNeedGameDirErr) {
+            lsNeedGameDirErr.textContent = String(e);
+            lsNeedGameDirErr.style.display = '';
+          }
+        } finally {
+          btnLsNeedGameDirChoose.disabled = false;
+        }
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (lsCtxMenu && lsCtxMenu.style.display !== 'none' && !lsCtxMenu.contains(e.target)) {
+        hideLsContextMenu();
+      }
+    });
+    if (lsModalBody) {
+      lsModalBody.addEventListener('scroll', hideLsContextMenu, { passive: true });
+    }
+
+    // Creator bindings
+    if (btnCloseCreator) btnCloseCreator.addEventListener('click', () => closeModalEl(creatorModal));
+    if (creatorEmpty && creatorFileInput) creatorEmpty.addEventListener('click', () => creatorFileInput.click());
+    if (btnCreatorChooseFile && creatorFileInput) btnCreatorChooseFile.addEventListener('click', () => creatorFileInput.click());
+    if (creatorFileInput) {
+      creatorFileInput.addEventListener('change', () => {
+        if (creatorFileInput.files && creatorFileInput.files[0]) {
+          loadCreatorFile(creatorFileInput.files[0]);
+          creatorFileInput.value = '';
+        }
+      });
+    }
+    if (creatorDropZone) {
+      creatorDropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        creatorDropZone.classList.add('is-dragover');
+      });
+      creatorDropZone.addEventListener('dragleave', () => creatorDropZone.classList.remove('is-dragover'));
+      creatorDropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        creatorDropZone.classList.remove('is-dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadCreatorFile(e.dataTransfer.files[0]);
+        }
+      });
+      creatorDropZone.addEventListener('mousedown', (e) => {
+        if (!creatorImage || e.button !== 0 || (e.target && e.target.closest('.ls-creator-empty'))) return;
+        creatorDragging = true;
+        creatorDragStartX = e.clientX;
+        creatorDragStartY = e.clientY;
+        creatorDragOrigX = creatorOffsetX;
+        creatorDragOrigY = creatorOffsetY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!creatorDragging) return;
+        const dx = (e.clientX - creatorDragStartX) / 220.0;
+        const dy = (e.clientY - creatorDragStartY) / 140.0;
+        creatorOffsetX = Math.max(-1, Math.min(1, creatorDragOrigX + dx));
+        creatorOffsetY = Math.max(-1, Math.min(1, creatorDragOrigY + dy));
+        renderCreatorCanvas();
+      });
+      window.addEventListener('mouseup', () => { creatorDragging = false; });
+    }
+    if (btnCreatorCenter) {
+      btnCreatorCenter.addEventListener('click', () => {
+        creatorOffsetX = 0;
+        creatorOffsetY = 0;
+        renderCreatorCanvas();
+      });
+    }
+    if (chkCreatorSimOverlay) {
+      chkCreatorSimOverlay.addEventListener('change', () => {
+        if (creatorSimOverlay) creatorSimOverlay.style.display = chkCreatorSimOverlay.checked ? 'flex' : 'none';
+        if (chkCreatorSimOverlay.checked && (creatorPbMode === 'color' || (creatorPbMode === 'image' && creatorPbIsAnimated && creatorPbGifFrames.length > 0))) {
+          startCreatorPbAnimation();
+        } else {
+          stopCreatorPbAnimation();
+        }
+      });
+    }
+
+    // Creator Plumbob event bindings
+    creatorPbModeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        creatorPbMode = btn.dataset.pbMode || 'color';
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+      });
+    });
+    creatorPbSwatches.forEach(sw => {
+      sw.addEventListener('click', () => {
+        creatorPbColor = sw.dataset.color || '#2ecc40';
+        if (creatorPbColorInput) creatorPbColorInput.value = creatorPbColor;
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+      });
+    });
+    if (creatorPbColorInput) {
+      creatorPbColorInput.addEventListener('input', () => {
+        creatorPbColor = creatorPbColorInput.value || '#2ecc40';
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+      });
+    }
+    if (chkCreatorPbGlow) {
+      chkCreatorPbGlow.addEventListener('change', () => {
+        creatorPbGlow = chkCreatorPbGlow.checked;
+      });
+    }
+    if (chkCreatorPbImgGlow) {
+      chkCreatorPbImgGlow.addEventListener('change', () => {
+        creatorPbImgGlow = chkCreatorPbImgGlow.checked;
+        updateCreatorPlumbobUI();
+      });
+    }
+    if (btnCreatorPbChoose && creatorPbFile) {
+      btnCreatorPbChoose.addEventListener('click', () => creatorPbFile.click());
+    }
+    if (creatorPbFile) {
+      creatorPbFile.addEventListener('change', () => {
+        if (creatorPbFile.files && creatorPbFile.files[0]) {
+          loadCreatorPlumbobFile(creatorPbFile.files[0]);
+          creatorPbFile.value = '';
+        }
+      });
+    }
+    if (creatorPbAnimSelect) {
+      creatorPbAnimSelect.addEventListener('change', () => {
+        creatorPbAnim = creatorPbAnimSelect.value || 'spin';
+        updateCreatorPlumbobUI();
+      });
+    }
+    if (creatorPbScaleSlider) {
+      creatorPbScaleSlider.addEventListener('input', () => {
+        const pct = Number(creatorPbScaleSlider.value) || 100;
+        creatorPbScale = pct / 100.0;
+        if (creatorPbScaleVal) creatorPbScaleVal.textContent = `${pct}%`;
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+      });
+    }
+    if (creatorPbSpeedSlider) {
+      creatorPbSpeedSlider.addEventListener('input', () => {
+        const pct = Number(creatorPbSpeedSlider.value) || 100;
+        creatorPbSpeed = pct / 100.0;
+        if (creatorPbSpeedVal) creatorPbSpeedVal.textContent = `${pct}%`;
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+      });
+    }
+    if (btnCreatorPbRemoveBg) {
+      btnCreatorPbRemoveBg.addEventListener('click', () => {
+        creatorPbRemoveBg = !creatorPbRemoveBg;
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorPlumbobUI();
+        refreshCreatorPbGifPreview();
+      });
+    }
+    if (creatorPbBgTolSlider) {
+      creatorPbBgTolSlider.addEventListener('input', () => {
+        const val = Number(creatorPbBgTolSlider.value) || 36;
+        creatorPbBgTol = val;
+        if (creatorPbBgTolVal) creatorPbBgTolVal.textContent = String(val);
+        if (creatorPbBgTolTimer) clearTimeout(creatorPbBgTolTimer);
+        creatorPbBgTolTimer = setTimeout(() => {
+          creatorPbBgTolTimer = null;
+          if (creatorPbRemoveBg) refreshCreatorPbGifPreview();
+        }, 120);
+      });
+    }
+    if (chkCreatorPbRemoveBgAll) {
+      chkCreatorPbRemoveBgAll.addEventListener('change', () => {
+        creatorPbRemoveBgAll = chkCreatorPbRemoveBgAll.checked;
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        if (creatorPbRemoveBg) refreshCreatorPbGifPreview();
+      });
+    }
+    creatorTipSwatches.forEach(sw => {
+      sw.addEventListener('click', () => {
+        creatorTipColor = sw.dataset.color || '#ffffff';
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorTipColorUI();
+      });
+    });
+    if (creatorTipColorInput) {
+      creatorTipColorInput.addEventListener('input', () => {
+        creatorTipColor = creatorTipColorInput.value || '#ffffff';
+        if (chkCreatorSimOverlay && creatorSimOverlay && !chkCreatorSimOverlay.checked) {
+          chkCreatorSimOverlay.checked = true;
+          creatorSimOverlay.style.display = 'flex';
+        }
+        updateCreatorTipColorUI();
+      });
+    }
+    if (creatorFitSelect) creatorFitSelect.addEventListener('change', renderCreatorCanvas);
+    if (creatorRes) {
+      creatorRes.addEventListener('change', () => {
+        try { localStorage.setItem('zs_sims4_ls_creator_res', creatorRes.value); } catch (e) { }
+        updateCreatorStageAspect();
+        renderCreatorCanvas();
+      });
+    }
+    if (creatorZoom) {
+      creatorZoom.addEventListener('input', () => {
+        if (creatorZoomVal) creatorZoomVal.textContent = `${creatorZoom.value}%`;
+        renderCreatorCanvas();
+      });
+    }
+    if (creatorDarken) {
+      creatorDarken.addEventListener('input', () => {
+        if (creatorDarkenVal) creatorDarkenVal.textContent = `${creatorDarken.value}%`;
+        renderCreatorCanvas();
+      });
+    }
+    if (creatorGradient) {
+      creatorGradient.addEventListener('input', () => {
+        if (creatorGradientVal) creatorGradientVal.textContent = `${creatorGradient.value}%`;
+        renderCreatorCanvas();
+      });
+    }
+    if (btnCreatorSaveLib) btnCreatorSaveLib.addEventListener('click', () => submitCreator(false));
+    if (btnCreatorSaveInstall) btnCreatorSaveInstall.addEventListener('click', () => submitCreator(true));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (lsCtxMenu && lsCtxMenu.style.display !== 'none') hideLsContextMenu();
+      else if (lsNeedGameDirModal && lsNeedGameDirModal.classList.contains('active')) closeNeedGameDirModal(false);
+      else if (lsNeedFolderModal && lsNeedFolderModal.classList.contains('active')) closeNeedFolderModal(false);
+      else if (lsOptModal && lsOptModal.classList.contains('active')) closeModalEl(lsOptModal);
+      else if (lsRenameModal && lsRenameModal.classList.contains('active')) closeModalEl(lsRenameModal);
+      else if (lsDeleteModal && lsDeleteModal.classList.contains('active')) closeModalEl(lsDeleteModal);
+      else if (creatorModal && creatorModal.classList.contains('active')) closeModalEl(creatorModal);
+      else if (prevModal && prevModal.classList.contains('active')) closeModalEl(prevModal);
+      else if (modal.classList.contains('active')) closeModalEl(modal);
+    });
+
+    window.openLoadingScreensModal = async () => {
+      openModalEl(modal);
+      await fetchStatus({ silent: lsHasLoaded });
+    };
+    window.addEventListener('zs:language-changed', () => {
+      if (lsHasLoaded) {
+        renderAll();
+      } else if (lsFetchPromise) {
+        renderLoadingSkeletons();
+      }
+      syncTogglePlumbobBtn();
+      updateCreatorPlumbobUI();
+      if (creatorPbFileName && creatorPbFileName.title && creatorPbIsAnimated) {
+        creatorPbFileName.textContent = `${creatorPbFileName.title} (${tt('loading_screens.creator_pb_anim_gif', {}, 'GIF')})`;
+      }
+      if (previewItem && prevModal && prevModal.classList.contains('active')) {
+        syncPreviewLangLabels(previewItem);
+      }
+      if (pendingOptItem && lsOptModal && lsOptModal.classList.contains('active') && lsOptSavingsInfo) {
+        lsOptSavingsInfo.textContent = tt(
+          'loading_screens.opt_modal_summary',
+          { count: pendingOptItem.orphanedCount || 0, saved: pendingOptItem.orphanedSizeFormatted || '0 B' },
+          `Неиспользуемых изображений: ${pendingOptItem.orphanedCount || 0} • Можно сжать: ${pendingOptItem.orphanedSizeFormatted || '0 B'}`
+        );
+      }
+      if (pendingDeleteItem && lsDeleteModal && lsDeleteModal.classList.contains('active') && lsDeleteHeading) {
+        lsDeleteHeading.textContent = tt('loading_screens.delete_confirm', { name: pendingDeleteItem.name }, `Переместить загрузочный экран "${pendingDeleteItem.name}" в корзину?`);
+      }
+    });
+    window.refreshLoadingScreensModal = async () => {
+      if (modal.classList.contains('active')) {
+        await fetchStatus({ silent: lsHasLoaded });
+      }
+    };
+    window.openLoadingScreenCreatorFromMedia = async (mediaItem) => {
+      openCreator(mediaItem);
+      if (!lsState.libraryDir) {
+        await fetchStatus();
+      }
+    };
+  }
+
   initCasMetaEditor();
   initObjectMetaEditor();
   initStblEditorEvents();
   initCreateMergePack();
   initMediaViewer();
+  initLoadingScreenManager();
   initActionHistory();
 });
 

@@ -935,6 +935,10 @@
   }
 
   function closeDropdownMenu() {
+    if (typeof window._closeHeaderDropdownMenu === 'function') {
+      window._closeHeaderDropdownMenu();
+      return;
+    }
     if (headerDropdownMenu) {
       headerDropdownMenu.style.display = 'none';
     }
@@ -6577,29 +6581,31 @@
   // =========================================================================
 
   function initEvents() {
-    if (mainMenuBtn) {
-      mainMenuBtn.addEventListener('click', (e) => toggleDropdownMenu(e, mainMenuBtn));
-    }
+    if (!window._headerDropdownMenuBound) {
+      if (mainMenuBtn) {
+        mainMenuBtn.addEventListener('click', (e) => toggleDropdownMenu(e, mainMenuBtn));
+      }
 
-    if (brandLogoBtn) {
-      brandLogoBtn.addEventListener('click', (e) => toggleDropdownMenu(e, brandLogoBtn));
-      brandLogoBtn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          toggleDropdownMenu(e, brandLogoBtn);
-        }
-      });
+      if (brandLogoBtn) {
+        brandLogoBtn.addEventListener('click', (e) => toggleDropdownMenu(e, brandLogoBtn));
+        brandLogoBtn.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleDropdownMenu(e, brandLogoBtn);
+          }
+        });
+      }
     }
 
     const menuItemModChecker = document.getElementById('menuItemModChecker');
-    if (menuItemModChecker) {
+    if (menuItemModChecker && !menuItemModChecker.getAttribute('onclick')) {
       menuItemModChecker.addEventListener('click', () => {
         openModCheckerModal();
       });
     }
 
     const menuItemDeleteLocalthumbcache = document.getElementById('menuItemDeleteLocalthumbcache');
-    if (menuItemDeleteLocalthumbcache) {
+    if (menuItemDeleteLocalthumbcache && !menuItemDeleteLocalthumbcache.getAttribute('onclick')) {
       menuItemDeleteLocalthumbcache.addEventListener('click', (e) => {
         e.stopPropagation();
         closeDropdownMenu();
@@ -6619,22 +6625,24 @@
       });
     }
 
-    document.addEventListener('click', (e) => {
-      if (headerDropdownMenu && headerDropdownMenu.style.display !== 'none') {
-        const isClickInsideMenu = headerDropdownMenu.contains(e.target);
-        const isClickOnMainMenu = mainMenuBtn && mainMenuBtn.contains(e.target);
-        const isClickOnBrand = brandLogoBtn && brandLogoBtn.contains(e.target);
-        if (!isClickInsideMenu && !isClickOnMainMenu && !isClickOnBrand) {
+    if (!window._headerDropdownMenuBound) {
+      document.addEventListener('click', (e) => {
+        if (headerDropdownMenu && headerDropdownMenu.style.display !== 'none') {
+          const isClickInsideMenu = headerDropdownMenu.contains(e.target);
+          const isClickOnMainMenu = mainMenuBtn && mainMenuBtn.contains(e.target);
+          const isClickOnBrand = brandLogoBtn && brandLogoBtn.contains(e.target);
+          if (!isClickInsideMenu && !isClickOnMainMenu && !isClickOnBrand) {
+            closeDropdownMenu();
+          }
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (headerDropdownMenu && headerDropdownMenu.style.display !== 'none') {
           closeDropdownMenu();
         }
-      }
-    });
-
-    window.addEventListener('resize', () => {
-      if (headerDropdownMenu && headerDropdownMenu.style.display !== 'none') {
-        closeDropdownMenu();
-      }
-    });
+      });
+    }
 
     if (btnCloseModCheckModal) {
       btnCloseModCheckModal.addEventListener('click', closeModCheckerModal);
@@ -7491,7 +7499,9 @@
   window.openModCheckDeleteConfirmModal = openModCheckDeleteConfirmModal;
   window.closeModCheckDeleteConfirmModal = closeModCheckDeleteConfirmModal;
   window.setModCheckDeleteModalLoadingState = setDeleteModalLoadingState;
-  window.closeDropdownMenu = closeDropdownMenu;
+  if (!window._headerDropdownMenuBound) {
+    window.closeDropdownMenu = closeDropdownMenu;
+  }
   window.resetModCheckerCachedState = resetModCheckerCachedState;
 
   // Initialize on load

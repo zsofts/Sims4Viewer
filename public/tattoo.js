@@ -1118,7 +1118,7 @@ function setTattooBackground(gender) {
   const gKey = (gender === 'Male' || gender === 'male') ? 'male' : 'female';
   const bgUrl = (typeof window.getMannequinSkinUrl === 'function')
     ? window.getMannequinSkinUrl(gKey)
-    : (gKey === 'male' ? 'rig/skin/HumanSkinMale.png' : 'rig/skin/HumanSkinFemale.png');
+    : (gKey === 'male' ? 'rig/skin/HumanSkinMale.webp' : 'rig/skin/HumanSkinFemale.webp');
   
   const container = tattooFabricCanvas.getElement().parentElement;
   if (container) {
@@ -1158,7 +1158,7 @@ function loadTattooModel(gender) {
   
   const bgUrl = (typeof window.getMannequinSkinUrl === 'function')
     ? window.getMannequinSkinUrl(gKey)
-    : (gKey === 'male' ? 'rig/skin/HumanSkinMale.png' : 'rig/skin/HumanSkinFemale.png');
+    : (gKey === 'male' ? 'rig/skin/HumanSkinMale.webp' : 'rig/skin/HumanSkinFemale.webp');
   const skinTex = new THREE.TextureLoader().load(bgUrl);
   skinTex.encoding = THREE.sRGBEncoding;
   skinTex.flipY = false;

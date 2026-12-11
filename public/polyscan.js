@@ -1637,7 +1637,7 @@
 
   function initEvents() {
     const menuItemHighPolyScan = document.getElementById('menuItemHighPolyScan');
-    if (menuItemHighPolyScan) {
+    if (menuItemHighPolyScan && !menuItemHighPolyScan.getAttribute('onclick')) {
       menuItemHighPolyScan.addEventListener('click', (e) => {
         e.stopPropagation();
         openHighPolyModal();

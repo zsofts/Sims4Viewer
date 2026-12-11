@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sims 4 Viewer by ZSka | CAS & BUILDBUY</title>
   <link rel="icon" type="image/x-icon" href="ico.ico">
-  <link rel="stylesheet" href="style.css?v=20261127_1425">
+  <link rel="stylesheet" href="style.css?v=20261210_1738">
   <link rel="stylesheet" href="saves.css?v=20261114_1220">
   <link rel="stylesheet" href="media.css?v=20261124_1436">
   <script>
@@ -312,6 +312,11 @@
           </svg>
         </button>
         <div class="header-dropdown-menu" id="headerDropdownMenu" style="display: none;">
+          <button class="dropdown-item" id="menuItemGameCatalog" type="button"
+            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameCatalogModal && window.openGameCatalogModal()">
+            <span class="dropdown-item-icon">🗂️</span>
+            <span class="dropdown-item-title" data-i18n="menu.game_catalog">Каталог модов (CAS / BuildBuy)</span>
+          </button>
           <button class="dropdown-item" id="menuItemModChecker" type="button"
             onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openModCheckerModal && window.openModCheckerModal()">
             <span class="dropdown-item-icon">🩺</span>
@@ -344,6 +349,11 @@
             <span class="dropdown-item-title" data-i18n="menu.config_videocamera">Конфиг игры VideoCamera</span>
           </button>
           <div class="dropdown-divider"></div>
+          <button class="dropdown-item" id="menuItemLoadingScreens" type="button"
+            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openLoadingScreensModal && window.openLoadingScreensModal()">
+            <span class="dropdown-item-icon">🖼️</span>
+            <span class="dropdown-item-title" data-i18n="menu.loading_screens">Менеджер загрузочных экранов</span>
+          </button>
           <button class="dropdown-item" id="menuItemCreateMergePack" type="button"
             onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openCreateMergePackModal && window.openCreateMergePackModal()">
             <span class="dropdown-item-icon">📦</span>
@@ -715,12 +725,11 @@
         </div>
         <div class="viewport-toolbar">
           <button class="tool-btn active" id="btnGenderFemale" title="Переключить на женский манекен"
-            data-i18n-title="tattoo.gender_female"><span data-i18n="tattoo.gender_female">👩 Женский</span></button>
+            data-i18n-title="tattoo.gender_female"><span data-i18n="viewer3d.gender_female">Женский</span></button>
           <button class="tool-btn" id="btnGenderMale" title="Переключить на мужской манекен"
-            data-i18n-title="tattoo.gender_male"><span data-i18n="tattoo.gender_male">👨 Мужской</span></button>
+            data-i18n-title="tattoo.gender_male"><span data-i18n="viewer3d.gender_male">Мужской</span></button>
           <button class="tool-btn active" id="btnToggleMannequin" title="Показать/скрыть тело манекена"
-            data-i18n-title="viewer3d.mannequin_toggle"><span data-i18n="viewer3d.mannequin_toggle">👤
-              Манекен</span></button>
+            data-i18n-title="viewer3d.mannequin_toggle"><span data-i18n="viewer3d.mannequin_toggle">Манекен</span></button>
           <div class="settings-3d-wrapper" data-feature="poses" data-tier="beta"
             style="position: relative; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
             <button class="tool-btn" id="btnTogglePoses" title="Выбрать позу" data-i18n-title="tattoo.poses_btn"><span
@@ -736,7 +745,7 @@
             </div>
           </div>
           <button class="tool-btn" id="btnOverlayMode" title="Переключить 3D-предпросмотр и исходную UV-текстуру" hidden
-            style="display: none;" data-i18n="viewer3d.uv_texture">🗺️ UV-текстура</button>
+            style="display: none;" data-i18n="viewer3d.uv_texture">UV-текстура</button>
 
           <div class="toolbar-divider"></div>
 
@@ -1098,6 +1107,14 @@
               style="display: block; border-radius: 3px; object-fit: contain;">
             <span>S4S</span>
           </button>
+          <button type="button" id="btnGcToggleDesc" class="gc-sidebar-desc-toggle"
+            title="Свернуть описание" data-i18n-title="catalog.btn_collapse_desc"
+            aria-expanded="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
           <svg id="objMetaToggleIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="2"
             style="transition: transform 0.2s; display: none; flex-shrink: 0; margin-left: 8px; color: var(--text-dim);">
@@ -1159,7 +1176,7 @@
 
         <div id="itemMetaBadges" class="meta-badges" style="display:none; margin-top:10px;"></div>
 
-        <div
+        <div class="viewport-sidebar-stats-bar"
           style="font-size: calc(11px * var(--app-font-scale, 1)); color:var(--text-muted); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-top:1px solid var(--border-glass); padding-top:8px; margin-top:10px;">
           <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div><span data-i18n="details.geom">GEOM:</span> <span id="modalGeomCount"
@@ -1993,13 +2010,13 @@
                 <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.cache_thumb_label">🎴 Кэш
                   миниатюр (карточек):</label>
                 <span id="thumbCacheSizeLabel"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">100
+                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">300
                   MB</span>
               </div>
               <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.cache_thumb_hint">
                 Ограничение размера папки кэша для миниатюр предпросмотра модов.
               </div>
-              <input type="range" id="thumbCacheSizeSlider" min="50" max="500" step="10" value="100"
+              <input type="range" id="thumbCacheSizeSlider" min="50" max="500" step="10" value="300"
                 style="width: 100%;">
             </div>
 
@@ -2238,7 +2255,7 @@
                   </div>
                   <div class="custom-skin-body">
                     <div class="custom-skin-preview-wrap">
-                      <img id="previewSkinMale" src="/rig/skin/HumanSkinMale.png" alt="Male Skin Preview"
+                      <img id="previewSkinMale" src="/rig/skin/HumanSkinMale.webp" alt="Male Skin Preview"
                         class="custom-skin-thumb" />
                     </div>
                     <div class="custom-skin-actions">
@@ -2282,7 +2299,7 @@
                   </div>
                   <div class="custom-skin-body">
                     <div class="custom-skin-preview-wrap">
-                      <img id="previewSkinFemale" src="/rig/skin/HumanSkinFemale.png" alt="Female Skin Preview"
+                      <img id="previewSkinFemale" src="/rig/skin/HumanSkinFemale.webp" alt="Female Skin Preview"
                         class="custom-skin-thumb" />
                     </div>
                     <div class="custom-skin-actions">
@@ -2827,7 +2844,6 @@
   <!-- Action History Floating Edge Tab Button -->
   <button type="button" id="btnHistoryDrawerTab" class="history-drawer-tab" title="История действий"
     data-i18n-title="history.tab_tooltip">
-    <span class="history-tab-icon">📜</span>
     <span class="history-tab-label" data-i18n="history.tab_label">История</span>
   </button>
 
@@ -5813,6 +5829,8 @@
       Сохранить помеченные</div>
     <div class="context-menu-item" id="ctxMainMergeChecked" style="display: none; color: #ff0066; font-weight: 600;"
       data-i18n="ctx.merge_checked">📦 Запаковать в пак</div>
+    <div class="context-menu-item" id="ctxMainMoveChecked" style="display: none;"
+      data-i18n="ctx.move_checked">📁 Перенести помеченные</div>
     <div class="context-menu-item" id="ctxMainSaveHouseholdsChecked" style="display: none;"
       data-i18n="ctx.save_households_checked">💾 Сохранить семьи</div>
     <div class="context-menu-item" id="ctxMainSaveHouseholdsWithModsChecked" style="display: none;"
@@ -5846,6 +5864,7 @@
     <div class="context-menu-item" id="ctxSearchGoogle" data-i18n="ctx.search_google">🔍 Искать мод в Google</div>
     <div class="context-menu-item" id="ctxModChecker" data-i18n="ctx.mod_checker">🩺 Диагностика модов</div>
     <div class="context-menu-item" id="ctxRenameFile" data-i18n="ctx.rename_file">✏️ Переименовать файл</div>
+    <div class="context-menu-item" id="ctxMoveFile" data-i18n="ctx.move_file">📁 Перенести...</div>
     <div class="context-menu-item" id="ctxSaveAs" data-i18n="ctx.save_as">💾 Сохранить как...</div>
     <div class="context-menu-item" id="ctxEditTrayItem" style="display: none;" data-i18n="ctx.edit_item">✏️
       Редактировать</div>
@@ -5876,8 +5895,9 @@
       style="font-weight: 600; color: var(--accent-pink, #ff6b8b);" data-i18n="ctx.disable_all_folder">⏸️ Выключить все
       моды в папке</div>
     <div class="context-menu-divider" id="ctxFolderToggleDivider"></div>
+    <div class="context-menu-item" id="ctxFolderCreate" data-i18n="ctx.create_folder">➕ Создать папку</div>
     <div class="context-menu-item" id="ctxFolderRename" data-i18n="ctx.rename">✏️ Переименовать</div>
-    <div class="context-menu-item" id="ctxFolderMove" data-i18n="ctx.move">📦 Перенести...</div>
+    <div class="context-menu-item" id="ctxFolderMove" data-i18n="ctx.move_folder">📦 Перенести папку</div>
     <div class="context-menu-item" id="ctxFolderOpenLocation" data-i18n="ctx.open_location">📂 Открыть расположение
     </div>
     <div class="context-menu-divider" id="ctxFolderDivider"></div>
@@ -6450,6 +6470,34 @@
 
   </div>
 
+  <!-- Folder Create Modal -->
+  <div class="modal-overlay" id="folderCreateModal" style="z-index: 10000000; display: none;">
+    <div class="settings-card" style="max-width: 480px; width: 92%;">
+      <div class="settings-header">
+        <h2 data-i18n="modal_create_folder.title">➕ Новая папка</h2>
+        <button class="close-modal-btn" id="closeFolderCreateModalBtn">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px;">
+        <p style="margin-bottom: 12px; font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-dim);">
+          <span data-i18n="modal_create_folder.parent_label">Создать внутри папки:</span>
+          <strong id="folderCreateParentLabel" style="color: var(--accent-cyan);">Mods</strong>
+        </p>
+        <label for="folderCreateInput" class="settings-label" style="margin-bottom: 8px; display: block;"
+          data-i18n="modal_create_folder.name_label">Имя новой папки:</label>
+        <input type="text" id="folderCreateInput" placeholder="Введите имя папки..."
+          data-i18n-placeholder="modal_create_folder.placeholder"
+          style="width: 100%; padding: 10px 12px; font-size: calc(14px * var(--app-font-scale, 1)); background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); border-radius: 6px; color: #fff; outline: none; margin-bottom: 20px; box-sizing: border-box;"
+          spellcheck="false">
+        <div style="display: flex; gap: 12px; justify-content: flex-end;">
+          <button class="btn-secondary" id="btnCancelFolderCreate" style="min-width: 100px;"
+            data-i18n="modal_create_folder.btn_cancel">Отмена</button>
+          <button class="btn-primary" id="btnConfirmFolderCreate" style="min-width: 120px;"
+            data-i18n="modal_create_folder.btn_create">➕ Создать</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- File Rename Modal -->
   <div class="modal-overlay" id="fileRenameModal" style="z-index: 10000000; display: none;">
     <div class="settings-card" style="max-width: 500px; width: 92%;">
@@ -6480,6 +6528,52 @@
             data-i18n="modal_rename_file.btn_cancel">Отмена</button>
           <button class="btn-primary" id="btnConfirmFileRename" style="min-width: 120px;"
             data-i18n="modal_rename_file.btn_save">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Move Mod(s) to Folder Modal -->
+  <div class="modal-overlay" id="modMoveModal" style="z-index: 10000000; display: none;">
+    <div class="settings-card mod-move-modal-card" style="max-width: 560px; width: 94%;">
+      <div class="settings-header">
+        <h2 id="modMoveModalTitle" data-i18n="modal_move_mods.title_single">📁 Перемещение мода</h2>
+        <button class="close-modal-btn" id="closeModMoveModalBtn">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div id="modMoveSummaryBox" class="mod-move-summary-box"></div>
+
+        <label for="modMoveFolderSearch" class="settings-label" style="margin: 0;"
+          data-i18n="modal_move_mods.dest_label">Выберите папку назначения внутри Mods:</label>
+
+        <input type="text" id="modMoveFolderSearch" class="mod-move-search-input"
+          placeholder="🔍 Поиск папки внутри Mods..." data-i18n-placeholder="modal_move_mods.search_placeholder"
+          spellcheck="false">
+
+        <div id="modMoveFolderTree" class="mod-move-folder-tree"></div>
+
+        <div class="mod-move-footer-meta">
+          <div class="mod-move-dest-preview">
+            <span data-i18n="modal_move_mods.selected_dest">Назначение:</span>
+            <strong id="modMoveSelectedPathLabel">Mods</strong>
+          </div>
+          <button type="button" class="btn-secondary mod-move-new-folder-btn" id="btnModMoveToggleNewFolder"
+            data-i18n="modal_move_mods.btn_new_folder">➕ Новая папка</button>
+        </div>
+
+        <div id="modMoveNewFolderRow" class="mod-move-new-folder-row" style="display: none;">
+          <input type="text" id="modMoveNewFolderInput" class="mod-move-search-input"
+            placeholder="Имя новой подпапки..." data-i18n-placeholder="modal_move_mods.new_folder_placeholder"
+            spellcheck="false">
+          <button type="button" class="btn-primary" id="btnModMoveCreateFolder" style="white-space: nowrap; padding: 7px 14px;"
+            data-i18n="modal_move_mods.btn_create_folder">Создать</button>
+        </div>
+
+        <div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 4px;">
+          <button class="btn-secondary" id="btnCancelModMove" style="min-width: 100px;"
+            data-i18n="modal_move_mods.btn_cancel">Отмена</button>
+          <button class="btn-primary" id="btnConfirmModMove" style="min-width: 130px;"
+            data-i18n="modal_move_mods.btn_move">📁 Перенести</button>
         </div>
       </div>
     </div>
@@ -8837,16 +8931,10 @@
   <script src="vendor/GLTFLoader.js"></script>
   <script src="vendor/BufferGeometryUtils.js"></script>
   <script src="vendor/SkeletonUtils.js"></script>
-  <script src="vendor/fabric.min.js"></script>
-  <script src="vendor/TransformControls.js"></script>
   <script src="app.js?v=20261127_2025"></script>
-  <script src="saves_manager.js?v=20261114_1400"></script>
-  <script src="tattoo.js?v=20260907_1355"></script>
-  <script src="modcheck.js?v=20261127_2225"></script>
-  <script src="polyscan.js?v=20261102_v1350"></script>
+  <script src="lazy_loader.js?v=20261209_1736"></script>
   <script src="updater.js"></script>
   <script src="activity.js"></script>
-  <script src="game_config.js"></script>
 
   <!-- Модальное окно для создания .package мода татуировки -->
   <div id="tattooPackageModal" class="modal"
@@ -11623,6 +11711,10 @@
             title="Конвертировать PNG в JPEG / WebP" data-i18n-title="media.btn_convert_title">
             <span>🖼️</span><span data-i18n="media.btn_convert">Конвертировать</span>
           </button>
+          <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbMakeLoadingScreen"
+            title="Создать загрузочный экран из этого снимка" data-i18n-title="media.btn_make_loading_screen_title">
+            <span>✨</span><span data-i18n="media.btn_make_loading_screen">Экран загрузки</span>
+          </button>
           <button type="button" class="tool-btn media-lb-text-btn" id="btnMediaLbConvertVideo" style="display: none;"
             title="Сжать видео в MP4 (H.264)" data-i18n-title="media.btn_convert_video_title">
             <span>🎞️</span><span data-i18n="media.btn_convert_video">В MP4</span>
@@ -12307,6 +12399,711 @@
 
       <div class="blender-modal-footer">
         <button type="button" class="btn-primary" id="btnBlenderScriptHelpOk" data-i18n="household.blender_script_help_ok">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Manager Modal -->
+  <div id="loadingScreensModal" class="modal-overlay" style="display: none; z-index: 10000040;">
+    <div class="modal-content ls-modal-content">
+      <div class="modal-header ls-modal-header">
+        <div class="ls-header-title-wrap">
+          <span class="ls-header-icon">🖼️</span>
+          <h2 id="lsModalTitle" data-i18n="loading_screens.title">Менеджер загрузочных экранов</h2>
+        </div>
+        <div class="ls-header-actions">
+          <button type="button" class="btn-primary ls-btn-create" id="btnLsOpenCreator">
+            <span>➕</span>
+            <span data-i18n="loading_screens.btn_create">Создать свой</span>
+          </button>
+          <button type="button" class="tool-btn" id="btnLsRandom" title="Случайный экран из библиотеки"
+            data-i18n-title="loading_screens.btn_random_title">
+            <span>🎲</span>
+            <span data-i18n="loading_screens.btn_random">Случайный</span>
+          </button>
+          <button type="button" class="icon-btn" id="btnLsRefresh" title="Обновить" data-i18n-title="app.btn_rescan">↻</button>
+          <button type="button" class="close-modal-btn" id="btnCloseLsModal">&times;</button>
+        </div>
+      </div>
+
+      <div class="ls-toolbar">
+        <div class="ls-folder-group">
+          <span class="ls-folder-label" data-i18n="loading_screens.library_folder_label">Папка библиотеки (не в Mods):</span>
+          <span class="ls-folder-path" id="lsFolderPath"></span>
+          <button type="button" class="tool-btn" id="btnLsSelectFolder" data-i18n="loading_screens.btn_choose_folder">📁 Выбрать папку</button>
+          <button type="button" class="icon-btn" id="btnLsOpenFolder" title="Открыть в Проводнике"
+            data-i18n-title="loading_screens.btn_open_folder" style="display: none;">📂</button>
+        </div>
+        <div class="ls-auto-rotate-group">
+          <label class="ls-checkbox-pill" title="Автоматически менять загрузочный экран на случайный после каждого выхода из The Sims 4"
+            data-i18n-title="loading_screens.auto_rotate_title">
+            <input type="checkbox" id="chkLsAutoRotate">
+            <span data-i18n="loading_screens.auto_rotate_label">🔄 Менять после выхода из игры</span>
+          </label>
+          <label class="ls-checkbox-pill ls-checkbox-sub" id="wrapLsAutoFavOnly"
+            title="Выбирать случайный экран только среди избранных"
+            data-i18n-title="loading_screens.auto_rotate_fav_title">
+            <input type="checkbox" id="chkLsAutoRotateFavOnly">
+            <span data-i18n="loading_screens.auto_rotate_fav_label">⭐ Только избранные</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="lsConflictBanner" class="ls-conflict-banner" style="display: none;"></div>
+
+      <div id="lsLoadingBarWrap" class="ls-loading-bar-wrap" style="display: none;">
+        <div class="ls-loading-bar-head">
+          <span class="ls-loading-spinner"></span>
+          <span id="lsLoadingStatusText" class="ls-loading-status-text" data-i18n="loading_screens.loading_scanning">Сканирование загрузочных экранов...</span>
+          <span id="lsLoadingCountText" class="ls-loading-count-text"></span>
+          <span id="lsLoadingPercent" class="ls-loading-percent">0%</span>
+        </div>
+        <div class="ls-loading-track">
+          <div id="lsLoadingProgressFill" class="ls-loading-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="ls-modal-body" id="lsModalBody">
+        <div class="ls-section">
+          <div class="ls-section-head">
+            <h3 data-i18n="loading_screens.active_section_title">Действующий загрузочный экран (в Mods)</h3>
+            <span class="ls-section-badge" id="lsActiveCountBadge">0</span>
+          </div>
+          <div id="lsActiveContainer" class="ls-active-container"></div>
+        </div>
+
+        <div class="ls-section">
+          <div class="ls-section-head ls-library-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 data-i18n="loading_screens.library_section_title">Доступные загрузочные экраны (библиотека)</h3>
+              <span class="ls-section-badge" id="lsLibCountBadge">0</span>
+            </div>
+            <div class="ls-library-controls">
+              <div class="ls-filter-pills">
+                <button type="button" class="ls-filter-pill active" data-ls-filter="all" data-i18n="loading_screens.filter_all">Все</button>
+                <button type="button" class="ls-filter-pill" data-ls-filter="favorites" data-i18n="loading_screens.filter_fav">⭐ Избранное</button>
+                <button type="button" class="ls-filter-pill" data-ls-filter="optimizable" data-i18n="loading_screens.filter_opt">🧹 Можно сжать</button>
+              </div>
+              <input type="text" id="lsSearchInput" class="ls-search-input"
+                placeholder="Поиск по названию..." data-i18n-placeholder="loading_screens.search_placeholder">
+            </div>
+          </div>
+          <div id="lsLibraryGrid" class="ls-library-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Full Preview Modal -->
+  <div id="loadingScreenPreviewModal" class="modal-overlay" style="display: none; z-index: 10000070;">
+    <div class="modal-content ls-preview-dialog">
+      <div class="modal-header ls-preview-header">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+          <span class="ls-status-pill" id="lsPrevStatusPill">Mods</span>
+          <h3 id="lsPrevTitle" class="ls-prev-title">—</h3>
+        </div>
+        <div class="ls-preview-header-actions">
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnLsPrevFav" title="В избранное" data-i18n-title="loading_screens.btn_fav">🤍</button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnLsToggleSimOverlay" title="Скрыть или показать пламбоб и строку подсказок"
+            data-i18n-title="loading_screens.btn_sim_overlay_title">
+            <span>💎</span>
+            <span id="lsTogglePlumbobLabel" data-i18n="loading_screens.btn_hide_plumbob">Скрыть пламбоб</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnLsPrevOptimize" style="display: none;">
+            <span>🧹</span>
+            <span data-i18n="loading_screens.btn_optimize">Оптимизировать</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnLsPrevExportPng" title="Сохранить картинку как PNG" data-i18n-title="loading_screens.btn_export_png">
+            <span>💾</span>
+            <span data-i18n="loading_screens.btn_export_png_short">PNG</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnLsPrevRename" title="Переименовать" data-i18n-title="loading_screens.btn_rename">✏️</button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnLsPrevReveal" title="Показать в папке" data-i18n-title="loading_screens.btn_open_folder">📂</button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn media-lb-danger-btn" id="btnLsPrevDelete" title="Удалить в корзину" data-i18n-title="loading_screens.btn_delete">🗑️</button>
+          <button type="button" class="maximize-modal-btn" id="btnLsPrevMaximize" title="Развернуть на весь экран" data-i18n-title="household.btn_maximize">
+            <svg class="icon-maximize" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+            </svg>
+            <svg class="icon-restore" style="display:none;" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 2v3H2M11 2v3h3M5 14v-3H2M11 14v-3h3" />
+            </svg>
+          </button>
+          <button type="button" class="close-modal-btn" id="btnCloseLsPreview" title="Закрыть (Esc)" data-i18n-title="loading_screens.btn_close_esc">&times;</button>
+        </div>
+      </div>
+
+      <div class="ls-preview-stage" id="lsPreviewStage">
+        <img id="lsPreviewImg" class="ls-preview-img" alt="Loading Screen Preview">
+        <div id="lsPreviewLoader" class="ls-preview-loader" style="display: none;">
+          <span class="spinner"></span>
+        </div>
+        <div id="lsSimOverlay" class="ls-sim-overlay" style="display: none;">
+          <div class="ls-sim-plumbob-wrap">
+            <img id="lsCustomPlumbobImg" class="ls-sim-custom-plumbob" alt="Custom Plumbob" style="display: none;">
+            <div class="ls-sim-plumbob" id="lsDefaultPlumbob"></div>
+            <div class="ls-sim-loading-label" data-i18n="loading_screens.sim_loading_text">Загрузка...</div>
+          </div>
+          <div class="ls-sim-tip-bar" id="lsSimTipText" data-i18n="loading_screens.sim_sample_tip">Совет: С помощью Sims 4 Viewer можно в один клик менять загрузочные экраны и проверять моды.</div>
+        </div>
+      </div>
+
+      <div class="ls-preview-footer">
+        <div class="ls-prev-meta" id="lsPrevMeta">—</div>
+        <div class="ls-prev-buttons">
+          <button type="button" class="btn-primary ls-btn-activate" id="btnLsPrevActivate" style="display: none;">
+            <span>✅</span>
+            <span data-i18n="loading_screens.btn_set_primary">Установить как основной</span>
+          </button>
+          <button type="button" class="tool-btn" id="btnLsPrevDeactivate" style="display: none;">
+            <span>↩️</span>
+            <span data-i18n="loading_screens.btn_deactivate">Убрать из Mods</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Custom Loading Screen Modal -->
+  <div id="loadingScreenCreatorModal" class="modal-overlay" style="display: none; z-index: 10000080;">
+    <div class="modal-content ls-creator-dialog">
+      <div class="modal-header ls-creator-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span>🎨</span>
+          <h3 data-i18n="loading_screens.creator_title">Создать свой загрузочный экран</h3>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnCloseLsCreator">&times;</button>
+      </div>
+
+      <div class="ls-creator-body">
+        <div class="ls-creator-left">
+          <div class="ls-creator-stage" id="lsCreatorDropZone">
+            <canvas id="lsCreatorCanvas" width="960" height="540"></canvas>
+            <div class="ls-creator-empty" id="lsCreatorEmpty">
+              <div style="font-size:38px;">🖼️</div>
+              <div class="ls-creator-empty-title" data-i18n="loading_screens.creator_drop_title">Перетащите картинку сюда или нажмите для выбора</div>
+              <div class="ls-creator-empty-sub" data-i18n="loading_screens.creator_drop_sub">PNG, JPG, WebP, BMP • Рекомендуется 1920×1080 (16:9) или 2560×1080 / 3440×1440 (21:9)</div>
+            </div>
+            <div id="lsCreatorSimOverlay" class="ls-sim-overlay" style="display: none;">
+              <div class="ls-sim-plumbob-wrap">
+                <canvas id="lsCreatorPlumbobCanvas" class="ls-creator-plumbob-canvas" width="124" height="250" style="display: none;"></canvas>
+                <img id="lsCreatorPlumbobImg" class="ls-creator-plumbob-img" alt="" style="display: none;">
+                <div id="lsCreatorSimLoadingLabel" class="ls-sim-loading-label" data-i18n="loading_screens.sim_loading_text">Загрузка...</div>
+              </div>
+              <div id="lsCreatorSimTipText" class="ls-sim-tip-bar" data-i18n="loading_screens.sim_sample_tip">Совет: С помощью Sims 4 Viewer можно в один клик менять загрузочные экраны и проверять моды.</div>
+            </div>
+            <input type="file" id="lsCreatorFileInput" accept="image/*" style="display: none;">
+          </div>
+          <div class="ls-creator-stage-bar">
+            <button type="button" class="tool-btn" id="btnLsCreatorChooseFile" data-i18n="loading_screens.creator_choose_img">📁 Выбрать картинку</button>
+            <button type="button" class="tool-btn" id="btnLsCreatorCenter" data-i18n="loading_screens.creator_reset_pos">🎯 По центру</button>
+            <label class="ls-checkbox-pill" style="margin-left:auto;">
+              <input type="checkbox" id="chkLsCreatorSimOverlay">
+              <span data-i18n="loading_screens.btn_show_plumbob">💎 Показать пламбоб</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="ls-creator-right">
+          <div class="ls-form-group">
+            <label for="lsCreatorName" data-i18n="loading_screens.creator_name_label">Название файла (.package)</label>
+            <input type="text" id="lsCreatorName" class="ls-text-input" placeholder="My_Loading_Screen"
+              data-i18n-placeholder="loading_screens.creator_name_placeholder">
+          </div>
+
+          <div class="ls-form-group">
+            <label for="lsCreatorFitMode" data-i18n="loading_screens.creator_fit_label">Режим размещения</label>
+            <select id="lsCreatorFitMode" class="ls-select-input">
+              <option value="cover" data-i18n="loading_screens.creator_fit_cover">Заполнить экран (Cover)</option>
+              <option value="contain_blur" data-i18n="loading_screens.creator_fit_blur">Вписать целиком + размытие краёв</option>
+            </select>
+          </div>
+
+          <div class="ls-form-group">
+            <div class="ls-slider-row">
+              <label for="lsCreatorZoom" data-i18n="loading_screens.creator_zoom_label">Масштаб</label>
+              <span id="lsCreatorZoomVal">100%</span>
+            </div>
+            <input type="range" id="lsCreatorZoom" min="100" max="250" value="100" step="1">
+          </div>
+
+          <div class="ls-form-group">
+            <div class="ls-slider-row">
+              <label for="lsCreatorDarken" data-i18n="loading_screens.creator_darken_label">Затемнение фона</label>
+              <span id="lsCreatorDarkenVal">0%</span>
+            </div>
+            <input type="range" id="lsCreatorDarken" min="0" max="60" value="0" step="1">
+          </div>
+
+          <div class="ls-form-group">
+            <div class="ls-slider-row">
+              <label for="lsCreatorGradient" data-i18n="loading_screens.creator_gradient_label">Нижний градиент (под подсказки)</label>
+              <span id="lsCreatorGradientVal">25%</span>
+            </div>
+            <input type="range" id="lsCreatorGradient" min="0" max="80" value="25" step="1">
+          </div>
+
+          <div class="ls-form-group">
+            <label for="lsCreatorTipColor" data-i18n="loading_screens.creator_tip_color_label">Цвет текста подсказок</label>
+            <div class="ls-pb-color-row">
+              <div class="ls-pb-swatches" id="lsCreatorTipSwatches">
+                <button type="button" class="ls-pb-swatch ls-tip-swatch active" data-color="#ffffff" style="background:#ffffff;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#fef08a" style="background:#fef08a;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#fbcfe8" style="background:#fbcfe8;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#bae6fd" style="background:#bae6fd;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#bbf7d0" style="background:#bbf7d0;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#fca5a5" style="background:#fca5a5;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#1e293b" style="background:#1e293b;"></button>
+                <button type="button" class="ls-pb-swatch ls-tip-swatch" data-color="#000000" style="background:#000000;"></button>
+              </div>
+              <input type="color" id="lsCreatorTipColor" class="ls-pb-color-input" value="#ffffff">
+            </div>
+          </div>
+
+          <div class="ls-form-group ls-plumbob-box">
+            <label data-i18n="loading_screens.creator_plumbob_label">💎 Пламбоб</label>
+            <div class="ls-pb-mode-tabs" id="lsCreatorPbModes">
+              <button type="button" class="ls-pb-mode-btn active" data-pb-mode="color" data-i18n="loading_screens.creator_pb_color">Цветной 3D</button>
+              <button type="button" class="ls-pb-mode-btn" data-pb-mode="image" data-i18n="loading_screens.creator_pb_image">Картинка/GIF</button>
+              <button type="button" class="ls-pb-mode-btn" data-pb-mode="hidden" data-i18n="loading_screens.creator_pb_hidden">Скрыть</button>
+            </div>
+
+            <div id="lsPbColorPanel" class="ls-pb-subpanel" style="display: flex;">
+              <div class="ls-pb-color-row">
+                <div class="ls-pb-swatches" id="lsCreatorPbSwatches">
+                  <button type="button" class="ls-pb-swatch active" data-color="#2ecc40" style="background:#2ecc40;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#f472b6" style="background:#f472b6;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#38bdf8" style="background:#38bdf8;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#a855f7" style="background:#a855f7;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#facc15" style="background:#facc15;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#ef4444" style="background:#ef4444;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#f8fafc" style="background:#f8fafc;"></button>
+                  <button type="button" class="ls-pb-swatch" data-color="#1e293b" style="background:#1e293b;"></button>
+                </div>
+                <input type="color" id="lsCreatorPbColor" class="ls-pb-color-input" value="#2ecc40">
+              </div>
+              <label class="ls-pb-check-row">
+                <input type="checkbox" id="chkLsCreatorPbGlow" checked>
+                <span data-i18n="loading_screens.creator_pb_glow">✨ Свечение</span>
+              </label>
+            </div>
+
+            <div id="lsPbImagePanel" class="ls-pb-subpanel" style="display: none;">
+              <div class="ls-pb-file-row">
+                <button type="button" class="tool-btn" id="btnLsCreatorPbChoose" data-i18n="loading_screens.creator_pb_choose_img">📁 Выбрать PNG / GIF / WebP</button>
+                <span id="lsCreatorPbFileName" class="ls-pb-filename"></span>
+                <input type="file" id="lsCreatorPbFile" accept="image/png,image/webp,image/gif,image/jpeg" style="display: none;">
+              </div>
+              <div class="ls-form-group" id="lsPbStaticAnimWrap" style="margin:0;">
+                <label for="lsCreatorPbAnim" data-i18n="loading_screens.creator_pb_anim_label">Анимация</label>
+                <select id="lsCreatorPbAnim" class="ls-select-input">
+                  <option value="spin" data-i18n="loading_screens.creator_pb_anim_spin">3D-вращение</option>
+                  <option value="pulse" data-i18n="loading_screens.creator_pb_anim_pulse">Пульсация</option>
+                  <option value="rotate" data-i18n="loading_screens.creator_pb_anim_rotate">Поворот 360°</option>
+                  <option value="static" data-i18n="loading_screens.creator_pb_anim_static">Без анимации</option>
+                </select>
+              </div>
+              <div id="lsPbGifControls" style="display: none; flex-direction: column; gap: 8px;">
+                <div class="ls-form-group" style="margin:0;">
+                  <div class="ls-slider-row">
+                    <label for="lsCreatorPbSpeed" data-i18n="loading_screens.creator_pb_speed_label">Скорость анимации</label>
+                    <span id="lsCreatorPbSpeedVal">100%</span>
+                  </div>
+                  <input type="range" id="lsCreatorPbSpeed" min="25" max="250" value="100" step="5">
+                </div>
+                <div id="lsPbRemoveBgWrap" style="display: none; flex-direction: column; gap: 6px;">
+                  <button type="button" class="tool-btn ls-pb-removebg-btn" id="btnLsCreatorPbRemoveBg"
+                    title="Убрать однотонный фон, сделав его прозрачным" data-i18n-title="loading_screens.creator_pb_remove_bg_title">
+                    <span id="lsPbDetectedBgSwatch" class="ls-pb-bg-swatch"></span>
+                    <span id="lsPbRemoveBgLabel" data-i18n="loading_screens.creator_pb_remove_bg">✂️ Вырезать фон</span>
+                  </button>
+                  <div id="lsPbBgTolWrap" class="ls-form-group" style="display: none; margin:0;">
+                    <div class="ls-slider-row">
+                      <label for="lsCreatorPbBgTol" data-i18n="loading_screens.creator_pb_bg_tol_label">Точность вырезания</label>
+                      <span id="lsCreatorPbBgTolVal">36</span>
+                    </div>
+                    <input type="range" id="lsCreatorPbBgTol" min="10" max="80" value="36" step="2">
+                    <label class="ls-pb-check-row" style="margin-top: 4px;">
+                      <input type="checkbox" id="chkLsCreatorPbRemoveBgAll">
+                      <span data-i18n="loading_screens.creator_pb_remove_bg_all">Вырезать весь цвет (и внутри)</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <label class="ls-pb-check-row">
+                <input type="checkbox" id="chkLsCreatorPbImgGlow">
+                <span data-i18n="loading_screens.creator_pb_glow">✨ Свечение</span>
+              </label>
+            </div>
+
+            <div id="lsPbScaleWrap" class="ls-form-group" style="margin-top:2px;">
+              <div class="ls-slider-row">
+                <label for="lsCreatorPbScale" data-i18n="loading_screens.creator_pb_scale_label">Размер пламбоба</label>
+                <span id="lsCreatorPbScaleVal">100%</span>
+              </div>
+              <input type="range" id="lsCreatorPbScale" min="40" max="220" value="100" step="2">
+            </div>
+
+            <div id="lsPbHiddenHint" class="ls-pb-hidden-hint" style="display: none;" data-i18n="loading_screens.creator_pb_hidden_hint">
+              Пламбоб будет полностью скрыт на экране загрузки.
+            </div>
+          </div>
+
+          <div class="ls-form-group">
+            <label for="lsCreatorRes" data-i18n="loading_screens.creator_res_label">Разрешение</label>
+            <select id="lsCreatorRes" class="ls-select-input">
+              <option value="1920x1080">1920×1080 (16:9 Full HD)</option>
+              <option value="2560x1440">2560×1440 (16:9 2K QHD)</option>
+              <option value="2560x1080">2560×1080 (21:9 UltraWide FHD)</option>
+              <option value="3440x1440">3440×1440 (21:9 UltraWide QHD)</option>
+            </select>
+          </div>
+
+          <div class="ls-creator-actions">
+            <button type="button" class="tool-btn" id="btnLsCreatorSaveLib" data-i18n="loading_screens.creator_btn_save_lib">💾 Сохранить в библиотеку</button>
+            <button type="button" class="btn-primary" id="btnLsCreatorSaveInstall" data-i18n="loading_screens.creator_btn_save_install">✅ Создать и установить в Mods</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Context Menu -->
+  <div id="lsContextMenu" class="context-menu" style="display: none; position: fixed; z-index: 100000100;"></div>
+
+  <!-- Loading Screen Optimize Confirm Modal -->
+  <div id="lsOptimizeConfirmModal" class="modal-overlay" style="display: none; z-index: 10000090;">
+    <div class="settings-card" style="max-width: 480px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🧹</span>
+          <h2 data-i18n="loading_screens.opt_modal_title">Оптимизация загрузочного экрана</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnLsOptClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div id="lsOptFileName" style="font-size: 14px; font-weight: 700; color: var(--text-main, #f8fafc); word-break: break-all;"></div>
+        <div id="lsOptSavingsInfo" class="ls-opt-info-box"></div>
+        <div style="font-size: 13px; line-height: 1.5; color: var(--text-muted, #94a3b8);" data-i18n="loading_screens.opt_modal_desc">
+          Из файла TransitionScreen.gfx будут удалены неиспользуемые дубликаты фоновых картинок. Активное изображение и кастомный Пламбоб останутся без изменений.
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnLsOptCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnLsOptConfirm" data-i18n="loading_screens.opt_btn_confirm">Оптимизировать</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Rename Modal -->
+  <div id="lsRenameModal" class="modal-overlay" style="display: none; z-index: 10000090;">
+    <div class="settings-card" style="max-width: 440px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">✏️</span>
+          <h2 data-i18n="loading_screens.rename_modal_title">Переименование загрузочного экрана</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnLsRenameClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <label style="display: flex; flex-direction: column; gap: 6px;">
+          <span style="font-size: 13px; color: var(--text-muted);" data-i18n="loading_screens.rename_prompt">Введите новое название (без .package):</span>
+          <input type="text" id="lsRenameInput" class="ls-text-input">
+        </label>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnLsRenameCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnLsRenameSave" data-i18n="common.save">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Delete Confirm Modal -->
+  <div id="lsDeleteConfirmModal" class="modal-overlay" style="display: none; z-index: 10000090;">
+    <div class="settings-card" style="max-width: 480px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🗑️</span>
+          <h2 data-i18n="loading_screens.delete_modal_title">Удаление загрузочного экрана</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnLsDeleteClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 10px;">
+        <div id="lsDeleteHeading" style="font-size: 14px; font-weight: 600; color: var(--text-main, #f8fafc); word-break: break-word;"></div>
+        <div style="font-size: 12.5px; line-height: 1.45; color: var(--text-muted, #94a3b8);" data-i18n="loading_screens.delete_modal_hint">
+          Файл будет перемещён в Корзину Windows — при необходимости его можно будет восстановить.
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+          <button type="button" class="btn-secondary" id="btnLsDeleteCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-danger" id="btnLsDeleteConfirm"
+            style="background: #dc2626; border-color: #ef4444; color: #fff; font-weight: 600;"
+            data-i18n="media.btn_delete">Удалить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Need Library Folder Modal -->
+  <div id="lsNeedFolderModal" class="modal-overlay" style="display: none; z-index: 10000095;">
+    <div class="settings-card" style="max-width: 500px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📁</span>
+          <h2 data-i18n="loading_screens.need_folder_title">Выберите папку для загрузочных экранов</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnLsNeedFolderClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-main, #f8fafc);" data-i18n="loading_screens.need_folder_desc">
+          Чтобы сохранить созданный загрузочный экран, укажите отдельную папку библиотеки для хранения загрузочных экранов.
+        </div>
+        <div class="ls-need-folder-warn">
+          <span style="font-size: 16px; flex-shrink: 0;">⚠️</span>
+          <span data-i18n="loading_screens.need_folder_warn">Важно: папка обязательно должна находиться ВНЕ папки Mods (в Mods одновременно может лежать только один активный загрузочный экран).</span>
+        </div>
+        <div id="lsNeedFolderErr" class="ls-need-folder-err" style="display: none;"></div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnLsNeedFolderCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnLsNeedFolderChoose" data-i18n="loading_screens.need_folder_btn_choose">📁 Выбрать папку</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Screen Need Game Directory Modal -->
+  <div id="lsNeedGameDirModal" class="modal-overlay" style="display: none; z-index: 10000096;">
+    <div class="settings-card" style="max-width: 520px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🎮</span>
+          <h2 data-i18n="loading_screens.need_game_dir_title">Укажите папку установленной игры</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnLsNeedGameDirClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-main, #f8fafc);" data-i18n="loading_screens.need_game_dir_desc">
+          Для создания загрузочного экрана нужен базовый шаблон из файла игры UI.package (он находится в папке установки The Sims 4).
+        </div>
+        <div class="ls-need-folder-warn">
+          <span style="font-size: 16px; flex-shrink: 0;">ℹ️</span>
+          <span data-i18n="loading_screens.need_game_dir_hint">Выберите корневую папку установки The Sims 4, внутри которой есть папка Data\Client (не папку Документы\The Sims 4).</span>
+        </div>
+        <div id="lsNeedGameDirErr" class="ls-need-folder-err" style="display: none;"></div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnLsNeedGameDirCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnLsNeedGameDirChoose" data-i18n="loading_screens.need_game_dir_btn_choose">🎮 Выбрать папку игры</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Catalog Modal (CAS / BuildBuy Category Browser) -->
+  <div id="gameCatalogModal" class="modal-overlay" style="display: none; z-index: 10000009;">
+    <div class="gc-dialog">
+      <div class="gc-header">
+        <div class="gc-header-left">
+          <span class="gc-header-icon">🗂️</span>
+          <div>
+            <h2 class="gc-title" data-i18n="catalog.title">Каталог модов по игровым разделам</h2>
+            <div class="gc-subtitle" id="gcActivePathLabel">CAS</div>
+          </div>
+          <span class="gc-count-pill gc-header-pill" id="gcActiveCountPill">0</span>
+          <button type="button" class="btn-secondary gc-preload-btn" id="btnGcPreloadCache"
+            style="display: none;"
+            title="Предварительно загружает и кэширует миниатюры, 3D-модели и текстуры всех модов в этом разделе. Это обеспечивает мгновенный и плавный просмотр без задержек."
+            data-i18n-title="catalog.btn_preload_tooltip">
+            <span id="gcPreloadBtnIcon">⚡</span>
+            <span id="gcPreloadBtnText" data-i18n="catalog.btn_preload">Прогрузить раздел</span>
+          </button>
+          <div class="gc-disabled-banner" id="gcDisabledBanner" style="display: none;">
+            <span class="gc-disabled-count-pill" id="gcDisabledCountText"></span>
+            <button type="button" class="gc-show-disabled-btn" id="btnGcShowDisabled" data-i18n="catalog.btn_show_disabled">Показать выключенные</button>
+          </div>
+        </div>
+        <div class="gc-header-actions">
+          <div class="gc-diag-menu-wrap" id="gcDiagMenuWrap">
+            <button type="button" class="tool-btn" id="btnGcDiagMenu" aria-haspopup="true" aria-expanded="false">
+              <span data-i18n="catalog.btn_diagnostics">Диагностика</span>
+              <span class="gc-menu-caret">▾</span>
+            </button>
+            <div class="gc-diag-dropdown" id="gcDiagDropdown" style="display: none;">
+              <button type="button" class="gc-diag-item" id="btnGcDiagModCheck">
+                <span data-i18n="menu.mod_checker">Диагностика модов</span>
+              </button>
+              <button type="button" class="gc-diag-item" id="btnGcDiagHighPoly">
+                <span data-i18n="menu.high_poly_finder">Поиск высокополигональных модов</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="tool-btn" id="btnGcRescan" title="Пересканировать папку Mods" data-i18n-title="catalog.btn_rescan_title">
+            <span>🔄</span>
+            <span data-i18n="catalog.btn_rescan">Обновить индекс</span>
+          </button>
+          <button type="button" class="tool-btn active" id="btnGcToggle3d" title="Показать / скрыть окно 3D превью" data-i18n-title="catalog.btn_toggle_3d_title">
+            <span>🧊</span>
+            <span data-i18n="catalog.btn_toggle_3d">3D Превью</span>
+          </button>
+          <button type="button" class="close-modal-btn" id="btnCloseGameCatalog" title="Закрыть" data-i18n-title="common.close">&times;</button>
+        </div>
+      </div>
+
+      <!-- Game Catalog Section Preload Progress Bar Strip -->
+      <div id="gcPreloadProgressWrap" class="merge-preload-progress-wrap" style="display: none;">
+        <div class="merge-preload-progress-header">
+          <div class="merge-preload-progress-title">
+            <span class="spinner-wheel spinner-small" id="gcPreloadSpinner"></span>
+            <span id="gcPreloadProgressText" data-i18n="catalog.preload_in_progress">Кэширование раздела в память...</span>
+            <span id="gcPreloadSubText" class="merge-preload-subtext"></span>
+          </div>
+          <div class="merge-preload-progress-stats">
+            <span id="gcPreloadProgressCount" class="merge-preload-count">0 / 0</span>
+            <span id="gcPreloadProgressPercent" class="merge-preload-percent">0%</span>
+            <button type="button" class="gc-preload-cancel-btn" id="btnGcPreloadCancel" title="Отмена" data-i18n-title="common.cancel">&times;</button>
+          </div>
+        </div>
+        <div class="merge-preload-progress-track">
+          <div id="gcPreloadProgressBar" class="merge-preload-progress-bar" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="gc-progress-wrap" id="gcProgressWrap" style="display: none;">
+        <div class="gc-progress-info">
+          <span id="gcProgressText">Индексация...</span>
+          <span id="gcProgressPct">0%</span>
+        </div>
+        <div class="gc-progress-bar">
+          <div class="gc-progress-fill" id="gcProgressFill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="gc-workspace">
+        <!-- Left Column: Section Switcher & Game Categories -->
+        <aside class="gc-left-col" id="gcLeftCol">
+          <div class="gc-section-tabs">
+            <button type="button" class="gc-sec-tab active" id="btnGcSecCas">
+              <span>CAS</span>
+              <span class="gc-sec-badge" id="gcCasTotalBadge">0</span>
+            </button>
+            <button type="button" class="gc-sec-tab" id="btnGcSecBb">
+              <span>BuildBuy</span>
+              <span class="gc-sec-badge" id="gcBbTotalBadge">0</span>
+            </button>
+          </div>
+
+          <div class="gc-bb-mode-bar" id="gcBbModeBar" style="display: none;">
+            <button type="button" class="gc-bb-mode-btn active" id="btnGcBbModeFunc" data-i18n="catalog.bb_mode_function">По функциям</button>
+            <button type="button" class="gc-bb-mode-btn" id="btnGcBbModeRoom" data-i18n="catalog.bb_mode_room">По комнатам</button>
+          </div>
+
+          <div class="gc-cat-tools">
+            <input type="text" class="gc-input" id="gcCatSearchInput" placeholder="Поиск категории..." data-i18n-placeholder="catalog.cat_search_ph">
+            <label class="gc-hide-empty-lbl">
+              <input type="checkbox" id="chkGcHideEmpty" checked>
+              <span data-i18n="catalog.hide_empty">Скрыть пустые</span>
+            </label>
+          </div>
+
+          <div class="gc-tree-scroll" id="gcCategoryTree"></div>
+        </aside>
+
+        <div class="gc-resizer" id="gcResizerLeft" title="Потяните для изменения ширины"></div>
+
+        <!-- Center Column: Filters & Mods Grid -->
+        <section class="gc-center-col">
+          <div class="gc-toolbar">
+            <input type="text" class="gc-input gc-search-main" id="gcSearchInput" placeholder="Поиск мода, автора или файла..." data-i18n-placeholder="catalog.search_ph">
+            <select id="gcStatusSelect" class="gc-select">
+              <option value="all" data-i18n="catalog.status_all">Все моды</option>
+              <option value="enabled" data-i18n="catalog.status_enabled">🟢 Включенные</option>
+              <option value="disabled" data-i18n="catalog.status_disabled">🔴 Отключенные</option>
+              <option value="merged" data-i18n="catalog.status_merged">📦 Из Merge-паков</option>
+            </select>
+            <select id="gcSortSelect" class="gc-select">
+              <option value="name_asc" data-i18n="catalog.sort_name_asc">А–Я (название)</option>
+              <option value="name_desc" data-i18n="catalog.sort_name_desc">Я–А (название)</option>
+              <option value="newest" data-i18n="catalog.sort_newest">Сначала новые</option>
+              <option value="size_desc" data-i18n="catalog.sort_size_desc">По размеру</option>
+              <option value="author" data-i18n="catalog.sort_author">По автору</option>
+              <option value="price_asc" data-bb-only="1" hidden data-i18n="catalog.sort_price_asc">Цена § (возр.)</option>
+              <option value="price_desc" data-bb-only="1" hidden data-i18n="catalog.sort_price_desc">Цена § (убыв.)</option>
+            </select>
+            <div class="gc-view-toggle">
+              <button type="button" class="gc-icon-pill active" id="btnGcModeGrid" title="Сетка" data-i18n-title="catalog.view_grid">⊞</button>
+              <button type="button" class="gc-icon-pill" id="btnGcModeList" title="Список" data-i18n-title="catalog.view_list">☰</button>
+            </div>
+            <input type="range" id="gcScaleSlider" class="gc-scale-slider" min="90" max="220" value="124" title="Размер карточек" data-i18n-title="catalog.card_size_title">
+          </div>
+
+          <div class="gc-subfilters">
+            <div id="gcCasFilters" class="gc-subfilters-group">
+              <div class="gc-gender-pills">
+                <button type="button" class="gc-gender-btn active" data-gender="all" data-i18n="catalog.gender_all">Все</button>
+                <button type="button" class="gc-gender-btn" data-gender="Female" data-i18n="catalog.gender_female">Жен</button>
+                <button type="button" class="gc-gender-btn" data-gender="Male" data-i18n="catalog.gender_male">Муж</button>
+                <button type="button" class="gc-gender-btn" data-gender="Unisex" data-i18n="catalog.gender_unisex">Унисекс</button>
+              </div>
+              <select id="gcAgeSelect" class="gc-select"></select>
+              <select id="gcOutfitSelect" class="gc-select"></select>
+            </div>
+
+            <div id="gcBbFilters" class="gc-subfilters-group" style="display: none;">
+              <div id="gcRoomFilterWrap" style="display: flex; align-items: center;">
+                <select id="gcRoomSelect" class="gc-select"></select>
+              </div>
+              <select id="gcStyleSelect" class="gc-select"></select>
+            </div>
+
+            <button type="button" class="gc-reset-btn" id="btnGcResetFilters" data-i18n="catalog.btn_reset_filters">✕ Сбросить</button>
+          </div>
+
+          <div class="gc-items-scroll" id="gcItemsScroll">
+            <div class="gc-items-grid" id="gcItemsGrid"></div>
+            <div class="gc-load-more-wrap" id="gcLoadMoreWrap" style="display: none;">
+              <button type="button" class="tool-btn" id="btnGcLoadMore" data-i18n="catalog.btn_load_more">Показать ещё...</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="gc-resizer" id="gcResizerRight" title="Потяните для изменения ширины"></div>
+
+        <!-- Right Column: Docked 3D Preview -->
+        <aside class="gc-right-col" id="gcRightCol">
+          <div class="gc-3d-empty" id="gc3dEmpty">
+            <div style="font-size: 40px;">🧊</div>
+            <div class="gc-3d-empty-title" data-i18n="catalog.preview_empty_title">Выберите мод слева для 3D-просмотра</div>
+            <div class="gc-3d-empty-sub" data-i18n="catalog.preview_empty_sub">Нажмите на любую карточку — здесь откроется 3D-модель, свотчи и теги. ПКМ — быстрые действия (вкл / выкл / удалить).</div>
+          </div>
+          <div class="gc-3d-host" id="gc3dHost"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Catalog Context Menu -->
+  <div id="gcContextMenu" class="context-menu" style="display: none; z-index: 10000100; min-width: 235px;"></div>
+
+  <!-- Game Catalog Delete Confirmation Modal -->
+  <div id="gcDeleteConfirmModal" class="modal-overlay" style="display: none; z-index: 10000045;">
+    <div class="settings-card" style="max-width: 470px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">🗑️</span>
+          <h2 id="gcDeleteModalTitle" data-i18n="catalog.delete_modal_title">Удалить файл мода?</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnGcDeleteClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div id="gcDeleteModalDesc" style="font-size: 13.5px; line-height: 1.5;" data-i18n="catalog.delete_modal_desc">
+          Этот .package файл будет удалён с диска безвозвратно:
+        </div>
+        <div id="gcDeleteFileName" class="gc-delete-fname"></div>
+        <div id="gcDeleteMergeWarn" class="ls-need-folder-warn" style="display: none;">
+          <span style="font-size: 16px; flex-shrink: 0;">⚠️</span>
+          <span data-i18n="catalog.delete_merge_warn">Внимание: этот предмет находится внутри объединённого Merge-пака! Будет удалён весь файл пака.</span>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnGcDeleteCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-danger" id="btnGcDeleteConfirm" data-i18n="catalog.btn_confirm_delete">Удалить файл</button>
+        </div>
       </div>
     </div>
   </div>
