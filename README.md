@@ -267,6 +267,19 @@
 
     <img width="1807" height="940" alt="27" src="https://github.com/user-attachments/assets/b51a54d4-e261-47aa-b14d-fa5b3c4cb5c9" />
 
+18. GAME CATEGORY MOD CATALOG (CAS & BUILD/BUY)
+    • Resizable Three-Panel Browser: CAS and BuildBuy section tabs with live mod counters, 'By Function' and 'By Room' trees for Build/Buy, category search and 'Hide empty' toggle, supporting standalone .package files, nested Merge pack submods (without duplicate cards), and disabled .disabled files.
+    • Filtering, Sorting & Keyboard Navigation: status filter (All, Enabled, Disabled, From Merge packs), CAS filters (Gender, Age, Outfit category), Build/Buy filters (Room, Style), sort by name, newest, size, creator, or Simoleon (§) price, Grid/List toggle, card scale slider, arrow-key navigation, and persistent restore of last active category & card focus.
+    • Docked 3D Preview & Section Cache Preloading: side 3D viewport renders the exact card swatch with zone-aware camera framing and brow-free skin swaps for eyebrows; 'Preload Section' progress bar pre-caches thumbnails, meshes, and textures; right-click menu toggles .disabled, opens in Sims 4 Studio, reveals in Explorer, or deletes safely, plus quick access to Diagnostics tools.
+
+    <img width="1915" height="1024" alt="29" src="https://github.com/user-attachments/assets/92c8bb76-a2c6-4784-8f0a-200d45c0ae13" />
+
+19. LOADING SCREEN MANAGER & CUSTOM CREATOR
+    • Library & Auto-Rotation: inspects TransitionScreen.gfx to manage your active Mods loading screen and external Library folder, swap or restore EA defaults in 1 click, resolve multi-screen conflicts in Mods, filter (All, Favorites, Optimizable), pick Random, and auto-rotate every time The Sims 4 exits.
+    • Preview: full-screen viewer with 'In-Game View' overlay (Plumbob + tip bar), rename, and Recycle Bin deletion.
+    • Custom Loading Screen Creator: build .package mods from any image or Media Gallery screenshot in 16:9 (Full HD, 2K) and 21:9 UltraWide (2560×1080, 3440×1440), Cover or Fit + Blur Edges mode, zoom/pan controls, darken & bottom gradient sliders, tip color picker, and Custom Plumbob Studio (3D colored crystal, PNG/GIF/WebP animation with solid background removal, or hidden Plumbob).
+
+    <img width="1082" height="738" alt="31" src="https://github.com/user-attachments/assets/6fc7be52-672f-4634-9dfe-57e52f36488d" /><img width="1165" height="934" alt="30" src="https://github.com/user-attachments/assets/2ddef9eb-8d78-4fd9-8df9-b40412fed0c7" />
 
 💡Standalone Operation: The Sims 4 is not required to view standalone .package files, but needed for live Mods folder integration.
 
