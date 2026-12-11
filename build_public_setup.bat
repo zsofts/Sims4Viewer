@@ -26,13 +26,13 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
-if not exist "SIMS4VIEWERZS.exe" (
+if not exist "SIMS4VIEWERZS\SIMS4VIEWERZS.exe" (
     echo.
-    echo [ERROR] SIMS4VIEWERZS.exe not found after PyInstaller!
+    echo [ERROR] SIMS4VIEWERZS\SIMS4VIEWERZS.exe not found after PyInstaller!
     pause
     exit /b 1
 )
-echo [OK] SIMS4VIEWERZS.exe built successfully.
+echo [OK] SIMS4VIEWERZS\SIMS4VIEWERZS.exe built successfully.
 echo.
 
 :: Step 3: Build Electron NSIS Installer

@@ -193,7 +193,10 @@ app.whenReady().then(async () => {
   const unpackedDir = __dirname.includes('app.asar') && !__dirname.includes('app.asar.unpacked')
     ? __dirname.replace('app.asar', 'app.asar.unpacked')
     : __dirname;
-  let serverExe = path.join(unpackedDir, 'SIMS4VIEWERZS.exe');
+  let serverExe = path.join(unpackedDir, 'SIMS4VIEWERZS', 'SIMS4VIEWERZS.exe');
+  if (!fs.existsSync(serverExe)) {
+    serverExe = path.join(unpackedDir, 'SIMS4VIEWERZS.exe');
+  }
   if (!fs.existsSync(serverExe)) {
     serverExe = path.join(unpackedDir, 'server.exe');
   }
@@ -203,6 +206,7 @@ app.whenReady().then(async () => {
   const serverEnv = { 
     ...process.env, 
     FLASK_PORT: String(serverPort),
+    ZS_BASE_DIR: unpackedDir,
     ZS_USER_DATA: userDataPath,
     PYTHONUNBUFFERED: '1'
   };

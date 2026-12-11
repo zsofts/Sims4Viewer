@@ -36,6 +36,7 @@ from urllib.parse import unquote
 from concurrent.futures import ThreadPoolExecutor
 
 image_executor = ThreadPoolExecutor(max_workers=min(8, max(4, (os.cpu_count() or 4))))
+diffuse_3d_executor = ThreadPoolExecutor(max_workers=min(4, max(2, (os.cpu_count() or 4) // 2)))
 mesh_executor = ThreadPoolExecutor(max_workers=2)
 
 def _decode_thumb(data, cache_file, full_size=False):
@@ -53,7 +54,8 @@ THUMBNAIL_SEMAPHORE = threading.Semaphore(2)
 import queue
 from flask import Flask, jsonify, request, send_file, send_from_directory, Response, make_response, stream_with_context
 
-from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, game_status, media, blender_export, ww_anatomy
+from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, game_status, media, blender_export, ww_anatomy, loading_screens, game_catalog
+from ts4.worker import detect_image_mime, detect_image_file_mime, find_existing_thumb_cache
 
 def _get_media_dirs():
     """Возвращает пути к папкам Снимков экрана и Записанных видеороликов."""
@@ -98,7 +100,7 @@ def ensure_critical_public_files():
     try:
         import shutil
         public_dir = os.path.join(BASE_DIR, 'public')
-        for name in ('index.html', 'style.css', 'changelog.txt'):
+        for name in ('index.html', 'style.css', 'changelog.txt', 'i18n.js', 'app.js'):
             target = os.path.join(public_dir, name)
             bak = os.path.join(public_dir, name + '.bak')
             if not os.path.exists(bak) or not os.path.exists(target):
@@ -112,6 +114,10 @@ def ensure_critical_public_files():
                 elif name == 'index.html' and ('app.js' not in txt or len(txt) < 100000):
                     needs_restore = True
                 elif name == 'style.css' and ('.history-drawer-tab' not in txt or len(txt) < 100000):
+                    needs_restore = True
+                elif name == 'i18n.js' and ('window.i18n = i18n' not in txt or len(txt) < 200000):
+                    needs_restore = True
+                elif name == 'app.js' and ('initLoadingScreenManager' not in txt or len(txt) < 500000):
                     needs_restore = True
             except Exception:
                 needs_restore = True
@@ -157,6 +163,8 @@ def track_request_start():
     global _ACTIVE_HTTP_REQUESTS
     try:
         path = request.path or ''
+        if not getattr(sys, 'frozen', False) and path in ('/', '/index.html', '/i18n.js', '/app.js', '/style.css'):
+            ensure_critical_public_files()
         if not _is_ignored_activity_http_path(path):
             with _ACTIVE_HTTP_LOCK:
                 _ACTIVE_HTTP_REQUESTS += 1
@@ -205,9 +213,11 @@ def apply_response_headers_and_compression(response):
             response.headers['Pragma'] = 'no-cache'
             response.headers['Expires'] = '-1'
 
-    # Fast gzip compression for JSON/JS/CSS/HTML payloads > 1 KB
+    # Fast gzip compression for JSON/JS/CSS/HTML payloads > 1 KB (skip for local loopback)
+    is_loopback = request.remote_addr in ('127.0.0.1', '::1', 'localhost')
     if (
-        response.status_code == 200
+        not is_loopback
+        and response.status_code == 200
         and not response.direct_passthrough
         and 'Content-Encoding' not in response.headers
         and 'gzip' in (request.headers.get('Accept-Encoding') or '').lower()
@@ -295,13 +305,20 @@ def load_saves_dir():
 
 
 def load_game_dir():
-    """Папка установленной игры: из конфига, иначе поиск по обычным местам."""
+    """Папка установленной игры: из конфига, иначе автопоиск по обычным местам, реестру, Steam и дискам."""
     path = load_config().get('gameDir')
     if path and os.path.isdir(path):
-        return os.path.normpath(path)
+        return resolve_game_root(path) or os.path.normpath(path)
     for candidate in GAME_DIR_CANDIDATES:
         if os.path.isdir(os.path.join(candidate, 'Data', 'Client')):
             return candidate
+    try:
+        from ts4 import loading_screens as _ls_disc
+        for cand in _ls_disc.discover_sims4_game_dirs():
+            if os.path.isdir(os.path.join(cand, 'Data', 'Client')):
+                return cand
+    except Exception:
+        pass
     return None
 
 
@@ -781,6 +798,10 @@ def api_settings():
             else:
                 current_game_dir = None
                 changes['gameDir'] = ''
+            try:
+                loading_screens.invalidate_cache()
+            except Exception:
+                pass
         if 's4sPath' in data:
             raw = (data.get('s4sPath') or '').strip()
             if raw:
@@ -822,13 +843,18 @@ def api_settings():
         if index_needed:
             cache_db.clear_tray_cache()
             indexer.start_indexing_async(current_mods_dir, full=True, force=True)
+        cfg_saved = load_config()
         return jsonify({'success': True, 'modsDir': current_mods_dir,
                         'trayDir': current_tray_dir,
                         'savesDir': current_saves_dir,
                         'gameDir': current_game_dir, 's4sPath': current_s4s_path,
+                        'cacheSizeLimit': cfg_saved.get('cacheSizeLimit', 100),
+                        'thumbCacheSizeLimit': cfg_saved.get('thumbCacheSizeLimit', 300),
+                        'meshCacheSizeLimit': cfg_saved.get('meshCacheSizeLimit', 100),
                         'indexNeeded': index_needed})
     active_tray = current_tray_dir or load_tray_dir()
     active_saves = current_saves_dir or load_saves_dir()
+    cfg = load_config()
     return jsonify({
         'modsDir': current_mods_dir,
         'exists': os.path.isdir(current_mods_dir),
@@ -845,7 +871,9 @@ def api_settings():
         's4sExeFound': bool(find_s4s_exe(current_s4s_path)),
         'gameIndex': gameindex.status(),
         'locale': _get_game_locale(),
-        'cacheSizeLimit': load_config().get('cacheSizeLimit', 100),
+        'cacheSizeLimit': cfg.get('cacheSizeLimit', 100),
+        'thumbCacheSizeLimit': cfg.get('thumbCacheSizeLimit', 300),
+        'meshCacheSizeLimit': cfg.get('meshCacheSizeLimit', 100),
     })
 
 def _get_game_locale():
@@ -875,7 +903,7 @@ def api_cache_info():
                         except Exception:
                             pass
     cfg = load_config()
-    limit_mb = cfg.get('cacheSizeLimit', 100) + cfg.get('thumbCacheSizeLimit', 100) + cfg.get('meshCacheSizeLimit', 100)
+    limit_mb = cfg.get('cacheSizeLimit', 100) + cfg.get('thumbCacheSizeLimit', 300) + cfg.get('meshCacheSizeLimit', 100)
     return jsonify({
         'sizeBytes': total_size,
         'limitMb': limit_mb,
@@ -1170,6 +1198,14 @@ def api_select_folder():
     elif kind == 'tray':
         title = custom_title or 'Выберите папку Tray'
         start = current_tray_dir or DEFAULT_TRAY_DIR or 'C:\\'
+    elif kind == 'loading_screens':
+        title = custom_title or 'Выберите папку загрузочных экранов (не в папке Mods)'
+        cfg_ls = (load_config().get('loadingScreensDir') or '').strip()
+        if cfg_ls and os.path.isdir(cfg_ls):
+            start = cfg_ls
+        else:
+            docs_d = os.path.join(os.path.expanduser('~'), 'Documents')
+            start = docs_d if os.path.isdir(docs_d) else 'C:\\'
     elif kind == 'export':
         title = custom_title or 'Выберите папку для экспорта'
         req_init = (request.args.get('initialdir') or ((request.json or {}).get('initialdir') if request.is_json else '') or '').strip()
@@ -1246,16 +1282,65 @@ def api_game_index_clear():
 
 # --- The Sims 4 Game Process & Version Status ---
 
+_ls_game_watch_lock = threading.Lock()
+_ls_last_game_running = False
+_ls_last_auto_rotate_ts = 0.0
+_ls_pending_rotated_name = None
+
+
+def _trigger_ls_auto_rotate_async():
+    def _worker():
+        global _ls_pending_rotated_name
+        try:
+            time.sleep(2.0)
+            cfg = load_config()
+            if not cfg.get('loadingScreenAutoRotate'):
+                return
+            mods_d = current_mods_dir or load_mods_dir()
+            lib_d = (cfg.get('loadingScreensDir') or '').strip()
+            ok, _ = loading_screens.validate_library_dir(lib_d, mods_d)
+            if not ok:
+                return
+            favs = {str(x).lower() for x in (cfg.get('loadingScreenFavorites') or []) if x}
+            fav_only = bool(cfg.get('loadingScreenAutoRotateFavOnly', False))
+            chosen = loading_screens.activate_random_loading_screen(
+                mods_d, lib_d, favorites=favs, fav_only=fav_only
+            )
+            if chosen:
+                with _ls_game_watch_lock:
+                    _ls_pending_rotated_name = chosen.get('displayName') or chosen.get('name') or ''
+        except Exception as exc:
+            print(f'[loading_screens] auto-rotate warning: {exc}')
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 @app.route('/api/game/status')
 def api_game_status():
     """Возвращает статус запущенного процесса The Sims 4 и версию игры."""
+    global _ls_last_game_running, _ls_last_auto_rotate_ts, _ls_pending_rotated_name
     g_dir = current_game_dir or load_game_dir()
     d_dir = current_saves_dir or load_saves_dir()
     if d_dir:
         # Папка The Sims 4 в Документах — это родительская папка для saves/Mods/Tray
         if os.path.basename(d_dir).lower() in ('saves', 'mods', 'tray'):
             d_dir = os.path.dirname(d_dir)
-    return jsonify(game_status.get_game_full_status(game_dir=g_dir, docs_dir=d_dir))
+    res = game_status.get_game_full_status(game_dir=g_dir, docs_dir=d_dir)
+    now_running = bool(res.get('isRunning'))
+    should_rotate = False
+    with _ls_game_watch_lock:
+        was_running = _ls_last_game_running
+        _ls_last_game_running = now_running
+        if was_running and not now_running and (time.time() - _ls_last_auto_rotate_ts) > 15.0:
+            if load_config().get('loadingScreenAutoRotate'):
+                _ls_last_auto_rotate_ts = time.time()
+                should_rotate = True
+        if _ls_pending_rotated_name:
+            res['autoRotatedLoadingScreen'] = _ls_pending_rotated_name
+            _ls_pending_rotated_name = None
+    if should_rotate:
+        _trigger_ls_auto_rotate_async()
+    return jsonify(res)
 
 
 # --- Game Configurations (Default.ini, Camera.ini, VideoCamera.ini) ---
@@ -2722,17 +2807,25 @@ def api_tray_image():
     except OSError:
         cmtime = 0
     h = hashlib.md5(target.encode('utf-8', 'ignore')).hexdigest()[:16]
-    etag = f'W/"tray_v5_{h}_{cmtime}"'
+    ext = os.path.splitext(cached_file)[1].lower().lstrip('.') or 'jpg'
+    etag_val = f"tray_v5_{h}_{cmtime}_{ext}"
+    etag = f'W/"{etag_val}"'
     if_none = request.headers.get('If-None-Match', '')
-    if if_none and (if_none == etag or if_none.strip('W/"') == f"tray_v5_{h}_{cmtime}"):
+    if if_none and (if_none == etag or if_none.strip('W/"') == etag_val):
         return Response(status=304)
 
-    mime = 'image/png' if cached_file.lower().endswith('.png') else 'image/jpeg'
     try:
         with open(cached_file, 'rb') as f:
             img_data = f.read()
     except Exception:
         return jsonify({'error': 'Не удалось прочитать кэшированное изображение'}), 500
+
+    if img_data[:4] == b'RIFF' and img_data[8:12] == b'WEBP':
+        mime = 'image/webp'
+    elif img_data.startswith(b'\x89PNG\r\n\x1a\n'):
+        mime = 'image/png'
+    else:
+        mime = 'image/jpeg'
 
     resp = Response(img_data, mimetype=mime)
     resp.headers['Cache-Control'] = 'no-cache'
@@ -3672,23 +3765,26 @@ def api_sim_game_deformers():
     gender = 'female'
     rig_id = None
     physique_info = None
+    is_beast_werewolf = False
     if request.method == 'POST':
         req_json = request.get_json(silent=True) or {}
         modifiers = req_json.get('modifiers', [])
         gender = req_json.get('gender', 'female')
         rig_id = req_json.get('rigId')
         physique_info = req_json.get('physiqueInfo')
+        is_beast_werewolf = bool(req_json.get('isBeastWerewolf'))
     else:
         inst_param = request.args.get('instances', '')
         gender = request.args.get('gender', 'female')
         rig_id = request.args.get('rigId')
+        is_beast_werewolf = str(request.args.get('isBeastWerewolf', '')).lower() in ('1', 'true', 'yes')
         if inst_param:
             for s in inst_param.split(','):
                 s = s.strip()
                 if s:
                     modifiers.append({'instance': s, 'value': 1.0})
 
-    data = deformers.extract_game_modifiers(game_dir, modifiers, gender=gender, rig_id=rig_id, physique_info=physique_info)
+    data = deformers.extract_game_modifiers(game_dir, modifiers, gender=gender, rig_id=rig_id, physique_info=physique_info, is_beast_werewolf=is_beast_werewolf)
     return jsonify(data)
 
 
@@ -3734,6 +3830,17 @@ def api_sim_pet_coat_texture():
     return Response(png_bytes, mimetype='image/png')
 
 
+@app.route('/api/sim/werewolf_fur_normal', methods=['GET'])
+def api_sim_werewolf_fur_normal():
+    from ts4 import pelt
+    rig_id = (request.args.get('rig') or 'ym').strip()
+    game_dir = current_game_dir or load_game_dir()
+    png_bytes = pelt.get_werewolf_fur_normal_png(rig_id, game_dir=game_dir)
+    if not png_bytes:
+        return Response(status=204)
+    return Response(png_bytes, mimetype='image/png')
+
+
 @app.route('/api/sim/skin_tone_texture', methods=['GET'])
 def api_sim_skin_tone_texture():
     from ts4 import skintones
@@ -3761,6 +3868,25 @@ def api_sim_skin_tone_texture():
     if not png_bytes:
         return Response(status=204)
     return Response(png_bytes, mimetype='image/png', headers={'Cache-Control': 'public, max-age=3600'})
+
+
+def _locate_valid_emission(pkg, textures_dict, fallback_textures=None, max_dim=None):
+    """Returns (em_key, cache_name, is_cached) if part/submesh has a resolvable EmissionMap."""
+    em_key = None
+    if isinstance(textures_dict, dict):
+        em_key = textures_dict.get('EmissionMap')
+    if (not em_key or getattr(em_key, 'instance', 0) == 0) and isinstance(fallback_textures, dict):
+        em_key = fallback_textures.get('EmissionMap')
+    if not em_key or getattr(em_key, 'instance', 0) == 0:
+        return None, None, False
+    c_name = modinfo._cache_name(pkg, em_key, 'EmissionMap', max_dim=max_dim)
+    is_cached = (
+        modinfo.get_ram_texture_bytes(c_name) is not None or
+        (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0)
+    )
+    if not is_cached and modinfo.locate_resource(pkg, em_key)[0] is None:
+        return None, None, False
+    return em_key, c_name, is_cached
 
 
 @app.route('/api/sim/prewarm_outfit', methods=['POST'])
@@ -3807,19 +3933,24 @@ def api_sim_prewarm_outfit():
             prio = int(it.get('priority', 3))
         except Exception:
             prio = 3
+        try:
+            item_md_raw = int(it.get('maxDim') or 0)
+            item_md = item_md_raw if item_md_raw > 0 else max_dim
+        except Exception:
+            item_md = max_dim
         geom_inst = (it.get('geomInstanceHex') or '').strip()
-        unique_items.append((prio, cache_key, rel_path, norm_inst, geom_inst))
+        unique_items.append((prio, cache_key, rel_path, norm_inst, geom_inst, item_md))
 
     unique_items.sort(key=lambda x: x[0])
 
-    md_param = f"&max_dim={max_dim}" if max_dim else ""
     results = {}
     tex_jobs = []
     tex_jobs_lock = threading.Lock()
     results_lock = threading.Lock()
 
     def _prepare_one(entry):
-        prio, cache_key, rel_path, norm_inst, geom_inst = entry
+        prio, cache_key, rel_path, norm_inst, geom_inst, item_md = entry
+        md_param = f"&max_dim={item_md}" if item_md else ""
         full = safe_join(rel_path)
         if not full or not os.path.isfile(full):
             return
@@ -3880,26 +4011,58 @@ def api_sim_prewarm_outfit():
             inst_param = f"&instance={hex(target_inst)}"
 
             maps = {}
-            diff_key = part.textures.get('DiffuseMap') if getattr(part, 'textures', None) else None
+            part_textures = getattr(part, 'textures', None) or {}
+            em_key, em_cname, is_em_cached = _locate_valid_emission(info.pkg, part_textures, max_dim=item_md)
+
+            def _add_map_entry(src_dict, role_name, out_dict, sub_idx=None, pre_key=None, pre_cname=None, pre_cached=None, job_prio=prio):
+                t_key = pre_key if pre_key is not None else src_dict.get(role_name)
+                if not t_key or getattr(t_key, 'instance', 0) == 0:
+                    return False
+                c_name = pre_cname or modinfo._cache_name(info.pkg, t_key, role_name, max_dim=item_md)
+                is_c = pre_cached if pre_cached is not None else (
+                    modinfo.get_ram_texture_bytes(c_name) is not None or
+                    (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0)
+                )
+                if not is_c and role_name == 'DiffuseMap' and modinfo.locate_resource(info.pkg, t_key)[0] is None:
+                    return False
+                if is_c:
+                    t_url = f"/api/texture/{c_name}?v={pkg_mtime}"
+                else:
+                    sub_p = f"&subpart={sub_idx}" if sub_idx is not None else ""
+                    t_url = f"/api/package/texture_raw?path={quoted_rel}&part={part_index}{sub_p}&role={role_name}{inst_param}&cache_file={c_name}{md_param}&v={pkg_mtime}"
+                    with tex_jobs_lock:
+                        tex_jobs.append((job_prio, info.pkg, t_key, role_name, c_name, item_md))
+                suffix = f"_mesh{sub_idx}" if sub_idx is not None else ""
+                out_dict[role_name] = {
+                    'url': t_url,
+                    'file': f"{safe_pkg_base}_{role_name}{suffix}.png",
+                    'cache_file': c_name,
+                }
+                return True
+
+            if em_key:
+                maps['hasEmission'] = True
+                _add_map_entry(part_textures, 'EmissionMap', maps, pre_key=em_key, pre_cname=em_cname, pre_cached=is_em_cached, job_prio=prio + 1)
+
+            diff_key = part_textures.get('DiffuseMap')
             if diff_key and getattr(diff_key, 'instance', 0) != 0:
-                c_name = modinfo._cache_name(info.pkg, diff_key, 'DiffuseMap', max_dim=max_dim)
+                c_name = modinfo._cache_name(info.pkg, diff_key, 'DiffuseMap', max_dim=item_md)
                 is_cached = (
                     modinfo.get_ram_texture_bytes(c_name) is not None or
                     (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0)
                 )
-                if is_cached:
-                    url = f"/api/texture/{c_name}?v={pkg_mtime}"
+                if not is_cached and modinfo.locate_resource(info.pkg, diff_key)[0] is None:
+                    if not em_key:
+                        maps['missingDiffuse'] = True
+                        maps['missingDiffuseReason'] = 'unresolvable'
                 else:
-                    url = f"/api/package/texture_raw?path={quoted_rel}&part={part_index}&role=DiffuseMap{inst_param}&cache_file={c_name}{md_param}&v={pkg_mtime}"
-                    with tex_jobs_lock:
-                        tex_jobs.append((prio, info.pkg, diff_key, 'DiffuseMap', c_name))
-                maps['DiffuseMap'] = {
-                    'url': url,
-                    'file': f"{safe_pkg_base}_DiffuseMap.png",
-                    'cache_file': c_name,
-                }
-            else:
+                    _add_map_entry(part_textures, 'DiffuseMap', maps, pre_key=diff_key, pre_cname=c_name, pre_cached=is_cached, job_prio=prio)
+            elif not em_key:
                 maps['missingDiffuse'] = True
+                maps['missingDiffuseReason'] = 'none'
+
+            for sec_role in ('NormalMap', 'SpecularMap', 'SpecularMask'):
+                _add_map_entry(part_textures, sec_role, maps, job_prio=prio + 2)
 
             maps_array = []
             if getattr(part, 'submesh_textures', None):
@@ -3908,26 +4071,28 @@ def api_sim_prewarm_outfit():
                     for flag_k in ('isGlass', 'isMirror', 'alphaFromDiffuse'):
                         if flag_k in sub_tex:
                             sub_maps[flag_k] = True
+                    s_em_key, s_em_cname, s_em_cached = _locate_valid_emission(info.pkg, sub_tex, fallback_textures=part_textures, max_dim=item_md)
+                    if s_em_key:
+                        sub_maps['hasEmission'] = True
+                        _add_map_entry(sub_tex, 'EmissionMap', sub_maps, sub_idx=sub_idx, pre_key=s_em_key, pre_cname=s_em_cname, pre_cached=s_em_cached, job_prio=prio + 1)
                     s_diff = sub_tex.get('DiffuseMap')
                     if s_diff and getattr(s_diff, 'instance', 0) != 0:
-                        c_name = modinfo._cache_name(info.pkg, s_diff, 'DiffuseMap', max_dim=max_dim)
+                        c_name = modinfo._cache_name(info.pkg, s_diff, 'DiffuseMap', max_dim=item_md)
                         is_sub_cached = (
                             modinfo.get_ram_texture_bytes(c_name) is not None or
                             (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0)
                         )
-                        if is_sub_cached:
-                            url = f"/api/texture/{c_name}?v={pkg_mtime}"
+                        if not is_sub_cached and modinfo.locate_resource(info.pkg, s_diff)[0] is None:
+                            if not s_em_key:
+                                sub_maps['missingDiffuse'] = True
+                                sub_maps['missingDiffuseReason'] = 'unresolvable'
                         else:
-                            url = f"/api/package/texture_raw?path={quoted_rel}&part={part_index}&subpart={sub_idx}&role=DiffuseMap{inst_param}&cache_file={c_name}{md_param}&v={pkg_mtime}"
-                            with tex_jobs_lock:
-                                tex_jobs.append((prio, info.pkg, s_diff, 'DiffuseMap', c_name))
-                        sub_maps['DiffuseMap'] = {
-                            'url': url,
-                            'file': f"{safe_pkg_base}_DiffuseMap_mesh{sub_idx}.png",
-                            'cache_file': c_name,
-                        }
-                    else:
+                            _add_map_entry(sub_tex, 'DiffuseMap', sub_maps, sub_idx=sub_idx, pre_key=s_diff, pre_cname=c_name, pre_cached=is_sub_cached, job_prio=prio)
+                    elif not s_em_key:
                         sub_maps['missingDiffuse'] = True
+                        sub_maps['missingDiffuseReason'] = 'none'
+                    for sec_role in ('NormalMap', 'SpecularMap', 'SpecularMask'):
+                        _add_map_entry(sub_tex, sec_role, sub_maps, sub_idx=sub_idx, job_prio=prio + 2)
                     maps_array.append(sub_maps)
 
             cp = getattr(part, 'part', None)
@@ -3960,17 +4125,17 @@ def api_sim_prewarm_outfit():
     elif unique_items:
         _prepare_one(unique_items[0])
 
-    # Submit uncached DiffuseMap decodes to image_executor in priority order
+    # Submit uncached textures to image_executor in priority order (Diffuse first, secondary maps after)
     if tex_jobs:
         tex_jobs.sort(key=lambda x: x[0])
         submitted_cnames = set()
-        for _prio, pkg_obj, tex_key, role_name, cname in tex_jobs:
+        for _prio, pkg_obj, tex_key, role_name, cname, job_md in tex_jobs:
             if cname in submitted_cnames:
                 continue
             submitted_cnames.add(cname)
             try:
                 if image_executor is not None:
-                    image_executor.submit(modinfo.texture_png, pkg_obj, tex_key, role_name, max_dim)
+                    image_executor.submit(modinfo.texture_png, pkg_obj, tex_key, role_name, job_md)
             except Exception:
                 pass
 
@@ -4276,25 +4441,44 @@ def api_package_texture():
     return jsonify(result)
 
 
+def _texture_mime_from_bytes(raw_bytes, default_name=''):
+    if raw_bytes and len(raw_bytes) >= 4:
+        if raw_bytes[:4] == b'\x89PNG':
+            return 'image/png'
+        if raw_bytes[:4] == b'RIFF':
+            return 'image/webp'
+    return 'image/webp' if default_name.lower().endswith('.webp') else 'image/png'
+
+
 @app.route('/api/package/texture_raw')
 def api_package_texture_raw():
     indexer.notify_user_activity(2.5)
-    
+    role = request.args.get('role', 'DiffuseMap')
+
     # 0. Сверхбыстрый путь (0-1ms) без повторного разбора пакета и CAS-частей
     cache_file = request.args.get('cache_file')
     if cache_file and os.path.basename(cache_file) == cache_file:
-        mime = 'image/webp' if cache_file.lower().endswith('.webp') else 'image/png'
+        if role != 'DiffuseMap' and modinfo.is_negative_texture(cache_file):
+            resp = jsonify({'error': f'Texture {role} is blank or unavailable'})
+            resp.status_code = 404
+            resp.headers['X-Texture-Blank'] = '1'
+            return resp
         raw_bytes = modinfo.get_ram_texture_bytes(cache_file)
         if raw_bytes is not None:
-            resp = Response(raw_bytes, mimetype=mime)
+            resp = Response(raw_bytes, mimetype=_texture_mime_from_bytes(raw_bytes, cache_file))
             resp.headers['Cache-Control'] = 'public, max-age=86400'
             return resp
 
         # Если фоновый поток прямо сейчас декодирует эту текстуру, ждем завершения
         modinfo.wait_in_flight_decode(cache_file, timeout=20.0)
+        if role != 'DiffuseMap' and modinfo.is_negative_texture(cache_file):
+            resp = jsonify({'error': f'Texture {role} is blank or unavailable'})
+            resp.status_code = 404
+            resp.headers['X-Texture-Blank'] = '1'
+            return resp
         raw_bytes = modinfo.get_ram_texture_bytes(cache_file)
         if raw_bytes is not None:
-            resp = Response(raw_bytes, mimetype=mime)
+            resp = Response(raw_bytes, mimetype=_texture_mime_from_bytes(raw_bytes, cache_file))
             resp.headers['Cache-Control'] = 'public, max-age=86400'
             return resp
 
@@ -4379,17 +4563,18 @@ def api_package_texture_raw():
     except Exception:
         max_dim = None
 
-    result = modinfo.texture_png(info.pkg, key, role, max_dim=max_dim)
+    result = modinfo.texture_png(info.pkg, key, role, max_dim=max_dim, fast_3d=True)
     if result is not None:
         file_name = result['file']
-        mime = 'image/webp' if file_name.lower().endswith('.webp') else 'image/png'
-        
+
         # 1. Попытка отдать прямо из оперативной памяти (0ms delay)
         raw_bytes = modinfo.get_ram_texture_bytes(file_name)
         if raw_bytes is not None:
-            resp = Response(raw_bytes, mimetype=mime)
+            resp = Response(raw_bytes, mimetype=_texture_mime_from_bytes(raw_bytes, file_name))
             resp.headers['Cache-Control'] = 'public, max-age=86400'
             return resp
+
+        mime = 'image/webp' if file_name.lower().endswith('.webp') else 'image/png'
             
         # 2. Отдача с диска
         file_path = os.path.join(modinfo.CACHE_DIR, file_name)
@@ -4444,7 +4629,10 @@ def api_package_texture_raw():
         resp.headers['X-Texture-Blank'] = '1'
         return resp
 
-    return jsonify({'error': f'Texture {role} is blank or unavailable'}), 404
+    resp = jsonify({'error': f'Texture {role} is blank or unavailable'})
+    resp.status_code = 404
+    resp.headers['X-Texture-Blank'] = '1'
+    return resp
 
 
 @app.route('/api/package/texture_png_export')
@@ -4525,8 +4713,10 @@ def api_package_texture_png_export():
         return jsonify({'error': 'Не удалось декодировать изображение'}), 500
         
     img = img.convert('RGBA')
-    if role in ('DiffuseMap', 'ShadowMap', 'EmissionMap'):
+    if role in ('DiffuseMap', 'ShadowMap'):
         img = modinfo._clear_transparent_color(img)
+    elif role == 'EmissionMap':
+        img = modinfo._normalize_emission_alpha(img)
         
     from io import BytesIO
     buf = BytesIO()
@@ -4619,29 +4809,58 @@ def api_package_textures():
     except Exception:
         max_dim = None
     md_param = f"&max_dim={max_dim}" if max_dim else ""
+    sec_max_dim = max_dim if max_dim else 2048
+    sec_md_param = f"&max_dim={sec_max_dim}" if sec_max_dim else ""
 
     # Пре-декод DiffuseMap с высшим приоритетом (вторичные карты подгружаются отдельно после DiffuseMap)
+    has_valid_part_emission = _locate_valid_emission(info.pkg, getattr(part, 'textures', None), max_dim=sec_max_dim)[0] is not None
+    if has_valid_part_emission:
+        maps['hasEmission'] = True
+
     diff_key = part.textures.get('DiffuseMap')
+    diff_future = None
+    secondary_jobs = []
+    diff_missing_unresolvable = False
     if diff_key and getattr(diff_key, 'instance', 0) != 0:
         c_name = modinfo._cache_name(info.pkg, diff_key, 'DiffuseMap', max_dim=max_dim)
         is_cached = (modinfo.get_ram_texture_bytes(c_name) is not None or (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0))
-        if not is_cached:
-            if image_executor is not None:
-                image_executor.submit(modinfo.texture_png, info.pkg, diff_key, 'DiffuseMap', max_dim)
+        if not is_cached and modinfo.locate_resource(info.pkg, diff_key)[0] is None:
+            diff_missing_unresolvable = True
+            if not has_valid_part_emission:
+                maps['missingDiffuse'] = True
+                maps['missingDiffuseReason'] = 'unresolvable'
+        elif not is_cached:
+            def _run_diff(pkg=info.pkg, dk=diff_key, md=max_dim, rid=req_id_int, preload=is_preload):
+                if not preload and rid and GLOBAL_TEX_REQ_ID and GLOBAL_TEX_REQ_ID > rid:
+                    return None
+                return modinfo.texture_png(pkg, dk, 'DiffuseMap', md, fast_3d=(not preload))
+            target_exec = image_executor if is_preload else diffuse_3d_executor
+            if target_exec is not None:
+                diff_future = target_exec.submit(_run_diff)
             else:
-                threading.Thread(target=modinfo.texture_png, args=(info.pkg, diff_key, 'DiffuseMap', max_dim), daemon=True).start()
-    else:
+                threading.Thread(target=_run_diff, daemon=True).start()
+    elif not has_valid_part_emission:
         maps['missingDiffuse'] = True
+        maps['missingDiffuseReason'] = 'none'
 
     for role, key in part.textures.items():
         if role in ('isGlass', 'isMirror'):  # not a real texture role, only relevant in mapsArray
             continue
-        c_name = modinfo._cache_name(info.pkg, key, role, max_dim=max_dim)
+        if role == 'DiffuseMap' and (diff_missing_unresolvable or not key or getattr(key, 'instance', 0) == 0):
+            continue
+        role_md = max_dim if role == 'DiffuseMap' else sec_max_dim
+        role_md_param = md_param if role == 'DiffuseMap' else sec_md_param
+        c_name = modinfo._cache_name(info.pkg, key, role, max_dim=role_md)
+        if role != 'DiffuseMap' and modinfo.is_negative_texture(c_name):
+            continue
         # Если файл уже в RAM или на диске (>0 байт), отдаём прямой мгновенный URL /api/texture/<name>
         if modinfo.get_ram_texture_bytes(c_name) is not None or (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0):
             url = f"/api/texture/{c_name}?v={pkg_mtime}"
         else:
-            url = f"/api/package/texture_raw?path={urllib.parse.quote(rel_path)}&part={part_index}&role={role}{inst_param}&cache_file={c_name}{md_param}&v={pkg_mtime}"
+            url = f"/api/package/texture_raw?path={urllib.parse.quote(rel_path)}&part={part_index}&role={role}{inst_param}&cache_file={c_name}{role_md_param}&v={pkg_mtime}"
+            # Пре-декод вторичных карт запускается ПОСЛЕ DiffuseMap, чтобы не замедлять первый показ модели
+            if role in ('NormalMap', 'SpecularMap', 'SpecularMask', 'ShadowMap', 'EmissionMap') and key and getattr(key, 'instance', 0) != 0:
+                secondary_jobs.append((key, role, role_md))
         download_url = f"/api/package/texture_png_export?path={urllib.parse.quote(rel_path)}&part={part_index}&role={role}{inst_param}&v={pkg_mtime}"
         maps[role] = {
             'url': url,
@@ -4653,10 +4872,34 @@ def api_package_textures():
         }
         
     mapsArray = []
+    if secondary_jobs:
+        def _submit_secondary(_f=None, pkg=info.pkg, jobs=tuple(secondary_jobs), rid=req_id_int, preload=is_preload):
+            if not preload and rid and GLOBAL_TEX_REQ_ID and GLOBAL_TEX_REQ_ID > rid:
+                return
+            for k, r, r_md in jobs:
+                try:
+                    def _run_sec(pkg_o=pkg, tex_k=k, role_r=r, md_v=r_md, req_i=rid, pre=preload):
+                        if not pre and req_i and GLOBAL_TEX_REQ_ID and GLOBAL_TEX_REQ_ID > req_i:
+                            return None
+                        return modinfo.texture_png(pkg_o, tex_k, role_r, md_v, fast_3d=(not pre))
+                    if image_executor is not None:
+                        image_executor.submit(_run_sec)
+                    else:
+                        threading.Thread(target=_run_sec, daemon=True).start()
+                except Exception:
+                    pass
+        if diff_future is not None:
+            diff_future.add_done_callback(_submit_secondary)
+        else:
+            _submit_secondary()
     if hasattr(part, 'submesh_textures') and part.submesh_textures:
         diff_keys_to_predecode = []
         for sub_idx, subTex in enumerate(part.submesh_textures):
             subMaps = {}
+            has_sub_diff = False
+            has_valid_sub_emission = has_valid_part_emission or (_locate_valid_emission(info.pkg, subTex, max_dim=sec_max_dim)[0] is not None)
+            if has_valid_sub_emission:
+                subMaps['hasEmission'] = True
             for role, key in subTex.items():
                 if role == 'isGlass':
                     subMaps['isGlass'] = True
@@ -4667,12 +4910,31 @@ def api_package_textures():
                 if role == 'alphaFromDiffuse':
                     subMaps['alphaFromDiffuse'] = True
                     continue
-                c_name = modinfo._cache_name(info.pkg, key, role, max_dim=max_dim)
+                if role == 'DiffuseMap':
+                    has_sub_diff = True
+                    if not key or getattr(key, 'instance', 0) == 0:
+                        if not has_valid_sub_emission:
+                            subMaps['missingDiffuse'] = True
+                            subMaps['missingDiffuseReason'] = 'none'
+                        continue
+                role_md = max_dim if role == 'DiffuseMap' else sec_max_dim
+                role_md_param = md_param if role == 'DiffuseMap' else sec_md_param
+                c_name = modinfo._cache_name(info.pkg, key, role, max_dim=role_md)
+                if role != 'DiffuseMap' and modinfo.is_negative_texture(c_name):
+                    continue
                 is_sub_cached = (modinfo.get_ram_texture_bytes(c_name) is not None or (os.path.isfile(os.path.join(modinfo.CACHE_DIR, c_name)) and os.path.getsize(os.path.join(modinfo.CACHE_DIR, c_name)) > 0))
+                if role == 'DiffuseMap':
+                    if not is_sub_cached and modinfo.locate_resource(info.pkg, key)[0] is None:
+                        if not has_valid_sub_emission:
+                            subMaps['missingDiffuse'] = True
+                            subMaps['missingDiffuseReason'] = 'unresolvable'
+                        continue
+                    elif not is_sub_cached:
+                        diff_keys_to_predecode.append((key, role))
                 if is_sub_cached:
                     url = f"/api/texture/{c_name}?v={pkg_mtime}"
                 else:
-                    url = f"/api/package/texture_raw?path={urllib.parse.quote(rel_path)}&part={part_index}&subpart={sub_idx}&role={role}{inst_param}&cache_file={c_name}{md_param}&v={pkg_mtime}"
+                    url = f"/api/package/texture_raw?path={urllib.parse.quote(rel_path)}&part={part_index}&subpart={sub_idx}&role={role}{inst_param}&cache_file={c_name}{role_md_param}&v={pkg_mtime}"
                 download_url = f"/api/package/texture_png_export?path={urllib.parse.quote(rel_path)}&part={part_index}&subpart={sub_idx}&role={role}{inst_param}&v={pkg_mtime}"
                 file_name = f"{safe_pkg_base}_{role}_mesh{sub_idx}.png" if len(part.submesh_textures) > 1 else f"{safe_pkg_base}_{role}.png"
                 subMaps[role] = {
@@ -4683,22 +4945,26 @@ def api_package_textures():
                     'width': 0,
                     'height': 0
                 }
-                if role == 'DiffuseMap':
-                    if not key or getattr(key, 'instance', 0) == 0:
-                        subMaps['missingDiffuse'] = True
-                    elif not is_sub_cached:
-                        diff_keys_to_predecode.append((key, role))
+            if not has_sub_diff and not has_valid_sub_emission:
+                subMaps['missingDiffuse'] = True
+                subMaps['missingDiffuseReason'] = 'none'
 
             mapsArray.append(subMaps)
 
         if diff_keys_to_predecode:
-            def _bg_submesh_predecode(pkg, items, md):
+            def _bg_submesh_predecode(pkg, items, md, rid=req_id_int, preload=is_preload):
                 for k, r in items:
+                    if not preload and rid and GLOBAL_TEX_REQ_ID and GLOBAL_TEX_REQ_ID > rid:
+                        break
                     try:
-                        modinfo.texture_png(pkg, k, r, max_dim=md)
+                        modinfo.texture_png(pkg, k, r, max_dim=md, fast_3d=(not preload))
                     except Exception:
                         pass
-            threading.Thread(target=_bg_submesh_predecode, args=(info.pkg, diff_keys_to_predecode, max_dim), daemon=True).start()
+            target_exec = image_executor if is_preload else diffuse_3d_executor
+            if target_exec is not None:
+                target_exec.submit(_bg_submesh_predecode, info.pkg, diff_keys_to_predecode, max_dim)
+            else:
+                threading.Thread(target=_bg_submesh_predecode, args=(info.pkg, diff_keys_to_predecode, max_dim), daemon=True).start()
 
     return jsonify({'partIndex': part_index, 'maps': maps, 'mapsArray': mapsArray,
                     'bodyMask': None})
@@ -4732,7 +4998,7 @@ def api_texture_file(name):
     # 1. Попытка отдать прямо из RAM
     raw_bytes = modinfo.get_ram_texture_bytes(name)
     if raw_bytes is not None:
-        response = Response(raw_bytes, mimetype=mime)
+        response = Response(raw_bytes, mimetype=_texture_mime_from_bytes(raw_bytes, name))
         response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
 
@@ -4740,7 +5006,7 @@ def api_texture_file(name):
     modinfo.wait_in_flight_decode(name, timeout=8.0)
     raw_bytes = modinfo.get_ram_texture_bytes(name)
     if raw_bytes is not None:
-        response = Response(raw_bytes, mimetype=mime)
+        response = Response(raw_bytes, mimetype=_texture_mime_from_bytes(raw_bytes, name))
         response.headers['Cache-Control'] = 'public, max-age=86400'
         return response
         
@@ -4970,6 +5236,8 @@ def api_cas_save_meta():
         try:
             cache_db.invalidate_cache(rel_path)
             cache_db.invalidate_cache(full_path)
+            if current_mods_dir:
+                game_catalog.reindex_single_file(current_mods_dir, rel_path)
         except Exception:
             pass
 
@@ -5073,6 +5341,8 @@ def api_object_save_meta():
         try:
             cache_db.invalidate_cache(rel_path)
             cache_db.invalidate_cache(full_path)
+            if current_mods_dir:
+                game_catalog.reindex_single_file(current_mods_dir, rel_path)
         except Exception:
             pass
 
@@ -5635,36 +5905,24 @@ def _try_serve_localthumbcache(rel_path, info, lookup_key, mtime, is_full, targe
             if ltc_entry and ltc_pkg:
                 import hashlib
                 hash_str = hashlib.md5(f"ltc_alpha_{ltc_entry.key.as_tuple()}".encode()).hexdigest()
-                cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full.png' if is_full else '_thumb.png'))
-                if os.path.exists(cache_file):
-                    cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
+                cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full' if is_full else '_thumb'))
+                existing_file = find_existing_thumb_cache(cache_base)
+                if existing_file:
+                    cache_db.set_cached_thumb_record(lookup_key, mtime, existing_file)
                     etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                    hdr = b''
-                    try:
-                        with open(cache_file, 'rb') as f:
-                            hdr = f.read(8)
-                    except Exception:
-                        pass
-                    mime = 'image/png' if hdr.startswith(b'\x89PNG') else 'image/jpeg'
-                    resp = send_file(cache_file, mimetype=mime)
+                    resp = send_file(existing_file, mimetype=detect_image_file_mime(existing_file))
                     resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                     resp.headers['ETag'] = etag
                     return resp
 
                 raw_data = ltc_pkg.read(ltc_entry)
                 if raw_data:
+                    cache_file = cache_base + '.webp'
                     success, mime = _decode_thumb(raw_data, cache_file, is_full)
                     if success and os.path.exists(cache_file):
                         cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
                         etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                        hdr = b''
-                        try:
-                            with open(cache_file, 'rb') as f:
-                                hdr = f.read(8)
-                        except Exception:
-                            pass
-                        mime = 'image/png' if hdr.startswith(b'\x89PNG') else (mime or 'image/png')
-                        resp = send_file(cache_file, mimetype=mime)
+                        resp = send_file(cache_file, mimetype=detect_image_file_mime(cache_file))
                         resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                         resp.headers['ETag'] = etag
                         return resp
@@ -5673,6 +5931,27 @@ def _try_serve_localthumbcache(rel_path, info, lookup_key, mtime, is_full, targe
 
     return None
 
+
+
+def _pick_largest_thumb_key(pkg, target_insts, thumb_types):
+    """Возвращает ResourceKey самой крупной по memsize миниатюры из pkg для указанных instance ID (включая 64-bit swapped)."""
+    if not pkg or not target_insts:
+        return None
+    inst_set = set()
+    for inst in target_insts:
+        if inst is None:
+            continue
+        inst_set.add(inst)
+        inst_set.add(((inst & 0xFFFFFFFF) << 32) | (inst >> 32))
+    if not inst_set:
+        return None
+    best_entry = None
+    for t_type in thumb_types:
+        for entry in pkg.by_type(t_type):
+            if entry.instance in inst_set:
+                if best_entry is None or entry.memsize > best_entry.memsize:
+                    best_entry = entry
+    return best_entry.key if best_entry is not None else None
 
 
 @app.route('/api/package/thumbnail')
@@ -5720,19 +5999,13 @@ def api_package_thumbnail():
     # 0. Быстрый поиск в SQLite и проверка дискового кэша без открытия .package
     import hashlib
     v_param = request.args.get('v', '1')
-    lookup_key = f"v4|{rel_path}|{sub_index_str}|{sub_name}|{part_str}|{instance_hex}|{is_full}|{strict}|{v_param}"
+    lookup_key = f"v5|{rel_path}|{sub_index_str}|{sub_name}|{part_str}|{instance_hex}|{is_full}|{strict}|{v_param}"
     cached_file = cache_db.get_cached_thumb_record(lookup_key, mtime)
     if cached_file and os.path.isfile(cached_file):
         etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
         if request.headers.get('If-None-Match') == etag:
             return Response(status=304)
-        hdr = b''
-        try:
-            with open(cached_file, 'rb') as f:
-                hdr = f.read(8)
-        except Exception:
-            pass
-        mime = 'image/png' if hdr.startswith(b'\x89PNG') else 'image/jpeg'
+        mime = detect_image_file_mime(cached_file)
         resp = send_file(cached_file, mimetype=mime)
         resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
         resp.headers['ETag'] = etag
@@ -5773,20 +6046,7 @@ def api_package_thumbnail():
                 inst = int(instance_hex, 16)
 
             if inst is not None and not target_thumb_key:
-                swapped_inst = ((inst & 0xFFFFFFFF) << 32) | (inst >> 32)
-                for t_type in all_thumb_types:
-                    for entry in info.pkg.by_type(t_type):
-                        if entry.instance in (inst, swapped_inst):
-                            target_thumb_key = entry.key
-                            break
-                    if target_thumb_key:
-                        break
-            if inst is not None and not target_thumb_key:
-                swapped_inst = ((inst & 0xFFFFFFFF) << 32) | (inst >> 32)
-                for entry in info.pkg.entries:
-                    if entry.instance in (inst, swapped_inst) and entry.type in all_thumb_types:
-                        target_thumb_key = entry.key
-                        break
+                target_thumb_key = _pick_largest_thumb_key(info.pkg, (inst,), all_thumb_types)
         except Exception:
             pass
 
@@ -5885,13 +6145,7 @@ def api_package_thumbnail():
                     p = info.parts[p_idx]
                     p_key = getattr(p, 'key', None) or getattr(p, 'cobj_key', None)
                     if p_key:
-                        for t_type in enums.THUMBNAIL_TYPES:
-                            for entry in info.pkg.by_type(t_type):
-                                if entry.instance in (p_key.instance, ((p_key.instance & 0xFFFFFFFF) << 32) | (p_key.instance >> 32)):
-                                    target_thumb_key = entry.key
-                                    break
-                            if target_thumb_key:
-                                break
+                        target_thumb_key = _pick_largest_thumb_key(info.pkg, (p_key.instance,), enums.THUMBNAIL_TYPES)
                 if target_thumb_key:
                     break
 
@@ -5915,13 +6169,12 @@ def api_package_thumbnail():
                     swapped_t = ((target_inst & 0xFFFFFFFF) << 32) | (target_inst >> 32)
                     inst_match = [tk for tk in cand_thumbs if tk.instance in (target_inst, swapped_t)]
                     if inst_match:
-                        target_thumb_key = inst_match[0]
+                        target_thumb_key = max(inst_match, key=lambda tk: (info.pkg.get_entry(tk).memsize if info.pkg.get_entry(tk) else 0))
                 if not target_thumb_key:
                     target_thumb_key = max(cand_thumbs, key=lambda tk: (info.pkg.get_entry(tk).memsize if info.pkg.get_entry(tk) else 0))
 
         # If still not found in sub.keys, check if any key in sub.keys shares instance ID with a THUMBNAIL_TYPE in package
         if not target_thumb_key:
-            from ts4.dbpf import ResourceKey
             sub_insts = set()
             for k_item in sub_k_tuples:
                 parts_k = [int(x) for x in k_item.split('-')] if isinstance(k_item, str) else list(k_item)
@@ -5929,13 +6182,7 @@ def api_package_thumbnail():
                     inst_val = parts_k[2]
                     sub_insts.add(inst_val)
                     sub_insts.add(((inst_val & 0xFFFFFFFF) << 32) | (inst_val >> 32))
-            for t_type in enums.THUMBNAIL_TYPES:
-                for entry in info.pkg.by_type(t_type):
-                    if entry.instance in sub_insts:
-                        target_thumb_key = entry.key
-                        break
-                if target_thumb_key:
-                    break
+            target_thumb_key = _pick_largest_thumb_key(info.pkg, sub_insts, enums.THUMBNAIL_TYPES)
 
         # If still not found, check pose pack data if present
         if not target_thumb_key and (target_sub.get('isPosePack') or target_sub.get('posePackData')):
@@ -6005,20 +6252,7 @@ def api_package_thumbnail():
                 inst = int(instance_hex, 16)
 
             if inst is not None and not target_thumb_key:
-                swapped_inst = ((inst & 0xFFFFFFFF) << 32) | (inst >> 32)
-                for t_type in getattr(enums, 'POSE_THUMBNAIL_TYPES', enums.THUMBNAIL_TYPES):
-                    for entry in info.pkg.by_type(t_type):
-                        if entry.instance in (inst, swapped_inst):
-                            target_thumb_key = entry.key
-                            break
-                    if target_thumb_key:
-                        break
-            if inst is not None and not target_thumb_key:
-                swapped_inst = ((inst & 0xFFFFFFFF) << 32) | (inst >> 32)
-                for entry in info.pkg.entries:
-                    if entry.instance in (inst, swapped_inst) and entry.type in getattr(enums, 'POSE_THUMBNAIL_TYPES', enums.THUMBNAIL_TYPES):
-                        target_thumb_key = entry.key
-                        break
+                target_thumb_key = _pick_largest_thumb_key(info.pkg, (inst,), getattr(enums, 'POSE_THUMBNAIL_TYPES', enums.THUMBNAIL_TYPES))
             if not target_thumb_key and strict:
                 ltc_resp = _try_serve_localthumbcache(rel_path, info, lookup_key, mtime, is_full, target_inst=inst, part_str=part_str, sub_index_str=sub_index_str)
                 if ltc_resp:
@@ -6072,33 +6306,31 @@ def api_package_thumbnail():
                     target_thumb_key = part.thumb_key
                     break
         if not target_thumb_key:
-            for t_type in enums.THUMBNAIL_TYPES:
-                for entry in info.pkg.by_type(t_type):
-                    target_thumb_key = entry.key
-                    break
-                if target_thumb_key:
-                    break
+            pkg_thumbs = list(info.pkg.by_type(*enums.THUMBNAIL_TYPES))
+            if pkg_thumbs:
+                target_thumb_key = max(pkg_thumbs, key=lambda e: e.memsize).key
 
     # 5. If we found a target_thumb_key, decode and send it
     if target_thumb_key:
         hash_str = hashlib.md5(f"{rel_path}_{target_thumb_key.as_tuple()}".encode()).hexdigest()
-        cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full.jpg' if is_full else '_thumb.jpg'))
-        
-        if os.path.exists(cache_file):
-            cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
+        cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full' if is_full else '_thumb'))
+        existing_file = find_existing_thumb_cache(cache_base)
+        if existing_file:
+            cache_db.set_cached_thumb_record(lookup_key, mtime, existing_file)
             etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-            resp = send_file(cache_file, mimetype='image/jpeg')
+            resp = send_file(existing_file, mimetype=detect_image_file_mime(existing_file))
             resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
             resp.headers['ETag'] = etag
             return resp
             
         data, _source = modinfo.read_resource(info.pkg, target_thumb_key)
         if data:
+            cache_file = cache_base + '.webp'
             success, mime = _decode_thumb(data, cache_file, is_full)
             if success and os.path.exists(cache_file):
                 cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
                 etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                resp = send_file(cache_file, mimetype='image/jpeg')
+                resp = send_file(cache_file, mimetype=detect_image_file_mime(cache_file))
                 resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                 resp.headers['ETag'] = etag
                 return resp
@@ -6117,46 +6349,49 @@ def api_package_thumbnail():
     for part in info.parts:
         if part.thumb_key:
             hash_str = hashlib.md5(f"{rel_path}_{part.thumb_key.as_tuple()}".encode()).hexdigest()
-            cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full.jpg' if is_full else '_thumb.jpg'))
-            if os.path.exists(cache_file):
-                cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
+            cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full' if is_full else '_thumb'))
+            existing_file = find_existing_thumb_cache(cache_base)
+            if existing_file:
+                cache_db.set_cached_thumb_record(lookup_key, mtime, existing_file)
                 etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                resp = send_file(cache_file, mimetype='image/jpeg')
+                resp = send_file(existing_file, mimetype=detect_image_file_mime(existing_file))
                 resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                 resp.headers['ETag'] = etag
                 return resp
             data, _source = modinfo.read_resource(info.pkg, part.thumb_key)
             if data:
+                cache_file = cache_base + '.webp'
                 success, mime = _decode_thumb(data, cache_file, is_full)
                 if success and os.path.exists(cache_file):
                     cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
                     etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                    resp = send_file(cache_file, mimetype='image/jpeg')
+                    resp = send_file(cache_file, mimetype=detect_image_file_mime(cache_file))
                     resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                     resp.headers['ETag'] = etag
                     return resp
 
-    for t_type in enums.THUMBNAIL_TYPES:
-        for entry in info.pkg.by_type(t_type):
-            hash_str = hashlib.md5(f"{rel_path}_{entry.key.as_tuple()}".encode()).hexdigest()
-            cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full.jpg' if is_full else '_thumb.jpg'))
-            if os.path.exists(cache_file):
+    for entry in sorted(info.pkg.by_type(*enums.THUMBNAIL_TYPES), key=lambda e: e.memsize, reverse=True):
+        hash_str = hashlib.md5(f"{rel_path}_{entry.key.as_tuple()}".encode()).hexdigest()
+        cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full' if is_full else '_thumb'))
+        existing_file = find_existing_thumb_cache(cache_base)
+        if existing_file:
+            cache_db.set_cached_thumb_record(lookup_key, mtime, existing_file)
+            etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
+            resp = send_file(existing_file, mimetype=detect_image_file_mime(existing_file))
+            resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+            resp.headers['ETag'] = etag
+            return resp
+        data, _source = modinfo.read_resource(info.pkg, entry.key)
+        if data:
+            cache_file = cache_base + '.webp'
+            success, mime = _decode_thumb(data, cache_file, is_full)
+            if success and os.path.exists(cache_file):
                 cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
                 etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                resp = send_file(cache_file, mimetype='image/jpeg')
+                resp = send_file(cache_file, mimetype=detect_image_file_mime(cache_file))
                 resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
                 resp.headers['ETag'] = etag
                 return resp
-            data, _source = modinfo.read_resource(info.pkg, entry.key)
-            if data:
-                success, mime = _decode_thumb(data, cache_file, is_full)
-                if success and os.path.exists(cache_file):
-                    cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
-                    etag = f'W/"{hashlib.md5(lookup_key.encode()).hexdigest()[:16]}_{int(mtime)}"'
-                    resp = send_file(cache_file, mimetype='image/jpeg')
-                    resp.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
-                    resp.headers['ETag'] = etag
-                    return resp
 
     ltc_resp = _try_serve_localthumbcache(rel_path, info, lookup_key, mtime, is_full, target_inst=target_inst, part_str=part_str, sub_index_str=sub_index_str)
     if ltc_resp:
@@ -6216,14 +6451,7 @@ def api_package_thumbs_batch():
                         thumb_key = tk
                         break
         elif thumb_key is None and hasattr(part, 'cobj_key') and part.cobj_key:
-            from ts4.dbpf import ResourceKey
-            for t_type in enums.THUMBNAIL_TYPES:
-                for entry in info.pkg.by_type(t_type):
-                    if entry.instance in (part.cobj_key.instance, ((part.cobj_key.instance & 0xFFFFFFFF) << 32) | (part.cobj_key.instance >> 32)):
-                        thumb_key = entry.key
-                        break
-                if thumb_key:
-                    break
+            thumb_key = _pick_largest_thumb_key(info.pkg, (part.cobj_key.instance,), enums.THUMBNAIL_TYPES)
         
         # Fallback: поиск в localthumbcache.package
         if thumb_key is None:
@@ -6242,10 +6470,12 @@ def api_package_thumbs_batch():
                     if ltc_entry and ltc_pkg:
                         import hashlib
                         hash_str = hashlib.md5(f"ltc_alpha_{ltc_entry.key.as_tuple()}".encode()).hexdigest()
-                        cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb.png')
-                        if os.path.exists(cache_file):
-                            futures.append((idx, None, cache_file))
+                        cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+                        existing_cf = find_existing_thumb_cache(cache_base)
+                        if existing_cf:
+                            futures.append((idx, None, existing_cf))
                         else:
+                            cache_file = cache_base + '.webp'
                             raw_data = ltc_pkg.read(ltc_entry)
                             if raw_data:
                                 from ts4.worker import decode_and_save_thumb_worker
@@ -6256,10 +6486,12 @@ def api_package_thumbs_batch():
         if thumb_key is not None:
             import hashlib
             hash_str = hashlib.md5(f"{rel_path}_{thumb_key.as_tuple()}".encode()).hexdigest()
-            cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb.jpg')
-            if os.path.exists(cache_file):
-                futures.append((idx, None, cache_file))
+            cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+            existing_cf = find_existing_thumb_cache(cache_base)
+            if existing_cf:
+                futures.append((idx, None, existing_cf))
             else:
+                cache_file = cache_base + '.webp'
                 data, _source = modinfo.read_resource(info.pkg, thumb_key)
                 if data:
                     from ts4.worker import decode_and_save_thumb_worker
@@ -6283,7 +6515,7 @@ def api_package_thumbs_batch():
                 with open(cache_file, 'rb') as f:
                     content = f.read()
                 b64 = base64.b64encode(content).decode()
-                mime = 'image/png' if content.startswith(b'\x89PNG') else 'image/jpeg'
+                mime = detect_image_mime(content[:12], cache_file)
                 results[idx] = f"data:{mime};base64,{b64}"
         except Exception:
             pass
@@ -6546,14 +6778,22 @@ def api_package_delete_mod():
     if not mod_names:
         mod_name = (data.get('mod_name') or '').strip()
         mod_names = [mod_name] if mod_name else []
-        
+
+    raw_sub_idx = data.get('sub_index')
+    sub_indices = None
+    if raw_sub_idx is not None and raw_sub_idx != '':
+        try:
+            sub_indices = [int(raw_sub_idx)]
+        except (TypeError, ValueError):
+            sub_indices = None
+
     full = safe_join(rel_path)
     if not full or not os.path.isfile(full):
         return jsonify({'error': 'Файл не найден'}), 404
         
     try:
         from ts4.merge import delete_mods_from_package
-        delete_mods_from_package(full, mod_names, rel_path=rel_path)
+        delete_mods_from_package(full, mod_names, rel_path=rel_path, submod_indices_to_delete=sub_indices)
         try:
             modinfo.invalidate_package_cache(full, rel_path)
         except Exception:
@@ -6563,6 +6803,10 @@ def api_package_delete_mod():
         except Exception:
             pass
         invalidate_tree_cache()
+        try:
+            game_catalog.reindex_single_file(current_mods_dir, rel_path)
+        except Exception:
+            pass
         try:
             from ts4 import history
             history.log_action(
@@ -6799,10 +7043,15 @@ def _preload_single_submod_cache(info, rel_path, full, sub_idx, sub, mtime):
                 data, _ = modinfo.read_resource(info.pkg, target_thumb_key)
                 if data:
                     hash_str = hashlib.md5(f"{rel_path}_{target_thumb_key.as_tuple()}_{sub_idx}".encode()).hexdigest()
-                    cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb.jpg')
-                    success, _ = _decode_thumb(data, cache_file, False)
-                    if success and os.path.exists(cache_file):
-                        cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
+                    cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+                    existing_cf = find_existing_thumb_cache(cache_base)
+                    if existing_cf:
+                        cache_db.set_cached_thumb_record(lookup_key, mtime, existing_cf)
+                    else:
+                        cache_file = cache_base + '.webp'
+                        success, _ = _decode_thumb(data, cache_file, False)
+                        if success and os.path.exists(cache_file):
+                            cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
             except Exception:
                 pass
 
@@ -6843,6 +7092,198 @@ def _preload_single_submod_cache(info, rel_path, full, sub_idx, sub, mtime):
                     filter_insts.add(parts_k[2])
             from ts4 import deformers
             deformers.extract_package_deformers(full, filter_instances=filter_insts or None, sub_name=sub.get('name'))
+        except Exception:
+            pass
+
+
+def _preload_single_catalog_item(info, rel_path, full, mtime, item):
+    """Предварительно кэширует миниатюру, 3D-меш (.zsm), текстуры и деформеры элемента каталога."""
+    import hashlib
+    if not info or not getattr(info, 'pkg', None):
+        return
+
+    is_merged = bool(item.get('isMerged'))
+    sub_idx = item.get('subIndex')
+    sub_name = (item.get('subName') or '').strip()
+    instance_hex = item.get('instanceHex')
+
+    has_sub_idx = is_merged and sub_idx is not None
+    sub_index_str = str(sub_idx) if has_sub_idx else None
+    sub_name_param = sub_name if (has_sub_idx and sub_name) else ''
+    inst_param = str(instance_hex) if instance_hex else None
+    lookup_key = f"v5|{rel_path}|{sub_index_str}|{sub_name_param}|None|{inst_param}|False|False|2"
+
+    target_inst = None
+    if inst_param:
+        try:
+            target_inst = int(inst_param.lower().replace('0x', ''), 16)
+        except ValueError:
+            pass
+
+    target_sub = None
+    merge_subs = getattr(info, 'merge_data', None) or []
+    if is_merged and merge_subs:
+        if has_sub_idx:
+            try:
+                s_idx_i = int(sub_idx)
+                if 0 <= s_idx_i < len(merge_subs):
+                    target_sub = merge_subs[s_idx_i]
+            except (TypeError, ValueError):
+                pass
+        if target_sub is None and sub_name:
+            clean_sub_req = sub_name.lower().replace('.package', '').strip()
+            for s_it in merge_subs:
+                if (s_it.get('name') or '').lower().replace('.package', '').strip() == clean_sub_req:
+                    target_sub = s_it
+                    break
+
+    # 1. Кэширование миниатюры карточки
+    cached_thumb = cache_db.get_cached_thumb_record(lookup_key, mtime)
+    if not (cached_thumb and os.path.isfile(cached_thumb)):
+        target_thumb_key = None
+        all_thumb_types = tuple(set(enums.THUMBNAIL_TYPES) | set(getattr(enums, 'POSE_THUMBNAIL_TYPES', ())))
+        if inst_param:
+            try:
+                from ts4.dbpf import ResourceKey
+                inst_val = None
+                if ':' in inst_param or '-' in inst_param:
+                    sep = ':' if ':' in inst_param else '-'
+                    parts_k = [int(x, 16) for x in inst_param.split(sep)]
+                    if len(parts_k) == 3:
+                        tk = ResourceKey(parts_k[0], parts_k[1], parts_k[2])
+                        if info.pkg.get_entry(tk):
+                            target_thumb_key = tk
+                        inst_val = parts_k[2]
+                    else:
+                        inst_val = int(inst_param.split(sep)[-1], 16)
+                elif target_inst is not None:
+                    inst_val = target_inst
+                if inst_val is not None and not target_thumb_key:
+                    target_thumb_key = _pick_largest_thumb_key(info.pkg, (inst_val,), all_thumb_types)
+            except Exception:
+                pass
+
+        if not target_thumb_key and target_sub is not None:
+            sub_parts = target_sub.get('parts', [])
+            for p_idx in sub_parts:
+                if 0 <= p_idx < len(info.parts) and getattr(info.parts[p_idx], 'thumb_key', None):
+                    target_thumb_key = info.parts[p_idx].thumb_key
+                    break
+            if not target_thumb_key and target_sub.get('thumb_key'):
+                tk_val = target_sub.get('thumb_key')
+                if hasattr(tk_val, 'instance'):
+                    target_thumb_key = tk_val
+                elif isinstance(tk_val, str):
+                    sep = ':' if ':' in tk_val else '-'
+                    try:
+                        parts_tk = [int(x, 16) for x in tk_val.split(sep)]
+                        if len(parts_tk) == 3:
+                            from ts4.dbpf import ResourceKey
+                            target_thumb_key = ResourceKey(parts_tk[0], parts_tk[1], parts_tk[2])
+                    except Exception:
+                        pass
+            if not target_thumb_key:
+                sub_insts = set()
+                for k_item in target_sub.get('keys', []):
+                    parts_k = [int(x) for x in k_item.split('-')] if isinstance(k_item, str) else list(k_item)
+                    if len(parts_k) >= 3:
+                        iv = parts_k[2]
+                        sub_insts.add(iv)
+                        sub_insts.add(((iv & 0xFFFFFFFF) << 32) | (iv >> 32))
+                if sub_insts:
+                    target_thumb_key = _pick_largest_thumb_key(info.pkg, sub_insts, enums.THUMBNAIL_TYPES)
+
+        if not target_thumb_key and not is_merged:
+            for part in getattr(info, 'parts', ()):
+                if getattr(part, 'thumb_key', None):
+                    target_thumb_key = part.thumb_key
+                    break
+            if not target_thumb_key:
+                for t_type in enums.THUMBNAIL_TYPES:
+                    entries = list(info.pkg.by_type(t_type))
+                    if entries:
+                        target_thumb_key = entries[0].key
+                        break
+
+        if target_thumb_key:
+            try:
+                data, _ = modinfo.read_resource(info.pkg, target_thumb_key)
+                if data:
+                    hash_str = hashlib.md5(f"{rel_path}_{target_thumb_key.as_tuple()}_{lookup_key}".encode()).hexdigest()
+                    cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+                    existing_cf = find_existing_thumb_cache(cache_base)
+                    if existing_cf:
+                        cache_db.set_cached_thumb_record(lookup_key, mtime, existing_cf)
+                    else:
+                        cache_file = cache_base + '.webp'
+                        success, _ = _decode_thumb(data, cache_file, False)
+                        if success and os.path.exists(cache_file):
+                            cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
+            except Exception:
+                pass
+
+    # 2. Кэширование 3D-меша и текстур
+    all_parts = getattr(info, 'parts', ()) or ()
+    cand_indices = list(target_sub.get('parts', [])) if target_sub is not None else list(range(len(all_parts)))
+    if cand_indices:
+        target_p_idx = None
+        if inst_param:
+            clean_pref = inst_param.lower().replace('0x', '')
+            for p_idx in cand_indices:
+                if 0 <= p_idx < len(all_parts):
+                    p = all_parts[p_idx]
+                    p_inst = str(getattr(p, 'instance', '') or '').lower().replace('0x', '')
+                    p_hex = str(getattr(p, 'instanceHex', '') or '').lower().replace('0x', '')
+                    if p_inst == clean_pref or p_hex == clean_pref:
+                        target_p_idx = p_idx
+                        break
+        if target_p_idx is None:
+            for p_idx in cand_indices:
+                if 0 <= p_idx < len(all_parts):
+                    p = all_parts[p_idx]
+                    if getattr(p, 'thumb_key', None) or getattr(p, 'hasMesh', False) or getattr(p, 'has_mesh', False):
+                        target_p_idx = p_idx
+                        break
+        if target_p_idx is None and 0 <= cand_indices[0] < len(all_parts):
+            target_p_idx = cand_indices[0]
+
+        if target_p_idx is not None and 0 <= target_p_idx < len(all_parts):
+            part = all_parts[target_p_idx]
+            try:
+                info.mesh_json(target_p_idx, lod=0)
+            except Exception:
+                pass
+            try:
+                if hasattr(part, 'resolve_textures'):
+                    part.resolve_textures(info.pkg)
+                textures_map = getattr(part, 'textures', {}) or {}
+                for map_name in ('DiffuseMap', 'EmissionMap'):
+                    t_key = textures_map.get(map_name)
+                    if t_key:
+                        modinfo.texture_png(info.pkg, t_key, map_name)
+            except Exception:
+                pass
+
+    # 3. Кэширование деформеров для пресетов и слайдеров
+    cas_cat = item.get('casCat') or ''
+    is_preset_or_slider = bool(
+        cas_cat in ('Preset', 'Slider', 'body_presets', 'cas_sliders')
+        or (isinstance(cas_cat, str) and cas_cat.startswith('preset_'))
+        or item.get('bodyType') == 'Preset'
+        or (target_sub and (target_sub.get('modType') in ('preset', 'slider') or target_sub.get('isPreset') or target_sub.get('isSlider')))
+    )
+    if is_preset_or_slider:
+        try:
+            filter_insts = set()
+            if target_sub is not None:
+                for k in target_sub.get('keys', []):
+                    parts_k = [int(x) for x in k.split('-')] if isinstance(k, str) else list(k)
+                    if len(parts_k) >= 3 and parts_k[0] in (enums.T_BONE_DELTA, enums.T_DEFORMER_MAP, enums.T_BLEND_GEOMETRY, enums.T_HOTSPOT):
+                        filter_insts.add(parts_k[2])
+            elif target_inst is not None:
+                filter_insts.add(target_inst)
+            from ts4 import deformers
+            deformers.extract_package_deformers(full, filter_instances=filter_insts or None, sub_name=sub_name or None)
         except Exception:
             pass
 
@@ -7625,43 +8066,70 @@ def api_folder_rename():
 def api_folder_move():
     data = request.json or {}
     rel_path = (data.get('path') or '').strip().replace('\\', '/')
-    dest_dir_input = (data.get('dest_dir') or '').strip()
-    
+    dest_dir_input = (data.get('dest_dir') if data.get('dest_dir') is not None else '').strip().replace('\\', '/')
+
     if not rel_path:
         return jsonify({'success': False, 'error': 'Нельзя переместить корневую папку Mods'}), 400
-    if not dest_dir_input:
-        return jsonify({'success': False, 'error': 'Укажите папку назначения'}), 400
-        
+
     src_full = safe_join(rel_path)
     if not src_full or not os.path.isdir(src_full):
         return jsonify({'success': False, 'error': 'Исходная папка не найдена'}), 404
-        
+
     if os.path.isabs(dest_dir_input):
         dest_full = os.path.normpath(dest_dir_input)
     else:
-        dest_full = safe_join(dest_dir_input.replace('\\', '/'))
-        
+        dest_full = _resolve_mods_dir_path(dest_dir_input)
+
     if not dest_full or not os.path.isdir(dest_full):
         return jsonify({'success': False, 'error': 'Папка назначения не найдена'}), 404
-        
-    src_norm = os.path.normpath(src_full).lower()
-    dest_norm = os.path.normpath(dest_full).lower()
-    if src_norm == dest_norm:
-        return jsonify({'success': False, 'error': 'Папка назначения совпадает с исходной'}), 400
-    if dest_norm.startswith(src_norm + os.sep.lower()):
+
+    src_abs = os.path.abspath(src_full)
+    dest_abs = os.path.abspath(dest_full)
+    src_norm = os.path.normcase(src_abs)
+    dest_norm = os.path.normcase(dest_abs)
+    if src_norm == dest_norm or dest_norm.startswith(src_norm + os.sep):
         return jsonify({'success': False, 'error': 'Нельзя переместить папку внутрь самой себя или своей подпапки'}), 400
-        
-    folder_name = os.path.basename(src_full)
-    target_final = os.path.join(dest_full, folder_name)
+    if os.path.normcase(os.path.dirname(src_abs)) == dest_norm:
+        return jsonify({'success': False, 'error': 'Папка уже находится внутри выбранной папки'}), 400
+
+    folder_name = os.path.basename(src_abs)
+    target_final = os.path.join(dest_abs, folder_name)
     if os.path.exists(target_final):
         return jsonify({'success': False, 'error': f'В папке назначения уже есть папка с именем «{folder_name}»'}), 400
-        
+
+    # Collect relative paths of nested files before moving so caches/DBPF handles can sync cleanly
+    old_file_rels = []
+    for root_walk, _, files_walk in os.walk(src_abs):
+        for fn in files_walk:
+            f_abs = os.path.join(root_walk, fn)
+            rel_inside = os.path.relpath(f_abs, src_abs).replace('\\', '/')
+            old_file_rels.append((f_abs, f'{rel_path}/{rel_inside}', rel_inside))
+
+    try:
+        from ts4.merge import _evict_dbpf_cache
+        for f_abs, _, _ in old_file_rels:
+            try:
+                _evict_dbpf_cache(f_abs)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
     try:
         import shutil
-        shutil.move(src_full, target_final)
-        root_mods_norm = os.path.normpath(current_mods_dir).lower()
-        if target_final.lower().startswith(root_mods_norm):
+        shutil.move(src_abs, target_final)
+        root_mods_abs = os.path.abspath(current_mods_dir)
+        root_mods_norm = os.path.normcase(root_mods_abs)
+        if os.path.normcase(os.path.abspath(target_final)).startswith(root_mods_norm + os.sep):
             new_rel = rel_of(target_final)
+            for _, old_file_rel, rel_inside in old_file_rels:
+                new_file_rel = f'{new_rel}/{rel_inside}'.replace('\\', '/')
+                new_file_abs = os.path.join(target_final, rel_inside.replace('/', os.sep))
+                try:
+                    cache_db.sync_bb_file_renamed(old_file_rel, new_file_rel, new_full=new_file_abs)
+                    game_catalog.sync_renamed(old_file_rel, new_file_rel, new_full=new_file_abs)
+                except Exception:
+                    pass
         else:
             new_rel = target_final
         invalidate_tree_cache()
@@ -7678,7 +8146,7 @@ def api_folder_move():
             )
         except Exception:
             pass
-        return jsonify({'success': True, 'new_path': new_rel, 'out_path': target_final})
+        return jsonify({'success': True, 'old_path': rel_path, 'new_path': new_rel, 'out_path': target_final})
     except Exception as exc:
         invalidate_tree_cache()
         return _file_op_error_response(exc, rel_path)
@@ -7741,6 +8209,7 @@ def api_package_delete_file():
         invalidate_tree_cache()
         try:
             cache_db.sync_bb_file_deleted(rel_path)
+            game_catalog.sync_deleted(rel_path)
         except Exception:
             pass
         try:
@@ -7824,6 +8293,7 @@ def api_package_rename():
         invalidate_tree_cache()
         try:
             cache_db.sync_bb_file_renamed(rel_path, new_rel, new_full=new_full)
+            game_catalog.sync_renamed(rel_path, new_rel, new_full=new_full)
         except Exception:
             pass
         try:
@@ -7854,10 +8324,204 @@ def api_package_rename():
         return _file_op_error_response(exc, rel_path)
 
 
+def _resolve_mods_dir_path(rel_dir=''):
+    """Возвращает абсолютный путь к папке внутри current_mods_dir или None при выходе за её пределы."""
+    if not current_mods_dir or not os.path.isdir(current_mods_dir):
+        return None
+    mods_root = os.path.abspath(current_mods_dir)
+    clean = (rel_dir or '').strip().replace('\\', '/').strip('/')
+    if not clean or clean == '.':
+        return mods_root
+    full = os.path.abspath(os.path.normpath(os.path.join(mods_root, clean)))
+    norm_root = os.path.normcase(mods_root)
+    norm_full = os.path.normcase(full)
+    if norm_full == norm_root or norm_full.startswith(norm_root + os.sep):
+        return full
+    return None
+
+
+@app.route('/api/folder/create', methods=['POST'])
+def api_folder_create():
+    data = request.json or {}
+    parent_rel = (data.get('parent_dir') or '').strip().replace('\\', '/')
+    folder_name = (data.get('name') or '').strip()
+
+    if not folder_name or folder_name in ('.', '..'):
+        return jsonify({'success': False, 'error': 'Укажите корректное имя папки'}), 400
+    invalid_chars = set('<>:"/\\|?*')
+    if any(c in invalid_chars for c in folder_name):
+        return jsonify({'success': False, 'error': 'Имя папки содержит недопустимые символы (/ \\ : * ? " < > |)'}), 400
+
+    parent_full = _resolve_mods_dir_path(parent_rel)
+    if not parent_full or not os.path.isdir(parent_full):
+        return jsonify({'success': False, 'error': 'Родительская папка не найдена'}), 404
+
+    new_full = os.path.abspath(os.path.join(parent_full, folder_name))
+    if os.path.exists(new_full):
+        return jsonify({'success': False, 'error': f'Папка с именем «{folder_name}» уже существует'}), 400
+
+    try:
+        os.makedirs(new_full, exist_ok=False)
+        new_rel = rel_of(new_full)
+        invalidate_tree_cache()
+        return jsonify({'success': True, 'rel_path': new_rel, 'name': folder_name})
+    except Exception as exc:
+        return _file_op_error_response(exc, parent_rel or folder_name)
+
+
+@app.route('/api/package/move', methods=['POST'])
+def api_package_move():
+    data = request.json or {}
+    raw_paths = data.get('paths')
+    if not isinstance(raw_paths, list):
+        single = data.get('path')
+        raw_paths = [single] if single else []
+
+    rel_paths = []
+    seen = set()
+    for p in raw_paths:
+        rp = str(p or '').strip().replace('\\', '/')
+        if rp and rp not in seen:
+            seen.add(rp)
+            rel_paths.append(rp)
+
+    if not rel_paths:
+        return jsonify({'success': False, 'error': 'Не указаны файлы для переноса'}), 400
+
+    dest_input = (data.get('dest_dir') if data.get('dest_dir') is not None else '').strip().replace('\\', '/')
+    dest_full = _resolve_mods_dir_path(dest_input)
+    if not dest_full or not os.path.isdir(dest_full):
+        return jsonify({'success': False, 'error': 'Целевая папка внутри Mods не найдена'}), 404
+
+    mods_root = os.path.abspath(current_mods_dir)
+    norm_mods_root = os.path.normcase(mods_root)
+    dest_rel = rel_of(dest_full)
+    if dest_rel == '.':
+        dest_rel = ''
+
+    import shutil
+    try:
+        from ts4.merge import _evict_dbpf_cache
+    except Exception:
+        _evict_dbpf_cache = None
+
+    moved_items = []
+    conflicts = []
+    skipped_same = []
+    errors = []
+
+    for rp in rel_paths:
+        src_full = safe_join(rp)
+        if not src_full or not os.path.isfile(src_full):
+            errors.append({'path': rp, 'error': 'Файл не найден'})
+            continue
+        src_abs = os.path.abspath(src_full)
+        if not os.path.normcase(src_abs).startswith(norm_mods_root + os.sep):
+            errors.append({'path': rp, 'error': 'Файл находится вне папки Mods'})
+            continue
+
+        filename = os.path.basename(src_abs)
+        if os.path.normcase(os.path.dirname(src_abs)) == os.path.normcase(dest_full):
+            skipped_same.append(rp)
+            continue
+
+        dest_file = os.path.join(dest_full, filename)
+        if os.path.exists(dest_file):
+            conflicts.append(filename)
+            continue
+
+        try:
+            if _evict_dbpf_cache:
+                try:
+                    _evict_dbpf_cache(src_abs)
+                except Exception:
+                    pass
+            shutil.move(src_abs, dest_file)
+            new_rel = rel_of(dest_file)
+            try:
+                cache_db.sync_bb_file_renamed(rp, new_rel, new_full=dest_file)
+                game_catalog.sync_renamed(rp, new_rel, new_full=dest_file)
+            except Exception:
+                pass
+            moved_items.append({
+                'old_path': rp,
+                'new_path': new_rel,
+                'name': filename,
+                'full_path': dest_file,
+            })
+        except Exception as exc:
+            if len(rel_paths) == 1:
+                return _file_op_error_response(exc, rp)
+            errors.append({'path': rp, 'error': str(exc)})
+
+    if moved_items:
+        invalidate_tree_cache()
+        try:
+            from ts4 import history
+            if len(moved_items) == 1:
+                m = moved_items[0]
+                history.log_action(
+                    action_type='mod_move',
+                    category='rename',
+                    title='Перемещение мода',
+                    target_path=m['new_path'],
+                    target_full_path=m['full_path'],
+                    target_name=m['name'],
+                    details={
+                        'old_path': m['old_path'],
+                        'new_path': m['new_path'],
+                        'dest_dir': dest_rel,
+                        'name': m['name'],
+                    }
+                )
+            else:
+                history.log_action(
+                    action_type='mod_batch_move',
+                    category='rename',
+                    title='Массовое перемещение модов',
+                    target_path=dest_rel,
+                    target_name=f'{len(moved_items)}',
+                    details={
+                        'count': len(moved_items),
+                        'dest_dir': dest_rel,
+                        'moved': [
+                            {'old_path': m['old_path'], 'new_path': m['new_path'], 'name': m['name']}
+                            for m in moved_items[:25]
+                        ],
+                    }
+                )
+        except Exception:
+            pass
+
+    if not moved_items:
+        if conflicts and not errors and not skipped_same:
+            msg = (
+                f'Файл с именем «{conflicts[0]}» уже существует в целевой папке'
+                if len(conflicts) == 1
+                else f'Файлы уже существуют в целевой папке ({len(conflicts)})'
+            )
+            return jsonify({'success': False, 'error': msg, 'conflicts': conflicts, 'skipped_same': skipped_same}), 400
+        if skipped_same and not conflicts and not errors:
+            return jsonify({'success': False, 'error': 'Выбранные моды уже находятся в этой папке', 'skipped_same': skipped_same}), 400
+        err_msg = errors[0]['error'] if errors else 'Не удалось перенести файлы'
+        return jsonify({'success': False, 'error': err_msg, 'errors': errors, 'conflicts': conflicts}), 400
+
+    return jsonify({
+        'success': True,
+        'moved_count': len(moved_items),
+        'moved': [{'old_path': m['old_path'], 'new_path': m['new_path'], 'name': m['name']} for m in moved_items],
+        'dest_dir': dest_rel,
+        'conflicts': conflicts,
+        'skipped_same': skipped_same,
+        'errors': errors,
+    })
+
+
 @app.route('/api/package/save_as', methods=['POST'])
 def api_package_save_as():
     data = request.json or {}
     rel_path = (data.get('path') or '').strip()
+    sub_name = (data.get('sub_name') or '').strip()
     full = safe_join(rel_path)
     if not full or not os.path.isfile(full):
         return jsonify({'error': 'Файл не найден'}), 404
@@ -7865,7 +8529,11 @@ def api_package_save_as():
     try:
         import shutil
         init_dir = os.path.dirname(full)
-        init_file = os.path.basename(full)
+        if sub_name:
+            safe_sub = ''.join('_' if c in '<>:"/\\|?*' else c for c in sub_name).strip() or 'mod'
+            init_file = safe_sub if safe_sub.lower().endswith('.package') else f"{safe_sub}.package"
+        else:
+            init_file = os.path.basename(full)
         save_path = (data.get('save_path') or '').strip()
         if not save_path:
             save_path = ask_save_filename_dialog(
@@ -7876,7 +8544,18 @@ def api_package_save_as():
             
         if not save_path:
             return jsonify({'success': False, 'canceled': True})
-            
+
+        if sub_name:
+            try:
+                from ts4.merge import export_mods_from_package
+                out_dir = os.path.dirname(save_path) or init_dir
+                out_name = os.path.basename(save_path)
+                saved_to = export_mods_from_package(full, [sub_name], out_dir, 'single', custom_name=out_name)
+                return jsonify({'success': True, 'saved_to': saved_to})
+            except Exception as sub_exc:
+                if 'not a merged pack' not in str(sub_exc).lower():
+                    raise
+
         shutil.copy2(full, save_path)
         return jsonify({'success': True, 'saved_to': save_path})
     except Exception as exc:
@@ -7957,6 +8636,7 @@ def api_package_toggle_enabled():
         new_rel = rel_of(new_full)
         try:
             cache_db.sync_bb_file_renamed(rel_path, new_rel, new_full)
+            game_catalog.sync_renamed(rel_path, new_rel, new_full=new_full)
         except Exception:
             pass
         try:
@@ -7980,6 +8660,7 @@ def api_package_toggle_enabled():
             'success': True,
             'old_path': rel_path,
             'new_path': new_rel,
+            'path': new_rel,
             'is_disabled': new_is_disabled,
             'name': new_filename
         })
@@ -9857,6 +10538,685 @@ def api_media_custom_folders_remove():
     return jsonify({'success': True, 'folders': folders})
 
 
+# ---------------------------------------------------------------------------
+# Loading Screen Manager & Creator API
+# ---------------------------------------------------------------------------
+
+def _ls_get_cfg_and_dirs():
+    cfg = load_config()
+    mods_d = current_mods_dir or load_mods_dir()
+    lib_d = (cfg.get('loadingScreensDir') or '').strip()
+    fav_set = {str(x).lower() for x in (cfg.get('loadingScreenFavorites') or []) if x}
+    return cfg, mods_d, lib_d, fav_set
+
+
+def _ls_resolve_allowed_file(req_path: str):
+    if not req_path or not os.path.isfile(req_path):
+        return None
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    if mods_d and loading_screens.is_subpath(req_path, mods_d):
+        return os.path.normpath(req_path)
+    if lib_d and os.path.isdir(lib_d) and loading_screens.is_subpath(req_path, lib_d):
+        return os.path.normpath(req_path)
+    return None
+
+
+@app.route('/api/loading_screens/progress', methods=['GET'])
+def api_loading_screens_progress():
+    return jsonify({'success': True, **loading_screens.get_scan_progress()})
+
+
+@app.route('/api/loading_screens/status', methods=['GET'])
+def api_loading_screens_status():
+    cfg, mods_d, lib_d, fav_set = _ls_get_cfg_and_dirs()
+    force = request.args.get('force', '0').lower() in ('1', 'true', 'yes')
+    lib_valid, lib_err = loading_screens.validate_library_dir(lib_d, mods_d) if lib_d else (False, '')
+    loading_screens.set_scan_progress(
+        running=True,
+        phase='scanning_mods',
+        processed=0,
+        total=0,
+        percent=5,
+        currentFile='',
+        foundCount=0,
+    )
+    try:
+        mods_end = 45 if lib_valid else 96
+        active_list = loading_screens.scan_folder_loading_screens(
+            mods_d,
+            is_active=True,
+            favorites=fav_set,
+            force=force,
+            progress_phase='scanning_mods',
+            pct_start=5,
+            pct_end=mods_end,
+        )
+        lib_list = loading_screens.scan_folder_loading_screens(
+            lib_d,
+            is_active=False,
+            favorites=fav_set,
+            force=force,
+            progress_phase='scanning_library',
+            pct_start=mods_end,
+            pct_end=98,
+        ) if lib_valid else []
+        g_dir = current_game_dir or load_game_dir()
+        tpl_ok = loading_screens.has_template_gfx(game_dir=g_dir, mods_dir=mods_d, lib_dir=lib_d if lib_valid else None)
+    finally:
+        loading_screens.set_scan_progress(running=False, phase='done', percent=100, currentFile='')
+    return jsonify({
+        'success': True,
+        'modsDir': mods_d or '',
+        'libraryDir': lib_d if lib_valid else '',
+        'libraryDirRaw': lib_d,
+        'libraryDirError': lib_err if (lib_d and not lib_valid) else '',
+        'activeScreens': active_list,
+        'hasConflict': len(active_list) > 1,
+        'libraryScreens': lib_list,
+        'autoRotate': bool(cfg.get('loadingScreenAutoRotate', False)),
+        'autoRotateFavOnly': bool(cfg.get('loadingScreenAutoRotateFavOnly', False)),
+        'favorites': sorted(list(fav_set)),
+        'templateAvailable': tpl_ok,
+    })
+
+
+@app.route('/api/loading_screens/set_dir', methods=['POST'])
+def api_loading_screens_set_dir():
+    data = request.get_json(silent=True) or {}
+    path = (data.get('path') or '').strip()
+    mods_d = current_mods_dir or load_mods_dir()
+    ok, err = loading_screens.validate_library_dir(path, mods_d)
+    if not ok:
+        return jsonify({'success': False, 'error': err}), 400
+    norm = os.path.normpath(path)
+    save_config(loadingScreensDir=norm)
+    return jsonify({'success': True, 'libraryDir': norm})
+
+
+@app.route('/api/loading_screens/settings', methods=['POST'])
+def api_loading_screens_settings():
+    data = request.get_json(silent=True) or {}
+    cfg = load_config()
+    updates = {}
+    if 'autoRotate' in data:
+        updates['loadingScreenAutoRotate'] = bool(data.get('autoRotate'))
+    if 'autoRotateFavOnly' in data:
+        updates['loadingScreenAutoRotateFavOnly'] = bool(data.get('autoRotateFavOnly'))
+    if 'toggleFavoriteName' in data:
+        fname = (data.get('toggleFavoriteName') or '').strip().lower()
+        favs = {str(x).lower() for x in (cfg.get('loadingScreenFavorites') or []) if x}
+        if fname:
+            if fname in favs:
+                favs.discard(fname)
+            else:
+                favs.add(fname)
+        updates['loadingScreenFavorites'] = sorted(list(favs))
+    if updates:
+        save_config(**updates)
+    return jsonify({'success': True, **updates})
+
+
+@app.route('/api/loading_screens/preview', methods=['GET'])
+def api_loading_screens_preview():
+    req_path = (request.args.get('path') or '').strip()
+    full = request.args.get('full', '0').lower() in ('1', 'true', 'yes')
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not accessible'}), 404
+    try:
+        out_path, w, h = loading_screens.get_preview_image_path(allowed, full=full)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Preview unavailable'}), 404
+        mime = 'image/png' if full else 'image/webp'
+        resp = send_file(out_path, mimetype=mime, conditional=True)
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return resp
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/plumbob', methods=['GET'])
+def api_loading_screens_plumbob():
+    req_path = (request.args.get('path') or '').strip()
+    is_static = request.args.get('static', '0').lower() in ('1', 'true', 'yes')
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not accessible'}), 404
+    try:
+        out_path = loading_screens.get_plumbob_preview_path(allowed, animated=not is_static)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'No custom Plumbob'}), 404
+        resp = send_file(out_path, mimetype='image/webp', conditional=True)
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return resp
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/export_png', methods=['GET'])
+def api_loading_screens_export_png():
+    req_path = (request.args.get('path') or '').strip()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        out_path, _, _ = loading_screens.get_preview_image_path(allowed, full=True)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Image unavailable'}), 404
+        dl_name = os.path.splitext(os.path.basename(allowed))[0] + '.png'
+        return send_file(out_path, mimetype='image/png', as_attachment=True, download_name=dl_name)
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/save_png_as', methods=['POST'])
+def api_loading_screens_save_png_as():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        out_path, _, _ = loading_screens.get_preview_image_path(allowed, full=True)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Image unavailable'}), 404
+        dl_name = os.path.splitext(os.path.basename(allowed))[0] + '.png'
+        dialog_title = (data.get('dialogTitle') or '').strip() or 'Save image as PNG'
+        dest_path = ask_save_filename_dialog(
+            title=dialog_title,
+            initialfile=dl_name,
+            defaultextension='.png',
+        )
+        if not dest_path:
+            return jsonify({'success': False, 'canceled': True})
+        shutil.copy2(out_path, dest_path)
+        return jsonify({'success': True, 'destPath': os.path.normpath(dest_path)})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/activate', methods=['POST'])
+def api_loading_screens_activate():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'Loading screen file not found'}), 404
+    try:
+        res = loading_screens.activate_loading_screen(allowed, mods_d, lib_d)
+        return jsonify({'success': True, **res})
+    except loading_screens.TemplateGfxNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/deactivate', methods=['POST'])
+def api_loading_screens_deactivate():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip() or None
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    try:
+        moved = loading_screens.deactivate_loading_screen(mods_d, lib_d, active_path=req_path)
+        return jsonify({'success': True, 'movedToLibrary': moved})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/resolve_conflicts', methods=['POST'])
+def api_loading_screens_resolve_conflicts():
+    data = request.get_json(silent=True) or {}
+    keep_path = (data.get('keepPath') or '').strip()
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    try:
+        moved = loading_screens.resolve_conflicts(keep_path, mods_d, lib_d)
+        return jsonify({'success': True, 'movedToLibrary': moved})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/random', methods=['POST'])
+def api_loading_screens_random():
+    data = request.get_json(silent=True) or {}
+    cfg, mods_d, lib_d, fav_set = _ls_get_cfg_and_dirs()
+    fav_only = bool(data.get('favOnly', cfg.get('loadingScreenAutoRotateFavOnly', False)))
+    try:
+        chosen = loading_screens.activate_random_loading_screen(mods_d, lib_d, favorites=fav_set, fav_only=fav_only)
+        if not chosen:
+            return jsonify({'success': False, 'error': 'В библиотеке нет других загрузочных экранов.'}), 400
+        return jsonify({'success': True, 'chosen': chosen})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/optimize', methods=['POST'])
+def api_loading_screens_optimize():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        res = loading_screens.optimize_loading_screen(allowed)
+        return jsonify({'success': True, **res})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/process_plumbob_gif', methods=['POST'])
+def api_loading_screens_process_plumbob_gif():
+    import base64
+    data = request.get_json(silent=True) or {}
+    img_b64 = data.get('imageBase64') or ''
+    if ',' in img_b64:
+        img_b64 = img_b64.split(',', 1)[1]
+    if not img_b64:
+        return jsonify({'success': False, 'error': 'Изображение не передано.'}), 400
+    try:
+        img_bytes = base64.b64decode(img_b64)
+        remove_bg = bool(data.get('removeBg', False))
+        remove_bg_all = bool(data.get('removeBgAll', False))
+        try:
+            bg_tol = int(data.get('bgTolerance', 36))
+        except (TypeError, ValueError):
+            bg_tol = 36
+        res = loading_screens.process_plumbob_gif_preview(
+            img_bytes,
+            remove_bg=remove_bg,
+            bg_tolerance=bg_tol,
+            remove_bg_all=remove_bg_all,
+        )
+        return jsonify({'success': True, **res})
+    except loading_screens.TemplateGfxNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/create', methods=['POST'])
+def api_loading_screens_create():
+    import base64
+    data = request.get_json(silent=True) or {}
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    g_dir = current_game_dir or load_game_dir()
+
+    img_bytes = None
+    media_rel = (data.get('mediaRelPath') or '').strip()
+    img_b64 = data.get('imageBase64') or ''
+    if media_rel:
+        full_m, _, _ = media.resolve_media_relpath(_get_media_dirs(), media_rel)
+        if full_m and os.path.isfile(full_m):
+            with open(full_m, 'rb') as f:
+                img_bytes = f.read()
+    elif img_b64:
+        if ',' in img_b64:
+            img_b64 = img_b64.split(',', 1)[1]
+        img_bytes = base64.b64decode(img_b64)
+
+    if not img_bytes:
+        return jsonify({'success': False, 'error': 'Изображение не передано.'}), 400
+
+    allowed_resolutions = {
+        '1920x1080': (1920, 1080),
+        '2560x1440': (2560, 1440),
+        '2560x1080': (2560, 1080),
+        '3440x1440': (3440, 1440),
+    }
+    res_str = (data.get('resolution') or '1920x1080').strip().lower()
+    tw, th = allowed_resolutions.get(res_str, (1920, 1080))
+
+    pb_mode = (data.get('plumbobMode') or 'default').strip().lower()
+    pb_color = (data.get('plumbobColor') or '#2ecc40').strip()
+    pb_glow = bool(data.get('plumbobGlow', True))
+    pb_anim = (data.get('plumbobAnim') or 'spin').strip().lower()
+    try:
+        pb_scale = float(data.get('plumbobScale', 1.0))
+    except (TypeError, ValueError):
+        pb_scale = 1.0
+    try:
+        pb_speed = float(data.get('plumbobSpeed', 1.0))
+    except (TypeError, ValueError):
+        pb_speed = 1.0
+    pb_remove_bg = bool(data.get('plumbobRemoveBg', False))
+    pb_remove_bg_all = bool(data.get('plumbobRemoveBgAll', False))
+    tip_color = (data.get('tipColor') or '#ffffff').strip()
+    try:
+        pb_bg_tol = int(data.get('plumbobBgTolerance', 36))
+    except (TypeError, ValueError):
+        pb_bg_tol = 36
+
+    pb_img_bytes = None
+    pb_b64 = data.get('plumbobImageBase64') or ''
+    if pb_b64:
+        if ',' in pb_b64:
+            pb_b64 = pb_b64.split(',', 1)[1]
+        pb_img_bytes = base64.b64decode(pb_b64)
+
+    try:
+        res = loading_screens.create_loading_screen(
+            image_bytes=img_bytes,
+            name=(data.get('name') or 'Custom_LoadingScreen').strip(),
+            mods_dir=mods_d,
+            lib_dir=lib_d,
+            game_dir=g_dir,
+            width=tw,
+            height=th,
+            fit_mode=(data.get('fitMode') or 'cover'),
+            zoom=float(data.get('zoom', 1.0)),
+            offset_x=float(data.get('offsetX', 0.0)),
+            offset_y=float(data.get('offsetY', 0.0)),
+            darken=float(data.get('darken', 0.0)),
+            bottom_gradient=float(data.get('bottomGradient', 0.25)),
+            quality_mode='lossless',
+            install_now=bool(data.get('installNow', False)),
+            plumbob_mode=pb_mode,
+            plumbob_color=pb_color,
+            plumbob_glow=pb_glow,
+            plumbob_image_bytes=pb_img_bytes,
+            plumbob_anim=pb_anim,
+            plumbob_scale=pb_scale,
+            plumbob_speed=pb_speed,
+            plumbob_remove_bg=pb_remove_bg,
+            plumbob_bg_tolerance=pb_bg_tol,
+            plumbob_remove_bg_all=pb_remove_bg_all,
+            tip_color=tip_color,
+        )
+        return jsonify({'success': True, **res})
+    except loading_screens.TemplateGfxNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/rename', methods=['POST'])
+def api_loading_screens_rename():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    new_name = (data.get('newName') or '').strip()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        old_bn = os.path.basename(allowed).lower()
+        new_path = loading_screens.rename_loading_screen(allowed, new_name)
+        new_bn = os.path.basename(new_path).lower()
+        cfg = load_config()
+        favs = {str(x).lower() for x in (cfg.get('loadingScreenFavorites') or []) if x}
+        if old_bn in favs:
+            favs.discard(old_bn)
+            favs.add(new_bn)
+            save_config(loadingScreenFavorites=sorted(list(favs)))
+        return jsonify({'success': True, 'path': new_path, 'name': os.path.basename(new_path)})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/loading_screens/delete', methods=['POST'])
+def api_loading_screens_delete():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _ls_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        bn = os.path.basename(allowed).lower()
+        ok = loading_screens.delete_loading_screen_to_trash(allowed)
+        cfg = load_config()
+        favs = {str(x).lower() for x in (cfg.get('loadingScreenFavorites') or []) if x}
+        if bn in favs:
+            favs.discard(bn)
+            save_config(loadingScreenFavorites=sorted(list(favs)))
+        return jsonify({'success': ok})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/loading_screens/reveal', methods=['POST'])
+def api_loading_screens_reveal():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    _, mods_d, lib_d, _ = _ls_get_cfg_and_dirs()
+    target = None
+    if req_path and os.path.isfile(req_path) and _ls_resolve_allowed_file(req_path):
+        target = ('file', os.path.normpath(req_path))
+    elif req_path and os.path.isdir(req_path):
+        if (mods_d and loading_screens.is_subpath(req_path, mods_d)) or (lib_d and os.path.isdir(lib_d) and loading_screens.is_subpath(req_path, lib_d)):
+            target = ('dir', os.path.normpath(req_path))
+    if not target:
+        return jsonify({'success': False, 'error': 'Path not accessible'}), 404
+    try:
+        if os.name == 'nt':
+            if target[0] == 'file':
+                subprocess.Popen(f'explorer.exe /select,"{target[1]}"', shell=True)
+            else:
+                subprocess.Popen(f'explorer.exe "{target[1]}"', shell=True)
+        return jsonify({'success': True})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+# =========================================================
+# Игровой каталог модов (CAS / BuildBuy)
+# =========================================================
+
+@app.route('/api/catalog/status', methods=['GET'])
+def api_catalog_status():
+    return jsonify({'success': True, **game_catalog.get_status()})
+
+
+@app.route('/api/catalog/scan', methods=['POST'])
+def api_catalog_scan():
+    data = request.get_json(silent=True) or {}
+    force = bool(data.get('force', False))
+    mods_dir = current_mods_dir or load_mods_dir()
+    st = game_catalog.start_scan(mods_dir, force=force)
+    return jsonify({'success': True, **st})
+
+
+@app.route('/api/catalog/cancel', methods=['POST'])
+def api_catalog_cancel():
+    game_catalog.cancel_scan()
+    return jsonify({'success': True})
+
+
+@app.route('/api/catalog/tree', methods=['GET'])
+def api_catalog_tree():
+    status_filter = (request.args.get('status') or 'all').strip().lower()
+    return jsonify(game_catalog.get_catalog_tree(status=status_filter))
+
+
+@app.route('/api/catalog/items', methods=['GET'])
+def api_catalog_items():
+    section = request.args.get('section', 'CAS')
+    group_id = (request.args.get('group') or '').strip()
+    cat_id = (request.args.get('cat') or '').strip()
+    bb_mode = (request.args.get('bb_mode') or 'function').strip().lower()
+    search = (request.args.get('q') or '').strip()
+    gender = (request.args.get('gender') or 'all').strip()
+    age = (request.args.get('age') or 'all').strip()
+    outfit = (request.args.get('outfit') or 'all').strip()
+    room = (request.args.get('room') or 'all').strip()
+    style = (request.args.get('style') or 'all').strip()
+    status_filter = (request.args.get('status') or 'all').strip().lower()
+    sort_by = (request.args.get('sort') or 'name_asc').strip().lower()
+    try:
+        offset = int(request.args.get('offset', 0))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = int(request.args.get('limit', 120))
+    except (TypeError, ValueError):
+        limit = 120
+
+    res = game_catalog.query_catalog_items(
+        section=section,
+        group_id=group_id,
+        cat_id=cat_id,
+        bb_mode=bb_mode,
+        search=search,
+        gender=gender,
+        age=age,
+        outfit=outfit,
+        room=room,
+        style=style,
+        status=status_filter,
+        sort=sort_by,
+        offset=offset,
+        limit=limit,
+    )
+    return jsonify(res)
+
+
+@app.route('/api/catalog/preload_cache', methods=['POST'])
+def api_catalog_preload_cache():
+    indexer.notify_user_activity(2.5)
+    data = request.get_json(silent=True) or {}
+    section = (data.get('section') or 'CAS').strip()
+    group_id = (data.get('group') or '').strip()
+    cat_id = (data.get('cat') or '').strip()
+    bb_mode = (data.get('bb_mode') or 'function').strip().lower()
+    search = (data.get('q') or '').strip()
+    gender = (data.get('gender') or 'all').strip()
+    age = (data.get('age') or 'all').strip()
+    outfit = (data.get('outfit') or 'all').strip()
+    room = (data.get('room') or 'all').strip()
+    style = (data.get('style') or 'all').strip()
+    status_filter = (data.get('status') or 'all').strip().lower()
+    sort_by = (data.get('sort') or 'name_asc').strip().lower()
+
+    sec_low = section.lower()
+    if sec_low == 'all':
+        return jsonify({'success': False, 'error': 'Cannot preload root section'}), 400
+    is_cas = sec_low not in ('buildbuy', 'bb', 'object')
+    if not cat_id:
+        return jsonify({'success': False, 'error': 'Cannot preload root section'}), 400
+    if is_cas and cat_id in game_catalog.CAS_ROOT_IDS:
+        return jsonify({'success': False, 'error': 'Cannot preload top-level CAS category'}), 400
+
+    res = game_catalog.query_catalog_items(
+        section=section,
+        group_id=group_id,
+        cat_id=cat_id,
+        bb_mode=bb_mode,
+        search=search,
+        gender=gender,
+        age=age,
+        outfit=outfit,
+        room=room,
+        style=style,
+        status=status_filter,
+        sort=sort_by,
+        offset=0,
+        limit=0,
+    )
+    items = list(res.get('items') or [])
+    total = len(items)
+
+    def generate():
+        event_queue = queue.Queue()
+        cancel_event = threading.Event()
+
+        def _safe_dumps(payload):
+            return json.dumps(
+                payload,
+                ensure_ascii=False,
+                default=lambda o: list(o) if isinstance(o, (set, frozenset, tuple)) else str(o),
+            )
+
+        def worker():
+            try:
+                if total == 0:
+                    event_queue.put({'type': 'done', 'total': 0, 'percent': 100})
+                    return
+
+                from collections import OrderedDict
+                from concurrent.futures import ThreadPoolExecutor
+
+                grouped = OrderedDict()
+                for it in items:
+                    rp = (it.get('relPath') or '').strip()
+                    grouped.setdefault(rp, []).append(it)
+
+                progress_lock = threading.Lock()
+                processed_count = [0]
+
+                def _process_group(rp, group_items):
+                    if cancel_event.is_set():
+                        return
+                    full = safe_join(rp) if rp else None
+                    info = None
+                    mtime = 0
+                    if full and os.path.isfile(full):
+                        try:
+                            mtime = os.stat(full).st_mtime
+                        except OSError:
+                            mtime = 0
+                        try:
+                            info, _err = _load_info(rp)
+                        except Exception:
+                            info = None
+
+                    for it in group_items:
+                        if cancel_event.is_set():
+                            return
+                        item_name = it.get('displayName') or it.get('fileName') or ''
+                        if info is not None and full:
+                            try:
+                                _preload_single_catalog_item(info, rp, full, mtime, it)
+                            except Exception as e:
+                                print(f"[catalog_preload_cache] Error on {rp}: {e}")
+                        with progress_lock:
+                            processed_count[0] += 1
+                            cur = processed_count[0]
+                            pct = int(100 * cur / total)
+                        event_queue.put({
+                            'type': 'progress',
+                            'current': cur,
+                            'total': total,
+                            'percent': pct,
+                            'name': item_name,
+                        })
+
+                max_workers = min(3, max(1, os.cpu_count() or 2))
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futures = [pool.submit(_process_group, rp, grp) for rp, grp in grouped.items()]
+                    for fut in futures:
+                        if cancel_event.is_set():
+                            break
+                        fut.result()
+
+                if not cancel_event.is_set():
+                    event_queue.put({
+                        'type': 'done',
+                        'total': total,
+                        'percent': 100,
+                    })
+            except Exception as exc:
+                if not cancel_event.is_set():
+                    event_queue.put({'type': 'error', 'error': str(exc)})
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+
+        try:
+            while True:
+                try:
+                    msg = event_queue.get(timeout=0.1)
+                    yield _safe_dumps(msg) + '\n'
+                    if msg.get('type') in ('done', 'error'):
+                        break
+                except queue.Empty:
+                    if not t.is_alive():
+                        if not cancel_event.is_set():
+                            yield _safe_dumps({'type': 'error', 'error': 'Кэширование неожиданно прервалось'}) + '\n'
+                        break
+        finally:
+            cancel_event.set()
+
+    return Response(stream_with_context(generate()), mimetype='application/x-ndjson')
+
+
 if __name__ == '__main__':
     # Инициализация чистого отладочного лога для новой сессии
     _init_debug_log()
@@ -9871,16 +11231,41 @@ if __name__ == '__main__':
     _write_debug_log(f'[startup] app.static_folder={app.static_folder}\n')
     _write_debug_log(f'[startup] app.root_path={app.root_path}\n\n')
 
+    try:
+        import waitress
+        try:
+            import importlib.metadata as _ilm
+            _w_ver = _ilm.version('waitress')
+        except Exception:
+            _w_ver = getattr(waitress, '__version__', '') or 'unknown'
+        _wsgi_label = f'Waitress {_w_ver} (16 threads)'
+    except ImportError:
+        waitress = None
+        _wsgi_label = 'Werkzeug (fallback)'
+
     print('=' * 54)
     print(' ZS SIMS 4 MOD VIEWER')
     print(' Папка модов: %s' % current_mods_dir)
     print(' http://127.0.0.1:%d' % flask_port)
+    print(' WSGI: %s' % _wsgi_label)
     print('=' * 54)
 
+    _write_debug_log(f'[startup] wsgi={_wsgi_label}\n')
     max_port = flask_port if 'FLASK_PORT' in os.environ else flask_port + 50
     while flask_port <= max_port:
         try:
-            app.run(host='127.0.0.1', port=flask_port, debug=False, threaded=True)
+            if waitress is not None:
+                waitress.serve(
+                    app,
+                    host='127.0.0.1',
+                    port=flask_port,
+                    threads=16,
+                    channel_timeout=120,
+                    send_bytes=1,
+                    ident='SIMS4Viewer',
+                )
+            else:
+                app.run(host='127.0.0.1', port=flask_port, debug=False, threaded=True)
             break
         except OSError as exc:
             if flask_port < max_port:
