@@ -90,7 +90,17 @@ try {
   // ignore
 }
 
-// 4. Run PyInstaller
+// 4. Clean legacy onefile executable if present, then run PyInstaller (onedir)
+const legacyExePath = path.join(rootDir, 'SIMS4VIEWERZS.exe');
+try {
+  if (fs.existsSync(legacyExePath) && fs.statSync(legacyExePath).isFile()) {
+    fs.unlinkSync(legacyExePath);
+    console.log('[build-server] Removed legacy onefile SIMS4VIEWERZS.exe');
+  }
+} catch (err) {
+  console.warn('[build-server] Notice: could not remove legacy SIMS4VIEWERZS.exe:', err.message);
+}
+
 const pyinstallerArgs = ['-m', 'PyInstaller', 'server.spec', '--distpath', '.', '--workpath', './build_tmp', '--noconfirm'];
 console.log(`[build-server] Executing: ${pythonExe} ${pyinstallerArgs.join(' ')}`);
 
@@ -113,10 +123,10 @@ if (result.status !== 0) {
   process.exit(result.status || 1);
 }
 
-const exePath = path.join(rootDir, 'SIMS4VIEWERZS.exe');
+const exePath = path.join(rootDir, 'SIMS4VIEWERZS', 'SIMS4VIEWERZS.exe');
 if (!fs.existsSync(exePath)) {
-  console.error('[build-server] ERROR: SIMS4VIEWERZS.exe was not created!');
+  console.error('[build-server] ERROR: SIMS4VIEWERZS/SIMS4VIEWERZS.exe was not created!');
   process.exit(1);
 }
 
-console.log('[build-server] BUILD COMPLETED SUCCESSFULLY! Created SIMS4VIEWERZS.exe');
+console.log('[build-server] BUILD COMPLETED SUCCESSFULLY! Created SIMS4VIEWERZS/SIMS4VIEWERZS.exe (onedir)');
