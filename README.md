@@ -36,6 +36,8 @@
 
 • 🗂️ Smart Mods Folder Organizer: fast directory tree, global search, 1-click mod disable\enable for files and folders, direct Sims 4 Studio launch.
 
+• 🎨 CREATIVE STUDIO (Tattoo Studio & Decal Projector): 2D multi-layer canvas + real-time planar and cylindrical 3D projection onto the mannequin with automatic texture baking.
+
 • 👨‍👩‍👧‍👦 Tray Household Inspector & CC Audit: inspect Tray families without launching the game, browse Sim portraits, roster, and all outfit categories, interactive 3D mannequin fitting with worn CC.
 
 • 🏡 Tray Lots & Rooms Inspector: direct parsing of .blueprint, .room, .bpi, .rmi, and .trayitem files without launching the game. 
@@ -44,7 +46,14 @@
 
 • 🩺 Mod Diagnostics & Health Scanner: comprehensive deep scan of the Mods folder for duplicate files & resources (including submods inside Merged packs).
 
-• 🎨 CREATIVE STUDIO (Tattoo Studio & Decal Projector): 2D multi-layer canvas + real-time planar and cylindrical 3D projection onto the mannequin with automatic texture baking.
+• 📐 High-Poly Mods Finder: deep scanning of mods for heavy meshes with accurate polygon (Tris) and vertex counts across all LOD levels (LOD0–LOD3), color-coded risk scale, built-in Sims 4 polygon budget guidelines, and instant 3D viewport preview.
+
+• 💎 The Sims 4 Game Configurations (Plumbob & Camera): direct editing of game engine configuration files (.ini) without launching the game — complete hide/toggle or customization of the plumbob (scale, opacity, mood colors), cinematic free camera (Tab) with unlocked FOV, flight speed, and height limits, automatic backup, and 1-click restore.
+
+• 🗂️ Game Category Mod Catalog (CAS / BuildBuy): visual browser of all your CC (including nested Merge pack submods) organized into native in-game categories with Gender/Age/Outfit and Room/Style/Price (§) filters, live search, arrow-key navigation, persistent focus restore, 1-click section cache preloading, right-click enable/disable & Sims 4 Studio launch, and docked 3D viewport with auto camera framing.
+
+• 🌄 Loading Screen Manager & Custom Creator: 1-click active screen swap, separate Library folder management, automatic rotation after exiting The Sims 4, multi-screen conflict resolver, GFX duplicate cleanup, PNG export, and built-in custom screen creator (16:9 & 21:9 UltraWide, custom 3D colored or animated GIF/PNG Plumbob with background removal, and tip text color customization).
+
 
 ⚡ Detailed description: 
 
