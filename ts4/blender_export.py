@@ -450,8 +450,71 @@ def _read_glb_rig(glb_path, head_vids_path=None):
         'bindWorlds': bind_worlds,
         'ibmsRow': ibms_row,
         'meshes': base_meshes,
-        'defaultSkinRel': 'skin/HumanSkinMale.png' if 'Man.glb' in os.path.basename(glb_path) else 'skin/HumanSkinFemale.png',
+        'defaultSkinRel': 'skin/HumanSkinMale.webp' if 'Man.glb' in os.path.basename(glb_path) else 'skin/HumanSkinFemale.webp',
     }
+
+
+def _read_rig_mesh(mp):
+    """Reads either a ZSRM v1 binary rig mesh (.bin) or legacy JSON rig mesh."""
+    if mp.lower().endswith('.bin'):
+        with open(mp, 'rb') as f:
+            data = f.read()
+        if data[:4] != b'ZSRM':
+            raise ValueError(f'Invalid ZSRM rig mesh header: {mp}')
+        hdr_len = struct.unpack('<I', data[4:8])[0]
+        hdr = json.loads(data[8:8 + hdr_len].decode('utf-8'))
+        off = (8 + hdr_len + 3) & ~3
+        vc = int(hdr.get('vc', 0))
+        ic = int(hdr.get('ic', 0))
+        out = {
+            'vertexCount': vc,
+            'faceCount': ic // 3,
+        }
+        if 'bones' in hdr:
+            out['bones'] = hdr['bones']
+        if 'boneNames' in hdr:
+            out['boneNames'] = hdr['boneNames']
+        if 'bounds' in hdr:
+            out['bounds'] = hdr['bounds']
+
+        out['positions'] = np.frombuffer(data, dtype='<f4', count=vc * 3, offset=off).copy()
+        off += vc * 12
+        if hdr.get('hasNormals'):
+            out['normals'] = np.frombuffer(data, dtype='<f4', count=vc * 3, offset=off).copy()
+            off += vc * 12
+        else:
+            out['normals'] = None
+        if hdr.get('hasUvs'):
+            out['uvs'] = np.frombuffer(data, dtype='<f4', count=vc * 2, offset=off).copy()
+            off += vc * 8
+        else:
+            out['uvs'] = None
+        if hdr.get('hasUv2s'):
+            out['uv2s'] = np.frombuffer(data, dtype='<f4', count=vc * 2, offset=off).copy()
+            off += vc * 8
+        else:
+            out['uv2s'] = None
+        if ic > 0:
+            id_type = hdr.get('idxType', 'u16')
+            id_dt = '<u2' if id_type == 'u16' else '<u4'
+            id_sz = 2 if id_type == 'u16' else 4
+            out['indices'] = np.frombuffer(data, dtype=id_dt, count=ic, offset=off).copy()
+            off += ic * id_sz
+            off = (off + 3) & ~3
+        else:
+            out['indices'] = np.zeros(0, dtype=np.uint32)
+        if hdr.get('hasSkin'):
+            out['skinWeights'] = np.frombuffer(data, dtype='<f4', count=vc * 4, offset=off).copy()
+            off += vc * 16
+            si_type = hdr.get('skinIdxType', 'u8')
+            si_dt = '<u1' if si_type == 'u8' else '<u2'
+            out['skinIndices'] = np.frombuffer(data, dtype=si_dt, count=vc * 4, offset=off).copy()
+        else:
+            out['skinWeights'] = None
+            out['skinIndices'] = None
+        return out
+    with open(mp, 'r', encoding='utf-8') as f:
+        return json.load(f)
 
 
 def _read_json_rig(rig_root, rig_id):
@@ -506,16 +569,23 @@ def _read_json_rig(rig_root, rig_id):
         mp = os.path.join(os.path.dirname(rig_root), rel_url.lstrip('/').replace('/', os.sep))
         if not os.path.isfile(mp):
             continue
-        m = json.load(open(mp, 'r', encoding='utf-8'))
-        pos = np.array(m.get('positions', []), dtype=np.float32).reshape(-1, 3)
+        m = _read_rig_mesh(mp)
+        raw_pos = m.get('positions')
+        pos = np.asarray(raw_pos if raw_pos is not None else [], dtype=np.float32).reshape(-1, 3)
         if len(pos) == 0:
             continue
-        nrm = np.array(m.get('normals', []), dtype=np.float32).reshape(-1, 3) if m.get('normals') else np.zeros_like(pos)
-        uv0 = np.array(m.get('uvs', []), dtype=np.float32).reshape(-1, 2) if m.get('uvs') else np.zeros((len(pos), 2), dtype=np.float32)
-        uv2 = np.array(m.get('uv2s', []), dtype=np.float32).reshape(-1, 2) if m.get('uv2s') else None
-        idx = np.array(m.get('indices', []), dtype=np.uint32).reshape(-1)
+        raw_nrm = m.get('normals')
+        nrm = np.asarray(raw_nrm, dtype=np.float32).reshape(-1, 3) if (raw_nrm is not None and len(raw_nrm) > 0) else np.zeros_like(pos)
+        raw_uv0 = m.get('uvs')
+        uv0 = np.asarray(raw_uv0, dtype=np.float32).reshape(-1, 2) if (raw_uv0 is not None and len(raw_uv0) > 0) else np.zeros((len(pos), 2), dtype=np.float32)
+        raw_uv2 = m.get('uv2s')
+        uv2 = np.asarray(raw_uv2, dtype=np.float32).reshape(-1, 2) if (raw_uv2 is not None and len(raw_uv2) > 0) else None
+        raw_idx = m.get('indices')
+        idx = np.asarray(raw_idx if raw_idx is not None else [], dtype=np.uint32).reshape(-1)
         si = None; sw = None
-        if bones and m.get('skinIndices') and m.get('skinWeights'):
+        raw_si = m.get('skinIndices')
+        raw_sw = m.get('skinWeights')
+        if bones and raw_si is not None and len(raw_si) > 0 and raw_sw is not None and len(raw_sw) > 0:
             l_hashes = [str(x).lower() for x in (m.get('bones') or [])]
             l_names = [str(x) for x in (m.get('boneNames') or [])]
             mlen = max(len(l_hashes), len(l_names))
@@ -529,11 +599,11 @@ def _read_json_rig(rig_root, rig_id):
                     l2s.append(bone_by_name[nk])
                 else:
                     l2s.append(fallback_idx)
-            raw_si = np.array(m['skinIndices'], dtype=np.uint16).reshape(-1, 4)
+            raw_si = np.asarray(raw_si, dtype=np.uint16).reshape(-1, 4)
             si = np.zeros_like(raw_si)
             for k in range(4):
                 si[:, k] = [l2s[v] if v < len(l2s) else fallback_idx for v in raw_si[:, k]]
-            sw = np.array(m['skinWeights'], dtype=np.float32).reshape(-1, 4)
+            sw = np.asarray(raw_sw, dtype=np.float32).reshape(-1, 4)
 
         low_n = pname.lower()
         is_eye_or_teeth = ('teeth' in low_n or 'eye' in low_n or (low_n.startswith('head') and len(pos) < 400))
@@ -568,7 +638,7 @@ def _read_json_rig(rig_root, rig_id):
         'bindWorlds': bind_worlds,
         'ibmsRow': ibms_row,
         'meshes': base_meshes,
-        'defaultSkinRel': (entry.get('skin') or 'rig/skin/HumanSkinFemale.png').lstrip('/').replace('rig/', '', 1),
+        'defaultSkinRel': (entry.get('skin') or 'rig/skin/HumanSkinFemale.webp').lstrip('/').replace('rig/', '', 1),
     }
 
 
@@ -1651,12 +1721,14 @@ def _decode_part_map(pkg, key, role, max_dim=None):
         return None
     if img.mode != 'RGBA':
         img = img.convert('RGBA')
+    if role == 'EmissionMap':
+        img = modinfo._normalize_emission_alpha(img)
     if max_dim and max(img.width, img.height) > max_dim:
         img = img.copy()
         img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
     if modinfo._is_blank(img, role):
         return None
-    if role in ('DiffuseMap', 'ShadowMap', 'EmissionMap'):
+    if role in ('DiffuseMap', 'ShadowMap'):
         img = modinfo._clear_transparent_color(img)
     return img
 

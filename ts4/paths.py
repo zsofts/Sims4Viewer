@@ -3,8 +3,17 @@ import sys
 
 def get_base_dir():
     """Каталог с исполняемыми и статическими файлами (read-only safe)."""
+    env_base = os.environ.get('ZS_BASE_DIR')
+    if env_base and os.path.isdir(os.path.join(env_base, 'public')):
+        return os.path.abspath(env_base)
     if getattr(sys, 'frozen', False):
-        return os.path.dirname(os.path.abspath(sys.executable))
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        if os.path.isdir(os.path.join(exe_dir, 'public')):
+            return exe_dir
+        parent_dir = os.path.dirname(exe_dir)
+        if os.path.isdir(os.path.join(parent_dir, 'public')):
+            return parent_dir
+        return exe_dir
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def get_user_data_dir():

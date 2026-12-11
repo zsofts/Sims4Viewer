@@ -91,8 +91,21 @@ def _populate_bones_from_glb(glb_path: str):
         pass
 
 
-_populate_bones_from_glb(os.path.join(os.path.dirname(__file__), '..', 'public', 'rig', 'Woman.glb'))
-_populate_bones_from_glb(os.path.join(os.path.dirname(__file__), '..', 'public', 'rig', 'Man.glb'))
+def _get_rig_dir() -> str:
+    """Возвращает каталог public/rig с учётом frozen onedir-сборки (BASE_DIR)."""
+    try:
+        from .paths import BASE_DIR
+        cand = os.path.join(BASE_DIR, 'public', 'rig')
+        if os.path.isdir(cand):
+            return cand
+    except Exception:
+        pass
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'public', 'rig')
+
+
+_rig_dir = _get_rig_dir()
+_populate_bones_from_glb(os.path.join(_rig_dir, 'Woman.glb'))
+_populate_bones_from_glb(os.path.join(_rig_dir, 'Man.glb'))
 
 # Add standard CC bone aliases used in Sims 4 Studio, Marvelous Designer, and Blender rigs
 _BONE_ALIASES = {
@@ -1818,11 +1831,11 @@ def get_head_mesh_rig_data(gender: str = 'female'):
     if key in _HEAD_RIG_CACHE:
         return _HEAD_RIG_CACHE[key]
 
-    app_root = os.path.dirname(os.path.dirname(__file__))
+    rig_dir = _get_rig_dir()
     glb_name = 'Man.glb' if key == 'male' else 'Woman.glb'
-    glb_path = os.path.join(app_root, 'public', 'rig', glb_name)
+    glb_path = os.path.join(rig_dir, glb_name)
     vids_name = 'Man_head_vids.json' if key == 'male' else 'Woman_head_vids.json'
-    vids_path = os.path.join(app_root, 'public', 'rig', vids_name)
+    vids_path = os.path.join(rig_dir, vids_name)
 
     positions = None
     uvs = None
@@ -1877,7 +1890,7 @@ def get_head_mesh_rig_data(gender: str = 'female'):
     return positions, uvs, vids
 
 
-def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female', rig_id: str = None, physique_info: dict = None) -> dict:
+def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female', rig_id: str = None, physique_info: dict = None, is_beast_werewolf: bool = False) -> dict:
     """
     Extracts and aggregates in-game (vanilla EA) BOND bone deltas and DMAP/BGEO vertex deltas
     for the given list of Sim modifiers from a household Tray Sim.
@@ -1921,7 +1934,7 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
         abs(fat_val) > 0.005 or abs(fit_val) > 0.005 or
         fat_pos > 0.005 or fat_neg > 0.005 or fit_pos > 0.005 or fit_neg > 0.005
     )
-    if not modifiers and not has_phys_weight:
+    if not modifiers and not has_phys_weight and not is_beast_werewolf:
         return {'success': True, 'boneDeltas': [], 'hasBgeo': False, 'bgeo': None, 'hasDmaps': False, 'dmaps': []}
 
     with _GAME_DEFORMER_LOCK:
@@ -1956,6 +1969,13 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
         except Exception:
             pass
 
+    if is_beast_werewolf and not is_animal:
+        # GP12 Beast Form body sculpt SimModifier (chest/back/shoulders/arms/legs werewolf proportions)
+        wolf_body_sm = 0x1b64db515987462e if rig_key == 'male' else 0x86293b188e97bad1
+        if wolf_body_sm not in seen_item_ids and wolf_body_sm in _GAME_SIM_MODIFIERS:
+            items.append((wolf_body_sm, 1.0))
+            seen_item_ids.add(wolf_body_sm)
+
     bone_scale_deltas = {}
     bone_trans_deltas = {}
     bone_rot_deltas = {}
@@ -1963,6 +1983,8 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
     num_head_verts = len(positions) if positions is not None else 0
     total_head_deltas = np.zeros((num_head_verts, 3), dtype=np.float32) if num_head_verts > 0 else None
     has_bgeo = False
+    beast_head_deltas = np.zeros((1650, 3), dtype=np.float32)
+    has_beast_bgeo = False
 
     def apply_bond(b_inst, val):
         if b_inst not in _PARSED_GAME_BONDS and b_inst in _GAME_DEFORMER_INDEX:
@@ -1995,9 +2017,7 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
                     bone_rot_deltas[bn] = _quat_norm(_quat_mul(bone_rot_deltas[bn], q_scaled))
 
     def apply_bgeo(bg_inst, val):
-        nonlocal has_bgeo
-        if total_head_deltas is None or vids is None:
-            return
+        nonlocal has_bgeo, has_beast_bgeo
         if bg_inst not in _PARSED_GAME_BGEOS and bg_inst in _GAME_DEFORMER_INDEX:
             p_path, e_type = _GAME_DEFORMER_INDEX[bg_inst]
             if e_type == 0x067CAA11:
@@ -2023,6 +2043,12 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
                 arr, idx_base = cached_bg[0], cached_bg[1]
                 is_werewolf_head = (idx_base == 0 and len(arr) == 1650)
             if is_werewolf_head:
+                end_idx = min(1650, idx_base + len(arr))
+                if idx_base >= 0 and end_idx > idx_base:
+                    beast_head_deltas[idx_base:end_idx] += arr[:end_idx - idx_base] * val
+                    has_beast_bgeo = True
+                return
+            if total_head_deltas is None or vids is None:
                 return
             arr_len = len(arr)
             for vi, vid in enumerate(vids):
@@ -2178,11 +2204,24 @@ def extract_game_modifiers(game_dir: str, modifiers: list, gender: str = 'female
             'deltas_b64': base64.b64encode(comp).decode('ascii')
         }
 
+    beast_bgeo_obj = None
+    if has_beast_bgeo:
+        comp_beast = zlib.compress(beast_head_deltas.tobytes(), level=6)
+        beast_bgeo_obj = {
+            'numVertices': 1650,
+            'indexBase': 0,
+            'isDirectVertexDeltas': False,
+            'isBeastHead': True,
+            'deltas_b64': base64.b64encode(comp_beast).decode('ascii')
+        }
+
     return {
         'success': True,
         'boneDeltas': combined_bones,
         'hasBgeo': has_bgeo,
         'bgeo': bgeo_obj,
+        'hasBeastBgeo': has_beast_bgeo,
+        'beastBgeo': beast_bgeo_obj,
         'hasDmaps': bool(game_dmaps),
         'dmaps': game_dmaps
     }

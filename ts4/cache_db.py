@@ -155,6 +155,23 @@ def _ensure_schema_on_conn(conn):
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS catalog_index (
+                rel_path TEXT PRIMARY KEY,
+                mtime REAL,
+                size INTEGER,
+                items_json TEXT,
+                last_scanned REAL
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_catalog_mtime ON catalog_index(rel_path, mtime, size);")
+
+        cur.execute("SELECT val FROM meta_info WHERE key = 'catalog_schema_version'")
+        cat_ver_row = cur.fetchone()
+        if not cat_ver_row or cat_ver_row['val'] != '6':
+            conn.execute("DELETE FROM catalog_index;")
+            conn.execute("INSERT OR REPLACE INTO meta_info (key, val) VALUES ('catalog_schema_version', '6');")
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS tray_items_cache (
                 instance_hex TEXT PRIMARY KEY,
                 mtime REAL,
@@ -174,9 +191,9 @@ def _ensure_schema_on_conn(conn):
         conn.execute("CREATE INDEX IF NOT EXISTS idx_hh_full_mtime ON household_full_cache(instance_hex, tray_mtime);")
         cur.execute("SELECT val FROM meta_info WHERE key = 'hh_cache_version'")
         hh_ver_row = cur.fetchone()
-        if not hh_ver_row or hh_ver_row['val'] != '4':
+        if not hh_ver_row or hh_ver_row['val'] != '7':
             conn.execute("DELETE FROM household_full_cache;")
-            conn.execute("INSERT OR REPLACE INTO meta_info (key, val) VALUES ('hh_cache_version', '4');")
+            conn.execute("INSERT OR REPLACE INTO meta_info (key, val) VALUES ('hh_cache_version', '7');")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS lot_full_cache (
@@ -387,7 +404,7 @@ def close_connections(all_threads=False):
         gc.collect()
 
 
-CURRENT_CACHE_VERSION = '0.813'
+CURRENT_CACHE_VERSION = '0.814'
 
 
 def init_db():
@@ -2566,6 +2583,125 @@ def record_scanned_prop_packages_batch(pkg_tuples: List[Tuple[str, float, int]])
                 INSERT OR REPLACE INTO ww_scanned_prop_packages (pkg_path, mtime, size)
                 VALUES (?, ?, ?);
             """, pkg_tuples)
+    except Exception:
+        pass
+
+
+# --- Индекс игрового каталога CAS / BuildBuy ---
+
+def get_all_catalog_entries() -> Dict[str, Tuple[float, int, str]]:
+    """Возвращает {rel_path: (mtime, size, items_json)} из таблицы catalog_index."""
+    out: Dict[str, Tuple[float, int, str]] = {}
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT rel_path, mtime, size, items_json FROM catalog_index;")
+        for row in cur.fetchall():
+            rp = (row['rel_path'] or '').replace('\\', '/')
+            if rp:
+                out[rp] = (float(row['mtime'] or 0.0), int(row['size'] or 0), row['items_json'] or '[]')
+    except Exception:
+        pass
+    return out
+
+
+def upsert_catalog_entries(rows: List[Tuple[str, float, int, str, float]]) -> None:
+    """Пакетное сохранение записей catalog_index: [(rel_path, mtime, size, items_json, last_scanned)]."""
+    if not rows:
+        return
+    try:
+        conn = get_connection()
+        with _write_lock, conn:
+            conn.executemany("""
+                INSERT OR REPLACE INTO catalog_index (rel_path, mtime, size, items_json, last_scanned)
+                VALUES (?, ?, ?, ?, ?);
+            """, rows)
+    except Exception:
+        pass
+
+
+def delete_catalog_entries(rel_paths: List[str]) -> None:
+    """Удаляет устаревшие записи catalog_index чанками."""
+    if not rel_paths:
+        return
+    try:
+        conn = get_connection()
+        clean = [p.replace('\\', '/') for p in rel_paths if p]
+        with _write_lock, conn:
+            for i in range(0, len(clean), 400):
+                chunk = clean[i:i + 400]
+                placeholders = ','.join(['?'] * len(chunk))
+                conn.execute(f"DELETE FROM catalog_index WHERE rel_path IN ({placeholders});", chunk)
+    except Exception:
+        pass
+
+
+def clear_catalog_index() -> None:
+    """Полностью очищает таблицу catalog_index."""
+    try:
+        conn = get_connection()
+        with _write_lock, conn:
+            conn.execute("DELETE FROM catalog_index;")
+    except Exception:
+        pass
+
+
+def sync_catalog_file_deleted(rel_path: str) -> None:
+    """Удаляет запись одного файла из catalog_index при удалении мода."""
+    if not rel_path:
+        return
+    try:
+        norm = rel_path.replace('\\', '/')
+        conn = get_connection()
+        with _write_lock, conn:
+            conn.execute("DELETE FROM catalog_index WHERE rel_path = ? OR rel_path = ?;", (norm, rel_path))
+    except Exception:
+        pass
+
+
+def sync_catalog_file_renamed(old_rel: str, new_rel: str, new_full: Optional[str] = None) -> None:
+    """Обновляет rel_path, fileName, isDisabled и mtime/size в catalog_index при переименовании или вкл/выкл."""
+    if not old_rel or not new_rel:
+        return
+    try:
+        old_norm = old_rel.replace('\\', '/')
+        new_norm = new_rel.replace('\\', '/')
+        new_base = os.path.basename(new_norm)
+        new_disabled = new_base.lower().endswith(('.packageoff', '.ts4scriptoff'))
+        new_mtime = None
+        new_size = None
+        if new_full and os.path.isfile(new_full):
+            try:
+                st = os.stat(new_full)
+                new_mtime = float(st.st_mtime)
+                new_size = int(st.st_size)
+            except OSError:
+                pass
+
+        conn = get_connection()
+        with _write_lock, conn:
+            cur = conn.cursor()
+            cur.execute("SELECT mtime, size, items_json FROM catalog_index WHERE rel_path = ? OR rel_path = ?;", (old_norm, old_rel))
+            row = cur.fetchone()
+            if not row:
+                return
+            items = json.loads(row['items_json'] or '[]')
+            for it in items:
+                if isinstance(it, dict):
+                    it['relPath'] = new_norm
+                    it['fileName'] = new_base
+                    it['isDisabled'] = new_disabled
+            conn.execute("DELETE FROM catalog_index WHERE rel_path = ? OR rel_path = ?;", (old_norm, old_rel))
+            conn.execute("""
+                INSERT OR REPLACE INTO catalog_index (rel_path, mtime, size, items_json, last_scanned)
+                VALUES (?, ?, ?, ?, ?);
+            """, (
+                new_norm,
+                new_mtime if new_mtime is not None else float(row['mtime'] or 0.0),
+                new_size if new_size is not None else int(row['size'] or 0),
+                json.dumps(items, ensure_ascii=False),
+                time.time(),
+            ))
     except Exception:
         pass
 

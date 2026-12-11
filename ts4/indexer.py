@@ -10,7 +10,7 @@ import hashlib
 import threading
 from ts4 import cache_db, modinfo, enums
 from ts4.dbpf import open_package
-from ts4.worker import decode_and_save_thumb_worker
+from ts4.worker import decode_and_save_thumb_worker, find_existing_thumb_cache
 
 VALID_EXTENSIONS = ('.package', '.packageoff', '.ts4script', '.ts4scriptoff')
 
@@ -200,12 +200,14 @@ def _extract_and_cache_thumbnail(pkg, rel_f, mtime, is_full=False, sub_index=Non
         return None
 
     hash_str = hashlib.md5(f"{rel_f}_{thumb_key.as_tuple()}".encode()).hexdigest()
-    cache_file = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full.jpg' if is_full else '_thumb.jpg'))
+    cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + ('_full' if is_full else '_thumb'))
 
-    if os.path.isfile(cache_file):
-        cache_db.set_cached_thumb_record(lookup_key, mtime, cache_file)
-        return cache_file
+    existing = find_existing_thumb_cache(cache_base)
+    if existing:
+        cache_db.set_cached_thumb_record(lookup_key, mtime, existing)
+        return existing
 
+    cache_file = cache_base + '.webp'
     data, _ = modinfo.read_resource(pkg, thumb_key)
     if data:
         success, _, _ = decode_and_save_thumb_worker(data, cache_file, full_size=is_full)
@@ -393,10 +395,12 @@ def run_indexer(mods_dir, full=True):
                                 inst_key = f"{rel_f}|None|None|{hex(te.instance)}|False|False"
                                 if not cache_db.get_cached_thumb_record(inst_key, mtime):
                                     hash_str = hashlib.md5(f"{rel_f}_{te.key.as_tuple()}".encode()).hexdigest()
-                                    cf = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb.jpg')
-                                    if os.path.isfile(cf):
-                                        cache_db.set_cached_thumb_record(inst_key, mtime, cf)
+                                    cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+                                    existing_cf = find_existing_thumb_cache(cache_base)
+                                    if existing_cf:
+                                        cache_db.set_cached_thumb_record(inst_key, mtime, existing_cf)
                                     else:
+                                        cf = cache_base + '.webp'
                                         data = pkg.read(te)
                                         if data:
                                             succ, _, _ = decode_and_save_thumb_worker(data, cf)
@@ -429,10 +433,12 @@ def run_indexer(mods_dir, full=True):
                                             sub_str = 'None'
                                             lookup_key = f"{rel_f}|{sub_str}|None|None|False|False"
                                             hash_str = hashlib.md5(f"ltc_alpha_{ltc_e.key.as_tuple()}".encode()).hexdigest()
-                                            cf = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb.jpg')
-                                            if os.path.isfile(cf):
-                                                cache_db.set_cached_thumb_record(lookup_key, mtime, cf)
+                                            cache_base = os.path.join(modinfo.THUMB_CACHE_DIR, hash_str + '_thumb')
+                                            existing_cf = find_existing_thumb_cache(cache_base)
+                                            if existing_cf:
+                                                cache_db.set_cached_thumb_record(lookup_key, mtime, existing_cf)
                                             else:
+                                                cf = cache_base + '.webp'
                                                 raw = ltc_p.read(ltc_e)
                                                 if raw:
                                                     succ, _, _ = decode_and_save_thumb_worker(raw, cf)

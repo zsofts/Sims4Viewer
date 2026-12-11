@@ -76,6 +76,8 @@ def _get_dir_resource_map(dir_path):
                 _DIR_RESOURCE_INDEX[dir_path] = {'mtime': cur_mtime, 'map': {}}
             return {}
 
+        _MESH_PREFER_LARGEST = (0x015A1849, 0xAC16FBEC, 0x01661233, 0x01D10F34)
+        ti_sizes = {}
         for fname in pkg_files:
             full_sp = os.path.join(dir_path, fname)
             try:
@@ -83,7 +85,14 @@ def _get_dir_resource_map(dir_path):
                 if spkg:
                     for entry in spkg.entries:
                         k = entry.key
-                        resource_map[(k.type, k.instance)] = (full_sp, k)
+                        resource_map.setdefault((k.type, k.group, k.instance), (full_sp, k))
+                        ti_key = (k.type, k.instance)
+                        if k.type in _MESH_PREFER_LARGEST:
+                            if entry.memsize > ti_sizes.get(ti_key, -1):
+                                ti_sizes[ti_key] = entry.memsize
+                                resource_map[ti_key] = (full_sp, k)
+                        else:
+                            resource_map.setdefault(ti_key, (full_sp, k))
                         if k.instance not in resource_map:
                             resource_map[k.instance] = (full_sp, k)
             except Exception:
@@ -137,7 +146,7 @@ def read_resource(pkg, key):
             res_map = _get_dir_resource_map(curr_dir)
             if res_map:
                 for k in _iter_texture_keys(key):
-                    match = res_map.get((k.type, k.instance)) or res_map.get(k.instance)
+                    match = res_map.get((k.type, k.group, k.instance)) or res_map.get((k.type, k.instance)) or res_map.get(k.instance)
                     if match:
                         sp_path, actual_k = match
                         if sp_path != pkg_path:
@@ -182,7 +191,7 @@ def locate_resource(pkg, key):
             res_map = _get_dir_resource_map(curr_dir)
             if res_map:
                 for k in _iter_texture_keys(key):
-                    match = res_map.get((k.type, k.instance)) or res_map.get(k.instance)
+                    match = res_map.get((k.type, k.group, k.instance)) or res_map.get((k.type, k.instance)) or res_map.get(k.instance)
                     if match:
                         sp_path, actual_k = match
                         if sp_path != pkg_path:
@@ -257,7 +266,7 @@ def _mesh_cache_name(pkg_path, cache_key):
     except OSError:
         mtime = 0
     norm_p = os.path.normcase(os.path.abspath(pkg_path)) if pkg_path else ''
-    raw = 'v8|%s|%s|%s' % (norm_p, mtime, repr(cache_key))
+    raw = 'v9|%s|%s|%s' % (norm_p, mtime, repr(cache_key))
     return hashlib.md5(raw.encode('utf-8')).hexdigest()[:24] + '.zsm'
 
 
@@ -411,6 +420,7 @@ _RAM_BYTES_CACHE = OrderedDict()
 _MAX_RAM_BYTES_COUNT = 384
 _RAM_LOCK = threading.Lock()
 _DISK_WRITE_EXECUTOR = ThreadPoolExecutor(max_workers=2)
+_WEBP_BG_EXECUTOR = ThreadPoolExecutor(max_workers=2)
 
 
 def _flush_texture_to_disk(tmp_path, target_path, raw_bytes):
@@ -487,15 +497,65 @@ def wait_in_flight_decode(name, timeout=2.5):
     return False
 
 
-def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
+_NEGATIVE_TEXTURES = set()
+_MAX_NEGATIVE_TEXTURES = 20000
+
+
+def _encode_webp_bg(name, path, img, role):
+    """Фоновое сжатие уже отданного в 3D-превью изображения в WebP для компактного RAM/диск-кэша."""
+    import uuid
+    from io import BytesIO
+    try:
+        buf = BytesIO()
+        if role == 'NormalMap':
+            img.save(buf, format='WEBP', quality=94, method=0)
+        else:
+            img.save(buf, format='WEBP', quality=88, method=0)
+        encoded_bytes = buf.getvalue()
+        if encoded_bytes:
+            size = len(encoded_bytes)
+            res_obj = {'file': name, 'width': img.width, 'height': img.height, 'size_bytes': size}
+            with _RAM_LOCK:
+                _RAM_BYTES_CACHE[name] = encoded_bytes
+                if len(_RAM_BYTES_CACHE) > _MAX_RAM_BYTES_COUNT:
+                    _RAM_BYTES_CACHE.popitem(last=False)
+                _RAM_TEXTURE_CACHE[name] = res_obj
+                _RAM_TEXTURE_CACHE.move_to_end(name)
+                if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                    _RAM_TEXTURE_CACHE.popitem(last=False)
+            tmp = path + '.' + uuid.uuid4().hex
+            try:
+                _DISK_WRITE_EXECUTOR.submit(_flush_texture_to_disk, tmp, path, encoded_bytes)
+            except Exception:
+                _flush_texture_to_disk(tmp, path, encoded_bytes)
+    except Exception:
+        pass
+
+
+def is_negative_texture(file_name):
+    """Проверка, известна ли карта как пустая/недоступная без повторного декодирования."""
+    return bool(file_name and file_name in _NEGATIVE_TEXTURES)
+
+
+def _remember_negative_texture(name):
+    """Запоминает, что карта пустая/нераспознаваемая, чтобы не декодировать её заново."""
+    if len(_NEGATIVE_TEXTURES) >= _MAX_NEGATIVE_TEXTURES:
+        _NEGATIVE_TEXTURES.clear()
+    _NEGATIVE_TEXTURES.add(name)
+
+
+def texture_png(pkg, key, role='DiffuseMap', max_dim=None, fast_3d=False):
     """Декод текстуры в WebP/PNG-кэш и RAM-кэш. -> {'file', 'width', 'height', 'size_bytes'} или None."""
     if key is None:
         return None
     name = _cache_name(pkg, key, role, max_dim=max_dim)
+    if name in _NEGATIVE_TEXTURES:
+        return None
     with _RAM_LOCK:
         if name in _RAM_TEXTURE_CACHE:
+            cached_meta = _RAM_TEXTURE_CACHE[name]
             _RAM_TEXTURE_CACHE.move_to_end(name)
-            return _RAM_TEXTURE_CACHE[name]
+            return cached_meta
 
     path = os.path.join(CACHE_DIR, name)
     if os.path.isfile(path):
@@ -572,9 +632,12 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
 
         img = _decode_for_role(data, role)
         if img is None:
+            _remember_negative_texture(name)
             return None
         if img.mode != 'RGBA':
             img = img.convert('RGBA')
+        if role == 'EmissionMap':
+            img = _normalize_emission_alpha(img)
         if max_dim and int(max_dim) > 0 and max(img.width, img.height) > int(max_dim):
             from PIL import Image
             md = int(max_dim)
@@ -582,10 +645,35 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None):
             img.thumbnail((md, md), Image.BILINEAR)
         if _is_blank(img, role):
             # Пустая карта
+            _remember_negative_texture(name)
             return None
-        if role in ('DiffuseMap', 'ShadowMap', 'EmissionMap'):
+        if role in ('DiffuseMap', 'ShadowMap'):
             img = _clear_transparent_color(img)
-        
+
+        if fast_3d:
+            from io import BytesIO
+            try:
+                buf_fast = BytesIO()
+                img.save(buf_fast, format='PNG', compress_level=1, optimize=False)
+                fast_bytes = buf_fast.getvalue()
+                if fast_bytes:
+                    res_obj = {'file': name, 'width': img.width, 'height': img.height, 'size_bytes': len(fast_bytes)}
+                    with _RAM_LOCK:
+                        _RAM_BYTES_CACHE[name] = fast_bytes
+                        if len(_RAM_BYTES_CACHE) > _MAX_RAM_BYTES_COUNT:
+                            _RAM_BYTES_CACHE.popitem(last=False)
+                        _RAM_TEXTURE_CACHE[name] = res_obj
+                        _RAM_TEXTURE_CACHE.move_to_end(name)
+                        if len(_RAM_TEXTURE_CACHE) > _MAX_RAM_TEXTURE_CACHE:
+                            _RAM_TEXTURE_CACHE.popitem(last=False)
+                    try:
+                        _WEBP_BG_EXECUTOR.submit(_encode_webp_bg, name, path, img, role)
+                    except Exception:
+                        pass
+                    return res_obj
+            except Exception:
+                pass
+
         encoded_bytes = None
         import uuid
         from io import BytesIO
@@ -677,7 +765,7 @@ def _cleanup_cache_if_needed():
         global _cleanup_running
         try:
             limit_tex = 100
-            limit_thumb = 100
+            limit_thumb = 300
             limit_mesh = 100
             try:
                 config_path = CONFIG_FILE
@@ -907,6 +995,28 @@ def _clear_transparent_color(img):
         return img
 
 
+def _normalize_emission_alpha(img):
+    """Restores alpha from max RGB channel when an EmissionMap stores glow RGB with alpha == 0."""
+    try:
+        import numpy as np
+        from PIL import Image
+        if isinstance(img, Image.Image):
+            rgba = img if img.mode == 'RGBA' else img.convert('RGBA')
+            arr = np.array(rgba, copy=True)
+            if arr.shape[-1] == 4 and arr[:, :, 3].max() == 0 and arr[:, :, :3].max() > 0:
+                arr[:, :, 3] = arr[:, :, :3].max(axis=-1)
+                return Image.fromarray(arr, 'RGBA')
+            return rgba
+        elif isinstance(img, np.ndarray) and img.ndim == 3 and img.shape[-1] == 4:
+            if img[:, :, 3].max() == 0 and img[:, :, :3].max() > 0:
+                out = img.copy()
+                out[:, :, 3] = out[:, :, :3].max(axis=-1)
+                return out
+        return img
+    except Exception:
+        return img
+
+
 def _is_blank(img, role=None):
     """Полностью прозрачная карта — толку от неё нет."""
     try:
@@ -918,6 +1028,9 @@ def _is_blank(img, role=None):
                 # Карта считается пустой только если во ВСЕХ пикселях alpha == 0 и RGB == 0 (или transparent green)
                 has_content = (arr[:, :, 3] > 0) | (arr[:, :, 0] > 0) | (arr[:, :, 2] > 0) | ((arr[:, :, 1] > 0) & (arr[:, :, 1] != 162))
                 return not bool(has_content.any())
+            elif role == 'EmissionMap':
+                has_rgb = (arr[:, :, 0] > 0) | (arr[:, :, 1] > 0) | (arr[:, :, 2] > 0)
+                return not bool(has_rgb.any())
             else:
                 alpha = arr[:, :, 3]
                 return not bool((alpha > 0).any())
@@ -1315,6 +1428,8 @@ class PartInfo(object):
             'tagList': [f"{tag_dict.TAG_CATEGORIES.get(c, str(c))}: {tag_dict.TAGS.get(v, str(v)).replace(tag_dict.TAG_CATEGORIES.get(c, str(c)) + '_', '')}" for c, v in p.tags],
             'sortPriority': p.sort_priority,
             'sortLayer': p.sort_layer,
+            'swatchOrder': p.swatch_order if p.swatch_order is not None else 0,
+            'hasEmbeddedThumb': self.thumb_key is not None,
             'uniqueTextureSpace': bool(p.texture_space),
             'compositionMethod': p.composition_method,
             'overrides': p.overrides,
@@ -1556,8 +1671,9 @@ class PackageInfo(object):
         self.cas_pose_count = 0
         self._rmap_cache = {}
         self._rmap_raw_cache = {}
-        self._collect_parts(progress_callback=progress_callback)
-        self._check_merge(progress_callback=progress_callback)
+        with self.pkg.open_stream():
+            self._collect_parts(progress_callback=progress_callback)
+            self._check_merge(progress_callback=progress_callback)
 
     def _check_merge(self, progress_callback=None):
         try:
@@ -2199,23 +2315,24 @@ class PackageInfo(object):
             # Do NOT return early, so we can also parse other CAS/Build items in a merged package
 
         thumbs = {}
+        thumbs_sizes = {}
         for entry in self.pkg.by_type(*enums.THUMBNAIL_TYPES):
-            thumbs.setdefault(entry.instance, entry.key)
+            if entry.memsize >= thumbs_sizes.get(entry.instance, -1):
+                thumbs[entry.instance] = entry.key
+                thumbs_sizes[entry.instance] = entry.memsize
         
         cas_parts_by_tuple = {}
         cas_parts_by_inst = {}
         casp_entries = list(self.pkg.by_type(enums.T_CASP))
         total_casp = len(casp_entries)
+        parsed_casp_items = []
         for i, entry in enumerate(casp_entries):
             part = casp.parse(self.pkg.read(entry))
             if part is None:
                 continue
-            info = PartInfo(len(self.parts), part, entry.key)
-            info.thumb_key = self._find_thumb(part, entry, thumbs)
-            info.region_map = self._read_region_map(part)
-            cas_parts_by_tuple[entry.key.as_tuple()] = info.index
-            cas_parts_by_inst[entry.instance] = info.index
-            self.parts.append(info)
+            thumb_key = self._find_thumb(part, entry, thumbs)
+            swatch_ord = part.swatch_order if part.swatch_order is not None else 0xFFFF
+            parsed_casp_items.append((swatch_ord, 0 if thumb_key is not None else 1, i, entry, part, thumb_key))
             if progress_callback and total_casp > 30 and (i % 25 == 0 or i == total_casp - 1):
                 try:
                     pct = 10 + int(14 * (i + 1) / total_casp)
@@ -2228,6 +2345,15 @@ class PackageInfo(object):
                     })
                 except Exception:
                     pass
+
+        parsed_casp_items.sort(key=lambda item: (item[0], item[1], item[2]))
+        for _, _, _, entry, part, thumb_key in parsed_casp_items:
+            info = PartInfo(len(self.parts), part, entry.key)
+            info.thumb_key = thumb_key
+            info.region_map = self._read_region_map(part)
+            cas_parts_by_tuple[entry.key.as_tuple()] = info.index
+            cas_parts_by_inst[entry.instance] = info.index
+            self.parts.append(info)
 
         # Check for merge manifest and object entries
         from .merge import MANIFEST_TYPE, parse_merge_manifest
@@ -2427,7 +2553,7 @@ class PackageInfo(object):
                                 cas_indices.append(cas_parts_by_inst[inst])
                     
                     if cas_indices:
-                        sub['parts'] = cas_indices
+                        sub['parts'] = sorted(set(cas_indices))
                         continue
 
                     sub_created_part_indices = []
@@ -2898,6 +3024,10 @@ class PackageInfo(object):
         return out
 
     def to_json(self, progress_callback=None):
+        with self.pkg.open_stream():
+            return self._to_json_impl(progress_callback=progress_callback)
+
+    def _to_json_impl(self, progress_callback=None):
         cache = {}
         counts = self.resource_counts()
         is_cas = len(self.parts) > 0
@@ -2974,8 +3104,45 @@ class PackageInfo(object):
 
         serialized_merge_data = []
         if self.merge_data:
+            entry_by_tgi = {}
+            entry_by_ti = {}
+            for e in self.pkg.entries:
+                entry_by_tgi[(e.type, e.group, e.instance)] = e
+                entry_by_ti[(e.type, e.instance)] = e
             for sub in self.merge_data:
                 sub_copy = dict(sub)
+                raw_keys = sub_copy.get('keys') or ()
+                matched_entries = []
+                seen_ent_keys = set()
+                for rk in raw_keys:
+                    t = g = inst = None
+                    if isinstance(rk, (list, tuple)) and len(rk) >= 3:
+                        try:
+                            t, g, inst = int(rk[0]), int(rk[1]), int(rk[2])
+                        except (TypeError, ValueError):
+                            t = g = inst = None
+                    elif isinstance(rk, str):
+                        parts = rk.split('-')
+                        if len(parts) >= 3:
+                            try:
+                                t, g, inst = int(parts[0]), int(parts[1]), int(parts[2])
+                            except (TypeError, ValueError):
+                                t = g = inst = None
+                    if t is not None:
+                        ent = entry_by_tgi.get((t, g, inst)) or entry_by_ti.get((t, inst))
+                        if ent is not None:
+                            ek = ent.key.as_tuple()
+                            if ek not in seen_ent_keys:
+                                seen_ent_keys.add(ek)
+                                matched_entries.append(ent)
+                sub_copy['size'] = sum(int(e.filesize or e.memsize or 0) for e in matched_entries)
+                sub_copy['totalEntries'] = len(matched_entries) if matched_entries else len(raw_keys)
+                if not sub_copy.get('resourceCounts') and matched_entries:
+                    rc = {}
+                    for ent in matched_entries:
+                        rname = enums.RESOURCE_NAMES.get(ent.type, '0x%08X' % ent.type)
+                        rc[rname] = rc.get(rname, 0) + 1
+                    sub_copy['resourceCounts'] = rc
                 if 'keys' in sub_copy:
                     k_val = sub_copy['keys']
                     if isinstance(k_val, (set, frozenset, list, tuple)):
@@ -3790,6 +3957,11 @@ def quick_summary(path, rel_path=''):
         SUMMARY_CACHE[cache_key] = res
         return res
 
+    with pkg.open_stream():
+        return _quick_summary_from_pkg(pkg, path, rel_path, size, mtime, is_disabled, cache_key)
+
+
+def _quick_summary_from_pkg(pkg, path, rel_path, size, mtime, is_disabled, cache_key):
     counts = pkg.type_counts()
     casp_count = counts.get(enums.T_CASP, 0)
     geom_count = counts.get(enums.T_GEOM, 0)

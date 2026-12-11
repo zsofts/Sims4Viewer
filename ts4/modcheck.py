@@ -1551,80 +1551,88 @@ def _inspect_single_package(item: Dict[str, Any]) -> Dict[str, Any]:
             'resources': [],
         }
 
-    # 3. Merged Manifest
+    # 3. Merged Manifest & 4-5. Сбор ресурсов, CASP и OBJD
     manifest_entries = pkg.by_type(MANIFEST_TYPE)
     sub_packages = []
     is_merged = bool(manifest_entries)
-    if manifest_entries:
-        try:
-            m_data = pkg.read(manifest_entries[0])
-            raw_subs = parse_merge_manifest(m_data)
-            if raw_subs:
-                for s in raw_subs:
-                    s_keys = [k for k in s.get('keys', ())]
-                    s_size = 0
-                    for k in s_keys:
-                        rk = ResourceKey(k[0], k[1], k[2]) if isinstance(k, (tuple, list)) else k
-                        e = pkg.get_entry(rk)
-                        if e:
-                            s_size += e.filesize
-                    sub_packages.append({
-                        'name': s.get('name', ''),
-                        'keys': s_keys,
-                        'size': s_size,
-                        'size_formatted': format_file_size(s_size),
-                    })
-        except Exception:
-            pass
-
-    # 4. Сбор ресурсов, CASP и OBJD
     resources = []
     objds = []
-    casp_entries = []
-
-    for entry in pkg.entries:
-        tup = (entry.type, entry.instance)
-        resources.append(tup)
-        if entry.type == enums.T_CASP:
-            casp_entries.append(entry)
-        elif entry.type in (enums.T_OBJD, enums.T_COBJ, T_TUNING, T_SIMDATA):
-            objds.append(tup)
-
-    # 5. Парсинг CASP для проверки мешей и текстур
     casps = []
-    for c_entry in casp_entries:
-        try:
-            c_data = pkg.read(c_entry)
-            c_part = casp.parse(c_data)
-            if c_part and c_part.tgis:
-                lods = []
-                for lod_idx, lod in enumerate(c_part.lods):
-                    geom_keys = []
-                    for k_idx in lod.get('keys', []):
-                        if 0 <= k_idx < len(c_part.tgis):
-                            mk = c_part.tgis[k_idx]
-                            if (mk.type == enums.T_GEOM or mk.type in (enums.T_MODL, enums.T_MLOD)) and mk.instance != 0:
-                                geom_keys.append((mk.type, mk.group, mk.instance))
-                    if geom_keys:
-                        lods.append({'lod': lod.get('level', lod_idx), 'geom_keys': geom_keys})
 
-                diff_key = None
-                diff_idx = getattr(c_part, 'diffuse_index', 255)
-                if 0 <= diff_idx < len(c_part.tgis):
-                    tk = c_part.tgis[diff_idx]
-                    if tk.instance != 0:
-                        diff_key = (tk.type, tk.group, tk.instance)
+    with pkg.open_stream():
+        if manifest_entries:
+            try:
+                m_data = pkg.read(manifest_entries[0])
+                raw_subs = parse_merge_manifest(m_data)
+                if raw_subs:
+                    for s in raw_subs:
+                        s_keys = [k for k in s.get('keys', ())]
+                        s_size = 0
+                        for k in s_keys:
+                            rk = ResourceKey(k[0], k[1], k[2]) if isinstance(k, (tuple, list)) else k
+                            e = pkg.get_entry(rk)
+                            if e:
+                                s_size += e.filesize
+                        sub_packages.append({
+                            'name': s.get('name', ''),
+                            'keys': s_keys,
+                            'size': s_size,
+                            'size_formatted': format_file_size(s_size),
+                        })
+            except Exception:
+                pass
 
-                casps.append({
-                    'instance': c_entry.instance,
-                    'key': (c_entry.type, c_entry.group, c_entry.instance),
-                    'name': c_part.name or f"CASP_{c_entry.instance:016X}",
-                    'body_type': getattr(c_part, 'body_type', 0) or 0,
-                    'lods': lods,
-                    'diff_key': diff_key,
-                })
-        except Exception:
-            pass
+        casp_entries = []
+        for entry in pkg.entries:
+            tup = (entry.type, entry.instance)
+            resources.append(tup)
+            if entry.type == enums.T_CASP:
+                casp_entries.append(entry)
+            elif entry.type in (enums.T_OBJD, enums.T_COBJ, T_TUNING, T_SIMDATA):
+                objds.append(tup)
+
+        casp_entries.sort(key=lambda e: e.offset)
+        for c_entry in casp_entries:
+            try:
+                c_data = pkg.read(c_entry)
+                c_part = casp.parse(c_data)
+                if c_part and c_part.tgis:
+                    lods = []
+                    for lod_idx, lod in enumerate(c_part.lods):
+                        geom_keys = []
+                        for k_idx in lod.get('keys', []):
+                            if 0 <= k_idx < len(c_part.tgis):
+                                mk = c_part.tgis[k_idx]
+                                if (mk.type == enums.T_GEOM or mk.type in (enums.T_MODL, enums.T_MLOD)) and mk.instance != 0:
+                                    geom_keys.append((mk.type, mk.group, mk.instance))
+                        if geom_keys:
+                            lods.append({'lod': lod.get('level', lod_idx), 'geom_keys': geom_keys})
+
+                    diff_key = None
+                    diff_idx = getattr(c_part, 'diffuse_index', 255)
+                    if 0 <= diff_idx < len(c_part.tgis):
+                        tk = c_part.tgis[diff_idx]
+                        if tk.instance != 0:
+                            diff_key = (tk.type, tk.group, tk.instance)
+
+                    emission_key = None
+                    em_idx = getattr(c_part, 'emission_index', 255)
+                    if 0 <= em_idx < len(c_part.tgis):
+                        ek = c_part.tgis[em_idx]
+                        if ek.instance != 0:
+                            emission_key = (ek.type, ek.group, ek.instance)
+
+                    casps.append({
+                        'instance': c_entry.instance,
+                        'key': (c_entry.type, c_entry.group, c_entry.instance),
+                        'name': c_part.name or f"CASP_{c_entry.instance:016X}",
+                        'body_type': getattr(c_part, 'body_type', 0) or 0,
+                        'lods': lods,
+                        'diff_key': diff_key,
+                        'emission_key': emission_key,
+                    })
+            except Exception:
+                pass
 
     return {
         'rel_path': rel_p,
@@ -2821,7 +2829,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                             # в папке Mods отсутствует парный базовый меш-мод,
                             # и предмет не является 2D наложением / оверлеем текстуры на тело (перчатки, носки, колготки, ногти, сетка).
                             if not has_companion_mesh:
-                                has_diff = bool(c_info.get('diff_key'))
+                                has_diff = bool(c_info.get('diff_key') or c_info.get('emission_key'))
                                 combined_ident = f"{submod_name or ''} {p_item['name']} {item_display_name}"
                                 is_body_overlay = has_diff and (
                                     b_type in BODY_TEXTURE_OVERLAY_TYPES or
@@ -2857,7 +2865,19 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                         'can_delete_submod': is_merged,
                     })
 
-                # 2. Проверка Diffuse текстуры
+                # 2. Проверка Diffuse текстуры (с исключением для светящихся модов с EmissionMap)
+                em_key = tuple(c_info['emission_key']) if c_info.get('emission_key') else None
+                has_valid_emission = False
+                if em_key:
+                    e_type, e_group, e_inst = em_key[0], em_key[1], em_key[2]
+                    if e_inst in known_valid_textures or e_inst in pkg_tex_instances or (e_type, e_inst) in pkg_res_set:
+                        has_valid_emission = True
+                    elif gameindex.has_instance(e_inst, enums.TEXTURE_TYPES) or \
+                         gameindex.has_key(ResourceKey(e_type, e_group, e_inst)) or \
+                         gameindex.has_key(ResourceKey(e_type, 0, e_inst)):
+                        known_valid_textures.add(e_inst)
+                        has_valid_emission = True
+
                 diff_key = tuple(c_info['diff_key']) if c_info.get('diff_key') else None
                 if diff_key:
                     d_type, d_group, d_inst = diff_key[0], diff_key[1], diff_key[2]
@@ -2876,7 +2896,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                         known_missing_textures.add(d_inst)
                         is_valid_tex = False
 
-                    if not is_valid_tex:
+                    if not is_valid_tex and not has_valid_emission:
                         diff_key_str = f"0x{d_type:08X}:0x{d_group:08X}:0x{d_inst:016X}"
                         _add_issue({
                             'type': 'missing_texture',
@@ -2900,7 +2920,7 @@ def _run_diagnostics(mods_dir: str, game_dir: Optional[str] = None):
                             'can_disable_file': not is_merged,
                             'can_delete_submod': is_merged,
                         })
-                elif c_info.get('lods') and any(l.get('geom_keys') for l in c_info.get('lods', [])):
+                elif not has_valid_emission and c_info.get('lods') and any(l.get('geom_keys') for l in c_info.get('lods', [])):
                     # У элемента есть 3D-меш, но вообще не задана текстура Diffuse
                     _add_issue({
                         'type': 'missing_texture',

@@ -213,52 +213,53 @@ def _scan_single_package(task: Tuple[str, str, float, int]) -> Tuple[str, float,
     # 1. Проверяем наличие манифеста Merge-пака
     manifest_entries = [e for e in entries if e.type == MANIFEST_TYPE]
     sub_packages = []
-    if manifest_entries:
-        try:
-            raw_man = pkg.read(manifest_entries[0])
-            sub_packages = parse_merge_manifest(raw_man)
-            if sub_packages:
-                is_merged = True
-                submods_count = len(sub_packages)
-        except Exception:
-            pass
 
     # 2. Быстрая проверка: есть ли вообще ресурсы мешей GEOM / MODL / MLOD в пакете?
     geom_entries = [e for e in entries if e.type == T_GEOM]
-    modl_entries = [e for e in entries if e.type in (T_MODL, T_MLOD)]
-    if not geom_entries and not modl_entries:
-        return (rel_path, mtime, fsize, is_merged, submods_count, [])
+    modl_entries = [e for e in entries if e.type in (T_MODL, T_MLOD) and not (e.type == T_MLOD and e.group == 0x00010000)]
 
-    # 3. Извлекаем количество вершин и полигонов из заголовков мешей
     geom_stats_map: Dict[Tuple[int, int, int], Tuple[int, int, int]] = {}
-    for e in geom_entries:
-        try:
-            vc, fc = fast_geom_poly_stats(pkg.read(e))
-            if fc > 0 and vc > 0:
-                geom_stats_map[(e.type, e.group, e.instance)] = (vc, fc, e.memsize or e.filesize)
-        except Exception:
-            pass
-
     modl_stats_map: Dict[Tuple[int, int, int], Tuple[int, int, int, int]] = {}
-    for e in modl_entries:
-        # Пропускаем явно теневые MLOD (group == 0x00010000), если есть обычные меши
-        if e.type == T_MLOD and e.group == 0x00010000:
-            continue
-        try:
-            vc, fc = fast_modl_poly_stats(pkg.read(e))
-            if fc > 0 and vc > 0:
-                modl_stats_map[(e.type, e.group, e.instance)] = (vc, fc, e.memsize or e.filesize, e.instance)
-        except Exception:
-            pass
-
-    if not geom_stats_map and not modl_stats_map:
-        return (rel_path, mtime, fsize, is_merged, submods_count, [])
-
-    # 4. Разбираем CASP (если есть GEOM) для точной привязки LOD0 и категории одежды/прически
     casp_by_key: Dict[Tuple[int, int, int], Dict[str, Any]] = {}
-    if geom_stats_map:
-        for e in entries:
-            if e.type == T_CASP:
+
+    with pkg.open_stream():
+        if manifest_entries:
+            try:
+                raw_man = pkg.read(manifest_entries[0])
+                sub_packages = parse_merge_manifest(raw_man)
+                if sub_packages:
+                    is_merged = True
+                    submods_count = len(sub_packages)
+            except Exception:
+                pass
+
+        if not geom_entries and not modl_entries:
+            return (rel_path, mtime, fsize, is_merged, submods_count, [])
+
+        # 3. Извлекаем количество вершин и полигонов из заголовков мешей (последовательно по offset)
+        for e in sorted(geom_entries, key=lambda x: x.offset):
+            try:
+                vc, fc = fast_geom_poly_stats(pkg.read(e))
+                if fc > 0 and vc > 0:
+                    geom_stats_map[(e.type, e.group, e.instance)] = (vc, fc, e.memsize or e.filesize)
+            except Exception:
+                pass
+
+        for e in sorted(modl_entries, key=lambda x: x.offset):
+            try:
+                vc, fc = fast_modl_poly_stats(pkg.read(e))
+                if fc > 0 and vc > 0:
+                    modl_stats_map[(e.type, e.group, e.instance)] = (vc, fc, e.memsize or e.filesize, e.instance)
+            except Exception:
+                pass
+
+        if not geom_stats_map and not modl_stats_map:
+            return (rel_path, mtime, fsize, is_merged, submods_count, [])
+
+        # 4. Разбираем CASP (если есть GEOM) для точной привязки LOD0 и категории одежды/прически
+        if geom_stats_map:
+            casp_list = sorted((e for e in entries if e.type == T_CASP), key=lambda x: x.offset)
+            for e in casp_list:
                 try:
                     cp = casp.parse(pkg.read(e))
                     if cp:

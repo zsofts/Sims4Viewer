@@ -28,10 +28,12 @@ def decode_and_save_image_worker(data, role, cache_file):
         if img is None:
             return False, None
         img = img.convert('RGBA')
-        if modinfo._is_blank(img):
+        if modinfo._is_blank(img, role):
             return False, None
-        if role in ('DiffuseMap', 'ShadowMap', 'EmissionMap'):
+        if role in ('DiffuseMap', 'ShadowMap'):
             img = modinfo._clear_transparent_color(img)
+        elif role == 'EmissionMap':
+            img = modinfo._normalize_emission_alpha(img)
             
         width, height = img.width, img.height
         tmp = cache_file + '.' + uuid.uuid4().hex
@@ -107,6 +109,43 @@ def parse_and_save_mesh_worker(data, part_index, lod_index, all_meshes_len, cach
     except Exception as e:
         return False, str(e)
 
+def detect_image_mime(header_bytes: bytes, path: str = '') -> str:
+    """Detects image MIME type by magic bytes, falling back to extension."""
+    if header_bytes:
+        if len(header_bytes) >= 12 and header_bytes[:4] == b'RIFF' and header_bytes[8:12] == b'WEBP':
+            return 'image/webp'
+        if header_bytes[:4] == b'\x89PNG':
+            return 'image/png'
+        if header_bytes[:2] == b'\xff\xd8':
+            return 'image/jpeg'
+    low = (path or '').lower()
+    if low.endswith('.webp'):
+        return 'image/webp'
+    if low.endswith('.png'):
+        return 'image/png'
+    return 'image/jpeg'
+
+
+def detect_image_file_mime(path: str) -> str:
+    """Reads initial magic bytes of an image file and returns its MIME type."""
+    hdr = b''
+    try:
+        with open(path, 'rb') as f:
+            hdr = f.read(12)
+    except OSError:
+        pass
+    return detect_image_mime(hdr, path)
+
+
+def find_existing_thumb_cache(base_no_ext: str):
+    """Variant A lookup: prefer .webp, then fall back to legacy .jpg / .png cache."""
+    for ext in ('.webp', '.jpg', '.png'):
+        candidate = base_no_ext + ext
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
 def decode_and_save_thumb_worker(data, cache_file, full_size=False):
     from ts4 import modinfo
     import io
@@ -131,7 +170,16 @@ def decode_and_save_thumb_worker(data, cache_file, full_size=False):
                     img = img.resize((104, 148), Image.Resampling.LANCZOS)
             os.makedirs(os.path.dirname(cache_file), exist_ok=True)
             tmp = cache_file + '.' + uuid.uuid4().hex
-            if has_alpha:
+            if cache_file.lower().endswith('.webp'):
+                if has_alpha:
+                    if img.mode != 'RGBA':
+                        img = img.convert('RGBA')
+                else:
+                    if img.mode != 'RGB':
+                        img = img.convert('RGB')
+                img.save(tmp, format='WEBP', quality=85, method=2)
+                out_mime = 'image/webp'
+            elif has_alpha:
                 img.save(tmp, format='PNG')
                 out_mime = 'image/png'
             else:

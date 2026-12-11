@@ -6,8 +6,10 @@
 
 import os
 import struct
+import threading
 import zlib
 from collections import OrderedDict
+from contextlib import contextmanager
 
 MAGIC = b'DBPF'
 
@@ -176,7 +178,7 @@ class Package(object):
     """Разобранный .package: индекс в памяти, данные читаются с диска по запросу."""
 
     __slots__ = ('path', 'mtime', 'size', 'major', 'minor', 'entries',
-                 '_by_key', '_by_type', '_by_type_instance')
+                 '_by_key', '_by_type', '_by_type_instance', '_local')
 
     def __init__(self, path):
         self.path = path
@@ -187,6 +189,7 @@ class Package(object):
         self._by_key = {}
         self._by_type = {}
         self._by_type_instance = None
+        self._local = threading.local()
         with open(path, 'rb') as f:
             head = f.read(96)
             if len(head) < 96 or head[:4] != MAGIC:
@@ -217,38 +220,73 @@ class Package(object):
         if flags & 4:
             const_inst_hi = struct.unpack_from('<I', idx, p)[0]
             p += 4
-        for _ in range(count):
-            if const_type is None:
-                rtype = struct.unpack_from('<I', idx, p)[0]
-                p += 4
-            else:
-                rtype = const_type
-            if const_group is None:
-                group = struct.unpack_from('<I', idx, p)[0]
-                p += 4
-            else:
-                group = const_group
-            if const_inst_hi is None:
-                inst_hi = struct.unpack_from('<I', idx, p)[0]
-                p += 4
-            else:
-                inst_hi = const_inst_hi
-            inst_lo, offset, filesize, memsize = struct.unpack_from('<IIII', idx, p)
-            p += 16
-            compression, committed = struct.unpack_from('<HH', idx, p)
-            p += 4
-            key = ResourceKey(rtype, group, (inst_hi << 32) | inst_lo)
-            e = IndexEntry(key, offset, filesize & 0x7FFFFFFF, memsize,
-                           compression, committed, (filesize & 0x80000000) != 0)
-            self.entries.append(e)
-            self._by_key.setdefault(key, e)
-            self._by_type.setdefault(rtype, []).append(e)
+        has_type = const_type is None
+        has_group = const_group is None
+        has_inst_hi = const_inst_hi is None
 
-        # Pre-compute fast lookup dictionary during init for complete thread-safety
-        self._by_type_instance = {
-            t: {item.instance: item for item in items}
-            for t, items in self._by_type.items()
-        }
+        if has_type and has_group and has_inst_hi:
+            row_struct = struct.Struct('<IIIIIIIHH')
+            unpack_from = row_struct.unpack_from
+            step = row_struct.size
+            for _ in range(count):
+                rtype, group, inst_hi, inst_lo, offset, filesize, memsize, compression, committed = unpack_from(idx, p)
+                p += step
+                key = ResourceKey(rtype, group, (inst_hi << 32) | inst_lo)
+                e = IndexEntry(key, offset, filesize & 0x7FFFFFFF, memsize,
+                               compression, committed, (filesize & 0x80000000) != 0)
+                self.entries.append(e)
+                self._by_key.setdefault(key, e)
+                self._by_type.setdefault(rtype, []).append(e)
+        else:
+            fmt = '<' + ('I' if has_type else '') + ('I' if has_group else '') + ('I' if has_inst_hi else '') + 'IIIIHH'
+            row_struct = struct.Struct(fmt)
+            unpack_from = row_struct.unpack_from
+            step = row_struct.size
+            for _ in range(count):
+                vals = unpack_from(idx, p)
+                p += step
+                vi = 0
+                if has_type:
+                    rtype = vals[vi]
+                    vi += 1
+                else:
+                    rtype = const_type
+                if has_group:
+                    group = vals[vi]
+                    vi += 1
+                else:
+                    group = const_group
+                if has_inst_hi:
+                    inst_hi = vals[vi]
+                    vi += 1
+                else:
+                    inst_hi = const_inst_hi
+                inst_lo, offset, filesize, memsize, compression, committed = vals[vi:]
+                key = ResourceKey(rtype, group, (inst_hi << 32) | inst_lo)
+                e = IndexEntry(key, offset, filesize & 0x7FFFFFFF, memsize,
+                               compression, committed, (filesize & 0x80000000) != 0)
+                self.entries.append(e)
+                self._by_key.setdefault(key, e)
+                self._by_type.setdefault(rtype, []).append(e)
+
+        # Pre-compute fast lookup dictionary during init for complete thread-safety.
+        # For mesh resources that share (type, instance) across LOD groups, prefer the
+        # largest memsize (LOD0); for all other types, preserve the first entry in index order.
+        _MESH_PREFER_LARGEST = frozenset((0x015A1849, 0xAC16FBEC, 0x01661233, 0x01D10F34))
+        by_ti = {}
+        for t, items in self._by_type.items():
+            inst_map = {}
+            if t in _MESH_PREFER_LARGEST:
+                for item in items:
+                    prev = inst_map.get(item.instance)
+                    if prev is None or item.memsize > prev.memsize:
+                        inst_map[item.instance] = item
+            else:
+                for item in items:
+                    if item.instance not in inst_map:
+                        inst_map[item.instance] = item
+            by_ti[t] = inst_map
+        self._by_type_instance = by_ti
 
     def by_type(self, *types):
         """Записи указанных типов, в порядке индекса."""
@@ -277,14 +315,57 @@ class Package(object):
             
         return None
 
+    @contextmanager
+    def open_stream(self):
+        """Реентерабельный файловый поток для потокового чтения ресурсов без повторных open()."""
+        depth = getattr(self._local, 'depth', 0)
+        if depth > 0 and getattr(self._local, 'file', None) is not None:
+            self._local.depth = depth + 1
+            try:
+                yield self._local.file
+            finally:
+                self._local.depth = depth
+            return
+
+        f = open(self.path, 'rb')
+        self._local.file = f
+        self._local.depth = 1
+        try:
+            yield f
+        finally:
+            self._local.depth = 0
+            self._local.file = None
+            try:
+                f.close()
+            except Exception:
+                pass
+
     def read(self, entry):
         """Распакованные байты ресурса."""
         if entry is None:
             return None
-        with open(self.path, 'rb') as f:
-            f.seek(entry.offset)
-            raw = f.read(entry.filesize)
+        stream = getattr(self._local, 'file', None)
+        if stream is not None:
+            stream.seek(entry.offset)
+            raw = stream.read(entry.filesize)
+        else:
+            with open(self.path, 'rb') as f:
+                f.seek(entry.offset)
+                raw = f.read(entry.filesize)
         return decompress(raw, entry.memsize, entry.compression)
+
+    def read_many(self, entries):
+        """Пакетное последовательное чтение ресурсов (в порядке offset на одном файловом дескрипторе)."""
+        valid = [e for e in entries if e is not None]
+        if not valid:
+            return {}
+        ordered = sorted(valid, key=lambda e: e.offset)
+        raw_items = []
+        with self.open_stream() as f:
+            for e in ordered:
+                f.seek(e.offset)
+                raw_items.append((e, f.read(e.filesize)))
+        return {e: decompress(raw, e.memsize, e.compression) for e, raw in raw_items}
 
     def read_key(self, key):
         return self.read(self.get_entry(key))
@@ -292,8 +373,6 @@ class Package(object):
     def type_counts(self):
         return {t: len(v) for t, v in self._by_type.items()}
 
-
-import threading
 
 class PackageCache(object):
     """LRU-кэш разобранных индексов с инвалидацией по mtime (потокобезопасный)."""

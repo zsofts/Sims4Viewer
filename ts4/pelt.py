@@ -19,15 +19,25 @@ _MASK_CACHE_LOCK = threading.Lock()
 _MASK_CACHE = OrderedDict()  # texture_id_int -> np.ndarray(uint8, (h, w))
 _MAX_MASK_CACHE = 64
 
-_COAT_CACHE_VER = 3
+_COAT_CACHE_VER = 6
 _PNG_CACHE_LOCK = threading.Lock()
 _PNG_CACHE = OrderedDict()  # cache_key -> bytes
 _MAX_PNG_CACHE = 48
+
+_WEREWOLF_NORM_LOCK = threading.Lock()
+_WEREWOLF_NORM_CACHE = {}      # 'male'|'female' -> np.ndarray(uint8, (1024, 1024, 3))
+_WEREWOLF_NORM_PNG_CACHE = {}  # 'male'|'female' -> bytes
+
+_WEREWOLF_NORM_IDS = {
+    'male': (0xB904E185109874F2, 0x5332920EABCDB624),
+    'female': (0xE8D7DB7A460FC667, 0xE1226F9CBC4B0E5F),
+}
 
 _PELT_SEARCH_SUBDIRS = (
     'Delta/EP04', 'EP04',
     'Delta/EP11', 'EP11',
     'Delta/EP14', 'EP14',
+    'Delta/GP12', 'GP12',
     'Data/Client',
 )
 
@@ -60,7 +70,7 @@ def get_pelt_layer_map(game_dir=None):
         try:
             with open(cache_file, 'r', encoding='utf-8') as f:
                 saved = json.load(f)
-            if _norm_dir(saved.get('gameDir')) == norm_gd and isinstance(saved.get('layers'), dict):
+            if saved.get('version') == 2 and _norm_dir(saved.get('gameDir')) == norm_gd and isinstance(saved.get('layers'), dict):
                 loaded = {int(k): int(v) for k, v in saved['layers'].items()}
                 with _PELT_MAP_LOCK:
                     _PELT_MAP_CACHE[norm_gd] = loaded
@@ -104,7 +114,7 @@ def get_pelt_layer_map(game_dir=None):
             os.makedirs(paths.CACHE_ROOT, exist_ok=True)
             with open(cache_file, 'w', encoding='utf-8') as f:
                 json.dump({
-                    'version': 1,
+                    'version': 2,
                     'gameDir': game_dir,
                     'layers': {str(k): int(v) for k, v in pelt_map.items()},
                 }, f)
@@ -166,13 +176,119 @@ def _parse_layer_rgb(layer):
 
 def _skin_meta_for_rig(rig_id):
     rid = str(rig_id or '').lower()
+    if rid in ('ym', 'am'):
+        return 'HumanSkinMale_Nude.webp', 'werewolf'
+    if rid in ('yf', 'af'):
+        return 'HumanSkinFemale_Nude.webp', 'werewolf'
+    if rid in ('cu', 'cf', 'cm'):
+        return 'ChildSkin.webp', 'werewolf'
+    if rid in ('pu', 'pf', 'pm'):
+        return 'ToddlerSkin.webp', 'werewolf'
+    if rid in ('iu', 'if', 'im'):
+        return 'HumanSkinFemale_Nude.webp', 'werewolf'
     if rid in ('ac', 'cc'):
-        return 'CatSkin.png', 'cat'
+        return 'CatSkin.webp', 'cat'
     if rid in ('ah', 'ch'):
-        return 'HorseSkin.png', 'horse'
-    if rid == 'ax':
-        return 'FoxSkin.png', 'dog'
-    return 'DogSkin.png', 'dog'
+        return 'HorseSkin.webp', 'horse'
+    if kind == 'ax':
+        return 'FoxSkin.webp', 'dog'
+    return 'DogSkin.webp', 'dog'
+
+
+def _read_game_norm_rgb(tex_id, game_dir=None):
+    """Читает и распаковывает карту нормалей TS4 (0x00B2D882) в RGB (1024x1024)."""
+    if not tex_id:
+        return None
+    raw = None
+    gidx = gameindex.get('game')
+    if gidx:
+        raw = gidx.read(dbpf.ResourceKey(0x00B2D882, 0, tex_id))
+    if not raw and game_dir and os.path.isdir(game_dir):
+        for rel in ('Delta/GP12/ClientDeltaBuild0.package', 'GP12/ClientFullBuild0.package'):
+            pp = os.path.join(game_dir, rel)
+            if not os.path.isfile(pp):
+                continue
+            pkg = dbpf.open_package(pp)
+            if pkg:
+                raw = pkg.read_key(dbpf.ResourceKey(0x00B2D882, 0, tex_id))
+                if raw:
+                    break
+    if not raw:
+        return None
+    try:
+        dec = images.decode_texture(raw)
+        if dec is None:
+            return None
+        unpacked = images.unpack_normal_map(dec)
+        if unpacked is None:
+            return None
+        if unpacked.size != (1024, 1024):
+            unpacked = unpacked.resize((1024, 1024), Image.LANCZOS)
+        return np.array(unpacked.convert('RGB'), dtype=np.uint8)
+    except Exception:
+        return None
+
+
+def _get_werewolf_body_normal_arr(rig_id, game_dir=None):
+    """Возвращает объединённую карту нормалей шерсти тела/рук/ног оборотня (1024x1024, V=0.5..1.0)."""
+    rid = str(rig_id or '').lower()
+    gkey = 'female' if rid in ('yf', 'af', 'cf', 'pf', 'iu', 'if') else 'male'
+    with _WEREWOLF_NORM_LOCK:
+        cached = _WEREWOLF_NORM_CACHE.get(gkey)
+        if cached is not None:
+            return cached
+
+    top_id, bot_id = _WEREWOLF_NORM_IDS[gkey]
+    top_arr = _read_game_norm_rgb(top_id, game_dir=game_dir)
+    bot_arr = _read_game_norm_rgb(bot_id, game_dir=game_dir)
+    if top_arr is None and bot_arr is None:
+        return None
+    if top_arr is None:
+        combined = bot_arr
+    elif bot_arr is None:
+        combined = top_arr
+    else:
+        combined = top_arr.copy()
+        dev_top = np.abs(top_arr[:, :, :2].astype(np.int32) - 128).sum(axis=2)
+        dev_bot = np.abs(bot_arr[:, :, :2].astype(np.int32) - 128).sum(axis=2)
+        use_bot = dev_bot > (dev_top + 2)
+        combined[use_bot] = bot_arr[use_bot]
+
+    with _WEREWOLF_NORM_LOCK:
+        _WEREWOLF_NORM_CACHE[gkey] = combined
+    return combined
+
+
+def get_werewolf_fur_normal_png(rig_id, game_dir=None):
+    """Возвращает 1024x2048 PNG карту нормалей меха оборотня (верх плоский [128,128,255], низ — тело/руки/ноги GP12)."""
+    rid = str(rig_id or '').lower()
+    gkey = 'female' if rid in ('yf', 'af', 'cf', 'pf', 'iu', 'if') else 'male'
+    with _WEREWOLF_NORM_LOCK:
+        cached = _WEREWOLF_NORM_PNG_CACHE.get(gkey)
+        if cached is not None:
+            return cached
+
+    body_norm = _get_werewolf_body_normal_arr(rig_id, game_dir=game_dir)
+    if body_norm is None:
+        return None
+    atlas = np.empty((2048, 1024, 3), dtype=np.uint8)
+    atlas[:1024, :, 0] = 128
+    atlas[:1024, :, 1] = 128
+    atlas[:1024, :, 2] = 255
+    atlas[1024:, :, :] = body_norm
+    # Плавно затухаем рельеф меха на верхнем шве торса (V=0.50, U=0..0.5), чтобы на затылке/шее не было резкого стыка с головой.
+    fade_rows = 28
+    t = np.linspace(0.0, 1.0, fade_rows, dtype=np.float32)[:, None, None]
+    w = t * t * (3.0 - 2.0 * t)
+    flat = np.array([128.0, 128.0, 255.0], dtype=np.float32)
+    collar = atlas[1024:1024 + fade_rows, :512, :].astype(np.float32)
+    atlas[1024:1024 + fade_rows, :512, :] = np.clip(flat * (1.0 - w) + collar * w, 0, 255).astype(np.uint8)
+    buf = BytesIO()
+    Image.fromarray(atlas, 'RGB').save(buf, format='PNG', optimize=False)
+    png_bytes = buf.getvalue()
+    with _WEREWOLF_NORM_LOCK:
+        _WEREWOLF_NORM_PNG_CACHE[gkey] = png_bytes
+    return png_bytes
 
 
 def _decode_custom_texture_blob(blob):
@@ -387,8 +503,30 @@ def compose_pet_coat_png(
     ).astype(np.uint8)
     lum_blur = np.array(Image.fromarray(lum_u8, 'L').filter(ImageFilter.GaussianBlur(radius=2)), dtype=np.float32)
     hp = (lum_u8.astype(np.float32) - lum_blur) / 255.0
-    detail = np.clip(1.0 + hp * 0.45, 0.88, 1.12)[:, :, None]
+    hp_strength = 0.18 if kind == 'werewolf' else 0.45
+    detail = np.clip(1.0 + hp * hp_strength, 0.88, 1.12)[:, :, None]
     out_rgb = np.clip(coat * detail, 0, 255)
+
+    # Для оборотней GP12 добавляем фактуру прядей меха, груди, рук и подушечек лап из карты нормалей GP12
+    if kind == 'werewolf':
+        body_norm = _get_werewolf_body_normal_arr(rig_id, game_dir=game_dir)
+        if body_norm is not None:
+            half_h = h - (h // 2)
+            if body_norm.shape[0] != half_h or body_norm.shape[1] != w:
+                bn_im = Image.fromarray(body_norm, 'RGB').resize((w, half_h), Image.BILINEAR)
+                bn_arr = np.array(bn_im, dtype=np.float32)
+            else:
+                bn_arr = body_norm.astype(np.float32)
+            nx = (bn_arr[:, :, 0] - 128.0) / 127.0
+            ny = (bn_arr[:, :, 1] - 128.0) / 127.0
+            nz = (bn_arr[:, :, 2] - 128.0) / 127.0
+            strand_light = np.clip(ny * 0.65 + nx * 0.25, -0.55, 0.55)
+            crevice = np.clip((1.0 - nz) * 2.8, 0.0, 0.35)
+            y0 = h // 2
+            body_out = out_rgb[y0:, :, :]
+            body_out = body_out * (1.0 + strand_light * 0.42 - crevice * 0.32)[:, :, None]
+            body_out = body_out + (np.clip(strand_light, 0.0, 1.0) * 18.0)[:, :, None]
+            out_rgb[y0:, :, :] = np.clip(body_out, 0, 255)
 
     # Сохраняем анатомические участки UV (глаза, пасть, язык, нос, подушечки лап / грива и хвост)
     sx = w / 2048.0
@@ -500,12 +638,13 @@ def compose_pet_coat_png(
     out_rgb = out_rgb * (1.0 - keep3) + base_arr[:, :, :3] * keep3
     out_rgba = np.dstack([
         np.clip(out_rgb, 0, 255).astype(np.uint8),
-        base_arr[:, :, 3].astype(np.uint8),
+        (np.full((h, w), 255, dtype=np.uint8) if kind == 'werewolf' else base_arr[:, :, 3].astype(np.uint8)),
     ])
 
     out_im = Image.fromarray(out_rgba, 'RGBA')
-    if w > 1024 or h > 512:
-        out_im = out_im.resize((1024, 512), Image.LANCZOS)
+    max_h = 2048 if kind == 'werewolf' else 512
+    if w > 1024 or h > max_h:
+        out_im = out_im.resize((1024, max_h), Image.LANCZOS)
 
     buf = BytesIO()
     out_im.save(buf, format='PNG', optimize=False)

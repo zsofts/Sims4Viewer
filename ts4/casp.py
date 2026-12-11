@@ -188,6 +188,28 @@ def parse(data):
         return None
 
 
+def peek_swatch_order(data):
+    """Быстрое чтение только поля swatch_order (u16) из заголовка CASP без полного разбора."""
+    if not data or len(data) < 20:
+        return 0xFFFF
+    try:
+        r = _Reader(data)
+        r.skip(12)  # version (4) + tgi_pos (4) + presetCount (4)
+        n = 0
+        shift = 0
+        while True:
+            byte = r.b[r.p]
+            r.p += 1
+            n |= (byte & 0x7F) << shift
+            if not (byte & 0x80):
+                break
+            shift += 7
+        r.p += n + 4  # UTF-16BE name bytes + sort_priority (f32)
+        return r.u16()
+    except (struct.error, IndexError):
+        return 0xFFFF
+
+
 def _parse_unsafe(data):
     r = _Reader(data)
     c = CasPart()

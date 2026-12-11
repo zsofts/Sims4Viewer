@@ -1001,12 +1001,34 @@ def extract_outfit_parts(outfit_bytes):
     return parts, slots
 
 
+def _encode_tray_png_to_webp(png_bytes, bg_color=(16, 22, 36)):
+    """Кодирует PNG-байты Tray-превью в компактный WebP (накладывая альфу на bg_color)."""
+    try:
+        from PIL import Image, ImageFile
+        import io
+        ImageFile.LOAD_TRUNCATED_IMAGES = True
+        with Image.open(io.BytesIO(png_bytes)) as pimg:
+            if pimg.mode in ('RGBA', 'LA') or 'transparency' in pimg.info:
+                rgba = pimg.convert('RGBA')
+                bg = Image.new('RGB', rgba.size, bg_color)
+                bg.paste(rgba, (0, 0), rgba.getchannel('A'))
+                im = bg
+            else:
+                im = pimg.convert('RGB')
+            out = io.BytesIO()
+            im.save(out, 'WEBP', quality=85, method=2)
+            return out.getvalue()
+    except Exception:
+        return None
+
+
 def _apply_tray_alpha_if_present(payload, bg_color=(16, 22, 36)):
     """
     Извлекает встроенную PNG альфа-маску (сегмент APP0 'ALFA' в JFIF The Sims 4)
     и накладывает её на RGB-изображение поверх тёмного фона интерфейса,
     убирая белый фон и размытую окантовку краёв сима.
-    Всегда возвращает компактный JPEG bytes (.jpg) для минимального размера на диске.
+    Для портретов с альфа-маской возвращает WebP bytes (.webp); при отсутствии альфа-маски
+    (дома/комнаты .bpi/.rmi) возвращает исходный JPEG payload без перекодирования.
     """
     if not payload or not payload.startswith(b'\xff\xd8\xff'):
         return payload
@@ -1046,7 +1068,7 @@ def _apply_tray_alpha_if_present(payload, bg_color=(16, 22, 36)):
             bg_img = Image.new('RGB', color_img.size, bg_color)
             bg_img.paste(color_img, (0, 0), alpha_mask)
             out = io.BytesIO()
-            bg_img.save(out, 'JPEG', quality=88)
+            bg_img.save(out, 'WEBP', quality=85, method=2)
             return out.getvalue()
     except Exception:
         pass
@@ -1055,10 +1077,10 @@ def _apply_tray_alpha_if_present(payload, bg_color=(16, 22, 36)):
 
 def decrypt_tray_image(file_path):
     """
-    Расшифровывает .hhi, .sgi, .bpi или .rmi изображение в чистый JPEG (.jpg).
+    Расшифровывает .hhi, .sgi, .bpi или .rmi изображение.
     Для портретов симов и семей (.hhi, .sgi), содержащих встроенную альфа-маску ALFA,
-    отсекает размытую окантовку краёв и белый фон, накладывая силуэт на тёмный фон и сохраняя в JPEG.
-    Все миниатюры сохраняются и возвращаются строго в формате JPEG (.jpg) для экономии дискового пространства.
+    отсекает размытую окантовку краёв и белый фон, накладывая силуэт на тёмный фон и сохраняя в WebP (.webp).
+    Для домов и комнат (.bpi, .rmi) без альфа-маски возвращает исходный JPEG (.jpg) без перекодирования.
     """
     if not os.path.isfile(file_path):
         return None
@@ -1070,23 +1092,7 @@ def decrypt_tray_image(file_path):
         if data.startswith(b'\xff\xd8\xff'):
             return _apply_tray_alpha_if_present(data)
         if data.startswith(b'\x89PNG\r\n\x1a\n'):
-            try:
-                from PIL import Image, ImageFile
-                import io
-                ImageFile.LOAD_TRUNCATED_IMAGES = True
-                with Image.open(io.BytesIO(data)) as pimg:
-                    if pimg.mode in ('RGBA', 'LA') or 'transparency' in pimg.info:
-                        rgba = pimg.convert('RGBA')
-                        bg = Image.new('RGB', rgba.size, (16, 22, 36))
-                        bg.paste(rgba, (0, 0), rgba.getchannel('A'))
-                        im = bg
-                    else:
-                        im = pimg.convert('RGB')
-                    out = io.BytesIO()
-                    im.save(out, 'JPEG', quality=88)
-                    return out.getvalue()
-            except Exception:
-                return None
+            return _encode_tray_png_to_webp(data)
 
         if len(data) < 24:
             return None
@@ -1100,23 +1106,7 @@ def decrypt_tray_image(file_path):
             return _apply_tray_alpha_if_present(payload)
 
         if payload.startswith(b'\x89PNG\r\n\x1a\n'):
-            try:
-                from PIL import Image, ImageFile
-                import io
-                ImageFile.LOAD_TRUNCATED_IMAGES = True
-                with Image.open(io.BytesIO(payload)) as pimg:
-                    if pimg.mode in ('RGBA', 'LA') or 'transparency' in pimg.info:
-                        rgba = pimg.convert('RGBA')
-                        bg = Image.new('RGB', rgba.size, (16, 22, 36))
-                        bg.paste(rgba, (0, 0), rgba.getchannel('A'))
-                        im = bg
-                    else:
-                        im = pimg.convert('RGB')
-                    out = io.BytesIO()
-                    im.save(out, 'JPEG', quality=88)
-                    return out.getvalue()
-            except Exception:
-                return None
+            return _encode_tray_png_to_webp(payload)
 
         return None
     except Exception:
@@ -1125,8 +1115,8 @@ def decrypt_tray_image(file_path):
 
 def get_cached_tray_image(file_path):
     """
-    Возвращает путь к кэшированному расшифрованному файлу изображения строго в формате JPEG (.jpg),
-    создавая его при необходимости в .cache/thumb/.
+    Возвращает путь к кэшированному расшифрованному файлу изображения (.webp для обработанных
+    портретов или .jpg для домов/комнат и legacy-кэша), создавая его при необходимости в .cache/thumb/.
     Использует атомарную запись через временный файл для защиты от гонок потоков.
     """
     if not file_path or not os.path.isfile(file_path):
@@ -1139,21 +1129,32 @@ def get_cached_tray_image(file_path):
     cache_dir = os.path.join(CACHE_ROOT, 'thumb')
     os.makedirs(cache_dir, exist_ok=True)
 
-    cache_jpg = os.path.join(cache_dir, f"tray_{h}_{mtime}_v5.jpg")
-    if os.path.isfile(cache_jpg):
-        try:
-            if os.path.getsize(cache_jpg) > 0:
-                return cache_jpg
-        except OSError:
-            pass
+    cache_base = os.path.join(cache_dir, f"tray_{h}_{mtime}_v5")
+    cache_webp = f"{cache_base}.webp"
+    cache_jpg = f"{cache_base}.jpg"
+    check_order = (cache_jpg, cache_webp) if file_path.lower().endswith(('.bpi', '.rmi')) else (cache_webp, cache_jpg)
+    for existing in check_order:
+        if os.path.isfile(existing):
+            try:
+                if os.path.getsize(existing) > 0:
+                    return existing
+            except OSError:
+                pass
 
     img_bytes = decrypt_tray_image(file_path)
     if not img_bytes:
         return None
 
-    # Удаляем устаревшие кэш-файлы v3/v4 (.jpg и .png) если они присутствовали
+    if img_bytes[:4] == b'RIFF' and img_bytes[8:12] == b'WEBP':
+        cache_target = cache_webp
+    elif img_bytes.startswith(b'\x89PNG\r\n\x1a\n'):
+        cache_target = f"{cache_base}.png"
+    else:
+        cache_target = cache_jpg
+
+    # Удаляем устаревшие кэш-файлы v3/v4 (.jpg, .png и .webp) если они присутствовали
     for old_ver in ('v3', 'v4'):
-        for old_ext in ('jpg', 'png'):
+        for old_ext in ('jpg', 'png', 'webp'):
             old_p = os.path.join(cache_dir, f"tray_{h}_{mtime}_{old_ver}.{old_ext}")
             if os.path.isfile(old_p):
                 try:
@@ -1161,20 +1162,20 @@ def get_cached_tray_image(file_path):
                 except OSError:
                     pass
 
-    temp_target = os.path.join(cache_dir, f"tmp_{uuid.uuid4().hex}_{os.path.basename(cache_jpg)}")
+    temp_target = os.path.join(cache_dir, f"tmp_{uuid.uuid4().hex}_{os.path.basename(cache_target)}")
     try:
         with open(temp_target, 'wb') as f:
             f.write(img_bytes)
-        os.replace(temp_target, cache_jpg)
-        return cache_jpg
+        os.replace(temp_target, cache_target)
+        return cache_target
     except Exception:
         if os.path.isfile(temp_target):
             try:
                 os.remove(temp_target)
             except OSError:
                 pass
-        if os.path.isfile(cache_jpg) and os.path.getsize(cache_jpg) > 0:
-            return cache_jpg
+        if os.path.isfile(cache_target) and os.path.getsize(cache_target) > 0:
+            return cache_target
         return None
 
 
@@ -1691,7 +1692,7 @@ OCCULT_TYPE_MAP = {
 }
 
 
-def parse_occult_sim_data(raw_fields, base_sim=None, tracker_occult=None):
+def parse_occult_sim_data(raw_fields, base_sim=None, tracker_occult=None, raw_fa_bytes=None):
     """
     Парсит сообщение OccultSimData из PersistableOccultTracker (тег 3).
     Возвращает dict с параметрами оккультной формы (скинтон, модификаторы, наряды, CAS-детали).
@@ -1762,29 +1763,56 @@ def parse_occult_sim_data(raw_fields, base_sim=None, tracker_occult=None):
 
     mods = []
     seen_mods = set()
-    if 12 in d:
+    if raw_fa_bytes:
+        mods = _parse_facial_attributes_raw(raw_fa_bytes, seen_mods)
+    elif 12 in d:
         raw_fa = d[12][2]
-        fa_fields = raw_fa if isinstance(raw_fa, list) else parse_proto(raw_fa, max_depth=3)
-        for m_item in fa_fields:
-            if m_item[0] == 2:
-                sub_fields = m_item[2] if isinstance(m_item[2], list) else parse_proto(m_item[2], max_depth=2)
-                m_inst = None
-                m_val = 1.0
-                for sf in sub_fields:
-                    if sf[0] == 1 and sf[1] in ('varint', 'fixed64'):
-                        m_inst = sf[2]
-                    elif sf[0] == 2 and sf[1] == 'fixed32':
-                        try:
-                            m_val = round(struct.unpack('<f', struct.pack('<I', sf[2]))[0], 3)
-                        except Exception:
-                            pass
-                if m_inst and m_inst not in seen_mods:
-                    seen_mods.add(m_inst)
-                    mods.append({
-                        'instance': m_inst,
-                        'instanceHex': f'0x{m_inst:016x}',
-                        'value': m_val
-                    })
+        if isinstance(raw_fa, (bytes, bytearray)):
+            mods = _parse_facial_attributes_raw(raw_fa, seen_mods)
+        else:
+            fa_fields = raw_fa if isinstance(raw_fa, list) else parse_proto(raw_fa, max_depth=3)
+            for m_item in fa_fields:
+                if m_item[0] == 1:
+                    sc_ids = []
+                    if m_item[1] in ('varint', 'fixed64'):
+                        sc_ids.append(m_item[2])
+                    elif m_item[1] == 'bytes' and isinstance(m_item[2], (bytes, bytearray)):
+                        p2 = 0
+                        buf = m_item[2]
+                        while p2 < len(buf):
+                            try:
+                                val, p2 = parse_varint(buf, p2)
+                                sc_ids.append(val)
+                            except Exception:
+                                break
+                    for m_inst in sc_ids:
+                        if m_inst and m_inst not in seen_mods:
+                            seen_mods.add(m_inst)
+                            mods.append({
+                                'instance': m_inst,
+                                'instanceHex': f'0x{m_inst:016x}',
+                                'value': 1.0,
+                                'isSculpt': True,
+                            })
+                elif m_item[0] in (2, 3):
+                    sub_fields = m_item[2] if isinstance(m_item[2], list) else parse_proto(m_item[2], max_depth=2)
+                    m_inst = None
+                    m_val = 1.0
+                    for sf in sub_fields:
+                        if sf[0] == 1 and sf[1] in ('varint', 'fixed64'):
+                            m_inst = sf[2]
+                        elif sf[0] == 2 and sf[1] == 'fixed32':
+                            try:
+                                m_val = round(struct.unpack('<f', struct.pack('<I', sf[2]))[0], 3)
+                            except Exception:
+                                pass
+                    if m_inst and m_inst not in seen_mods:
+                        seen_mods.add(m_inst)
+                        mods.append({
+                            'instance': m_inst,
+                            'instanceHex': f'0x{m_inst:016x}',
+                            'value': m_val
+                        })
 
     outfits = []
     cas_parts = []
@@ -1853,6 +1881,9 @@ def parse_occult_sim_data(raw_fields, base_sim=None, tracker_occult=None):
         'physique': phys,
         'physiqueInfo': phys_info,
         'modifiers': mods,
+        'peltLayers': [],
+        'customTextureId': 0,
+        'customTextureIdHex': '',
         'outfits': outfits,
         'casParts': cas_parts,
         'outfitCount': len(outfits),
@@ -1925,6 +1956,35 @@ def _extract_sims_raw_tag18(proto_bytes):
                             t18 = kv
                             break
                     out.append(t18)
+    return out
+
+
+def _extract_sims_raw_occult_fa(proto_bytes):
+    """Извлекает сырые bytes поля tag 12 (BlobSimFacialCustomizationData) для каждой формы OccultSimData каждого сима."""
+    out = []
+    for fn, wt, fv in _parse_proto_shallow(proto_bytes):
+        if fn == 1 and wt == 2:
+            for sfn, swt, sfv in _parse_proto_shallow(fv):
+                if sfn == 6 and swt == 2:
+                    per_form = []
+                    for k, kw, kv in _parse_proto_shallow(sfv):
+                        if k == 30 and kw == 2:
+                            found_tracker = False
+                            for itf, itw, itv in _parse_proto_shallow(kv):
+                                if itf == 17 and itw == 2:
+                                    for tf, tw, tv in _parse_proto_shallow(itv):
+                                        if tf == 3 and tw == 2:
+                                            fa_bytes = None
+                                            for xf, xw, xv in _parse_proto_shallow(tv):
+                                                if xf == 12 and xw == 2:
+                                                    fa_bytes = xv
+                                                    break
+                                            per_form.append(fa_bytes)
+                                    found_tracker = True
+                                    break
+                            if found_tracker:
+                                break
+                    out.append(per_form)
     return out
 
 
@@ -2002,6 +2062,7 @@ def parse_householdbinary(file_path):
         actual_size = min(proto_size, len(data) - offset)
         proto_slice = data[offset:offset+actual_size]
         raw_tag18_per_sim = _extract_sims_raw_tag18(proto_slice)
+        raw_occ_fa_per_sim = _extract_sims_raw_occult_fa(proto_slice)
         fields = parse_proto(proto_slice, max_depth=4)
 
         sims = []
@@ -2012,6 +2073,7 @@ def parse_householdbinary(file_path):
                 for sfn, sft, sfv in fv:
                     if sfn == 6 and sft == 'msg':
                         cur_raw_t18 = raw_tag18_per_sim[sim_raw_idx] if sim_raw_idx < len(raw_tag18_per_sim) else None
+                        cur_raw_occ_fa = raw_occ_fa_per_sim[sim_raw_idx] if sim_raw_idx < len(raw_occ_fa_per_sim) else None
                         sim_raw_idx += 1
                         sim = {
                             'simId': 0,
@@ -2402,9 +2464,10 @@ def parse_householdbinary(file_path):
 
                                 sim_infos = [tf for tf in tr_fields if tf[0] == 3]
                                 if sim_infos:
-                                    for tf in sim_infos:
+                                    for idx_f, tf in enumerate(sim_infos):
                                         s_data = parse_proto(tf[2], max_depth=2) if isinstance(tf[2], bytes) else tf[2]
-                                        form_obj = parse_occult_sim_data(s_data, base_sim=sim, tracker_occult=tracker_occ_val)
+                                        fa_raw = cur_raw_occ_fa[idx_f] if (cur_raw_occ_fa and idx_f < len(cur_raw_occ_fa)) else None
+                                        form_obj = parse_occult_sim_data(s_data, base_sim=sim, tracker_occult=tracker_occ_val, raw_fa_bytes=fa_raw)
                                         if form_obj and (form_obj.get('outfits') or form_obj.get('casParts') or form_obj.get('modifiers')):
                                             occult_forms.append(form_obj)
                             except Exception:
@@ -2427,6 +2490,9 @@ def parse_householdbinary(file_path):
                                     'physique': sim.get('physique', ''),
                                     'physiqueInfo': sim.get('physiqueInfo', {}),
                                     'modifiers': list(sim.get('modifiers', [])),
+                                    'peltLayers': [],
+                                    'customTextureId': 0,
+                                    'customTextureIdHex': '',
                                     'outfits': list(sim.get('outfits', [])),
                                     'casParts': list(sim.get('casParts', [])),
                                     'outfitCount': len(sim.get('outfits', [])),
@@ -2457,6 +2523,23 @@ def parse_householdbinary(file_path):
                                         f['nameRu'] = 'Тёмный облик'
                                         f['nameEn'] = 'Dark Form'
                                         f['icon'] = '🧛'
+
+                            # Для звериного облика оборотня (werewolf / occType 32) переносим слои шерсти (peltLayers) и кастомную текстуру
+                            # из корневого объекта сима, а для обычной формы (human) — обнуляем.
+                            sim_pelt = sim.get('peltLayers') or []
+                            sim_ctex = sim.get('customTextureId', 0) or 0
+                            sim_ctex_hex = sim.get('customTextureIdHex', '') or ''
+                            for f in occult_forms:
+                                if f.get('occultType') == 32 or f.get('formId') == 'werewolf':
+                                    if sim_pelt and not f.get('peltLayers'):
+                                        f['peltLayers'] = [dict(pl) for pl in sim_pelt]
+                                    if sim_ctex and not f.get('customTextureId'):
+                                        f['customTextureId'] = sim_ctex
+                                        f['customTextureIdHex'] = sim_ctex_hex
+                                else:
+                                    f['peltLayers'] = []
+                                    f['customTextureId'] = 0
+                                    f['customTextureIdHex'] = ''
 
                             # Если среди форм есть Alien (2), то форма 1 является маскировкой (Disguise)
                             has_alien = any(f['occultType'] == 2 for f in occult_forms)
@@ -3288,7 +3371,8 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
 
     for r in results:
         summ = summary_map.get(r.get('relPath'))
-        if summ:
+        is_mod_slot = r.get('slotCode') in (998, 999)
+        if summ and is_mod_slot:
             r['isPreset'] = bool(summ.get('isPreset'))
             r['isSlider'] = bool(summ.get('isSlider'))
             r['presetType'] = summ.get('presetType')
@@ -3299,7 +3383,8 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
             r['isSlider'] = False
             r['presetType'] = None
             r['isBodyPreset'] = False
-            r['modType'] = None
+            summ_mt = summ.get('modType') if summ else None
+            r['modType'] = 'cas' if summ_mt in ('preset', 'slider') else summ_mt
 
     # Обработка пресетов и слайдеров сима из sim_modifiers
     matched_cc_instances = set()
@@ -3543,7 +3628,11 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
 
             matched_candidates = chosen_body_presets + final_other_mods
 
-            existing_items = set((r.get('relPath'), r.get('subModName')) for r in results if r.get('relPath'))
+            existing_items = set(
+                (r.get('relPath'), r.get('subModName'))
+                for r in results
+                if r.get('relPath') and (r.get('slotCode') in (998, 999) or r.get('isPreset') or r.get('isSlider'))
+            )
             preset_ru_map = {
                 'Body Preset': 'Пресет тела',
                 'Eyes Preset': 'Пресет глаз',
@@ -3577,7 +3666,7 @@ def match_sim_cc(cas_parts, mods_dir, sim_outfits=None, sim_modifiers=None, sim_
                 item_key = (ps_rel, sub_name)
                 if item_key in existing_items:
                     for r in results:
-                        if r.get('relPath') == ps_rel and r.get('subModName') == sub_name:
+                        if r.get('relPath') == ps_rel and r.get('subModName') == sub_name and (r.get('slotCode') in (998, 999) or r.get('isPreset') or r.get('isSlider')):
                             r['sliderValue'] = val
                             existing_mi = r.get('modifierInstances') or []
                             seen_mi = {x.get('instanceHex', '').lower() for x in existing_mi}
@@ -4568,7 +4657,11 @@ def _is_household_cache_valid(cached_data, mods_dir):
                 mod_lists.append(form.get('appliedMods'))
         for mlist in mod_lists:
             for m in mlist:
-                if not isinstance(m, dict) or m.get('status') != 'found':
+                if not isinstance(m, dict):
+                    continue
+                if (m.get('isPreset') or m.get('isSlider')) and m.get('slotCode') not in (None, 998, 999):
+                    return False
+                if m.get('status') != 'found':
                     continue
                 rel = m.get('relPath')
                 if not rel or str(rel).startswith('__game__/'):
