@@ -24,6 +24,9 @@ _ram_summaries_by_rel: Dict[str, Dict[str, Any]] = {}
 _ram_summaries_loaded = False
 _loaded_branch_roots: set = set()
 
+_missing_tex_ram_lock = threading.Lock()
+_missing_tex_ram: Dict[str, Tuple[float, int, bool]] = {}
+
 
 def _invalidate_ram_summaries():
     global _ram_summaries_loaded
@@ -328,6 +331,33 @@ def _ensure_schema_on_conn(conn):
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS overrides_pkg_cache (
+                rel_path TEXT PRIMARY KEY,
+                mtime REAL,
+                size INTEGER,
+                game_idx_sig TEXT,
+                is_merged INTEGER,
+                submods_count INTEGER,
+                items_json TEXT,
+                last_scanned REAL
+            );
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_overrides_lookup ON overrides_pkg_cache(rel_path, mtime, size);")
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS overrides_last_scan (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                last_scanned REAL,
+                total_files INTEGER,
+                merged_packages_count INTEGER,
+                merged_submods_count INTEGER,
+                game_index_ready INTEGER,
+                stats_json TEXT,
+                items_json TEXT
+            );
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS ww_props_cache (
                 prop_id TEXT PRIMARY KEY,
                 name_en TEXT,
@@ -345,6 +375,16 @@ def _ensure_schema_on_conn(conn):
                 pkg_path TEXT PRIMARY KEY,
                 mtime REAL,
                 size INTEGER
+            );
+        """)
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS missing_tex_cache (
+                rel_path TEXT PRIMARY KEY,
+                mtime REAL,
+                size INTEGER,
+                has_missing INTEGER,
+                checked_at REAL
             );
         """)
 
@@ -419,6 +459,8 @@ def clear_all_db_caches():
     global _schema_checked
     _schema_checked = False
     _invalidate_ram_summaries()
+    with _missing_tex_ram_lock:
+        _missing_tex_ram.clear()
     with _write_lock:
         # 1. Закрываем все соединения во всех потоках
         with _all_conns_lock:
@@ -2510,6 +2552,218 @@ def get_polyscan_last_scan() -> Optional[Dict[str, Any]]:
     return best_res
 
 
+def get_overrides_cache_batch(entries: List[Tuple[str, float, int]], game_idx_sig: str) -> Dict[str, Dict[str, Any]]:
+    """
+    Пакетная загрузка кэша дефолтных замен для списка файлов (rel_path, mtime, size).
+    Возвращает словарь { rel_path: {'is_merged': bool, 'submods_count': int, 'items': list} }.
+    """
+    results: Dict[str, Dict[str, Any]] = {}
+    if not entries:
+        return results
+    entry_map = {e[0]: (e[1], e[2]) for e in entries}
+    rel_paths = list(entry_map.keys())
+    sig_str = str(game_idx_sig or 'none')
+    try:
+        conn = get_connection()
+        chunk_size = 900
+        for i in range(0, len(rel_paths), chunk_size):
+            chunk = rel_paths[i:i + chunk_size]
+            placeholders = ','.join(['?'] * len(chunk))
+            cur = conn.cursor()
+            cur.execute(
+                f"""
+                SELECT rel_path, mtime, size, game_idx_sig, is_merged, submods_count, items_json
+                FROM overrides_pkg_cache
+                WHERE rel_path IN ({placeholders})
+                """,
+                chunk
+            )
+            for row in cur.fetchall():
+                rp = row['rel_path']
+                expected = entry_map.get(rp)
+                if not expected:
+                    continue
+                if (row['game_idx_sig'] or 'none') != sig_str:
+                    continue
+                if abs(row['mtime'] - expected[0]) < 0.01 and row['size'] == expected[1]:
+                    items = []
+                    if row['items_json']:
+                        try:
+                            items = json.loads(row['items_json'])
+                        except Exception:
+                            items = []
+                    results[rp] = {
+                        'is_merged': bool(row['is_merged']),
+                        'submods_count': int(row['submods_count'] or 0),
+                        'items': items,
+                    }
+    except Exception:
+        pass
+    return results
+
+
+def save_overrides_cache_batch(rows):
+    """
+    Пакетное сохранение результатов сканирования дефолтных замен в SQLite.
+    rows: список кортежей (rel_path, mtime, size, game_idx_sig, is_merged, submods_count, items_json, last_scanned)
+    """
+    if not rows:
+        return
+    try:
+        conn = get_connection()
+        with _write_lock:
+            with conn:
+                conn.executemany(
+                    """
+                    INSERT INTO overrides_pkg_cache (
+                        rel_path, mtime, size, game_idx_sig, is_merged, submods_count, items_json, last_scanned
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rel_path) DO UPDATE SET
+                        mtime = excluded.mtime,
+                        size = excluded.size,
+                        game_idx_sig = excluded.game_idx_sig,
+                        is_merged = excluded.is_merged,
+                        submods_count = excluded.submods_count,
+                        items_json = excluded.items_json,
+                        last_scanned = excluded.last_scanned;
+                    """,
+                    rows
+                )
+    except Exception:
+        pass
+
+
+def save_overrides_last_scan(
+    last_scanned: float,
+    total_files: int,
+    merged_packages_count: int,
+    merged_submods_count: int,
+    game_index_ready: bool,
+    stats: dict,
+    items: list,
+):
+    """Сохраняет результаты последнего поиска дефолтных замен в SQLite."""
+    sql = """
+        INSERT INTO overrides_last_scan (
+            id, last_scanned, total_files, merged_packages_count, merged_submods_count, game_index_ready, stats_json, items_json
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            last_scanned = excluded.last_scanned,
+            total_files = excluded.total_files,
+            merged_packages_count = excluded.merged_packages_count,
+            merged_submods_count = excluded.merged_submods_count,
+            game_index_ready = excluded.game_index_ready,
+            stats_json = excluded.stats_json,
+            items_json = excluded.items_json;
+    """
+    params = (
+        last_scanned,
+        total_files,
+        merged_packages_count,
+        merged_submods_count,
+        1 if game_index_ready else 0,
+        _safe_json_dumps(stats or {}),
+        _safe_json_dumps(items or [])
+    )
+    try:
+        conn = get_connection()
+        with _write_lock:
+            with conn:
+                conn.execute(sql, params)
+    except Exception as e:
+        print(f"[cache_db] Error saving overrides last scan: {e}")
+
+    for alt_db in _get_all_candidate_db_paths():
+        if os.path.normpath(alt_db) == os.path.normpath(DB_PATH):
+            continue
+        try:
+            os.makedirs(os.path.dirname(alt_db), exist_ok=True)
+            with sqlite3.connect(alt_db, timeout=10.0) as alt_conn:
+                alt_conn.execute("""
+                    CREATE TABLE IF NOT EXISTS overrides_last_scan (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        last_scanned REAL,
+                        total_files INTEGER,
+                        merged_packages_count INTEGER,
+                        merged_submods_count INTEGER,
+                        game_index_ready INTEGER,
+                        stats_json TEXT,
+                        items_json TEXT
+                    );
+                """)
+                alt_conn.execute(sql, params)
+        except Exception:
+            pass
+
+
+def get_overrides_last_scan() -> Optional[Dict[str, Any]]:
+    """Загружает сохраненные результаты предыдущего сканирования дефолтных замен."""
+    all_paths = _get_all_candidate_db_paths()
+    best_res: Optional[Dict[str, Any]] = None
+    best_ts = -1.0
+
+    for db_file in all_paths:
+        if not os.path.exists(db_file):
+            continue
+        try:
+            if os.path.normpath(db_file) == os.path.normpath(DB_PATH):
+                conn = get_connection()
+                cur = conn.cursor()
+                cur.execute("SELECT * FROM overrides_last_scan WHERE id = 1")
+                row = cur.fetchone()
+            else:
+                with sqlite3.connect(db_file, timeout=10.0) as alt_conn:
+                    alt_conn.row_factory = sqlite3.Row
+                    cur = alt_conn.cursor()
+                    cur.execute("SELECT * FROM overrides_last_scan WHERE id = 1")
+                    row = cur.fetchone()
+            if not row:
+                continue
+            last_scanned = float(row['last_scanned'] or 0)
+            if last_scanned <= 0:
+                continue
+            formatted_time = time.strftime('%d.%m.%Y %H:%M', time.localtime(last_scanned))
+            stats = json.loads(row['stats_json']) if row['stats_json'] else {}
+            items = json.loads(row['items_json']) if row['items_json'] else []
+            res = {
+                'last_scanned': last_scanned,
+                'last_scanned_formatted': formatted_time,
+                'total_files': int(row['total_files'] or 0),
+                'merged_packages_count': int(row['merged_packages_count'] or 0),
+                'merged_submods_count': int(row['merged_submods_count'] or 0),
+                'game_index_ready': bool(row['game_index_ready']),
+                'elapsed_time': float(stats.get('elapsed_time') or 0.0),
+                'stats': stats,
+                'items': items,
+            }
+            if last_scanned > best_ts:
+                best_ts = last_scanned
+                best_res = res
+        except Exception:
+            pass
+    return best_res
+
+
+def clear_overrides_cache() -> None:
+    """Очищает кэш сканирования дефолтных замен."""
+    for db_file in _get_all_candidate_db_paths():
+        if not os.path.exists(db_file):
+            continue
+        try:
+            if os.path.normpath(db_file) == os.path.normpath(DB_PATH):
+                conn = get_connection()
+                with _write_lock:
+                    with conn:
+                        conn.execute("DELETE FROM overrides_pkg_cache")
+                        conn.execute("DELETE FROM overrides_last_scan")
+            else:
+                with sqlite3.connect(db_file, timeout=10.0) as alt_conn:
+                    alt_conn.execute("DELETE FROM overrides_pkg_cache")
+                    alt_conn.execute("DELETE FROM overrides_last_scan")
+        except Exception:
+            pass
+
+
 def get_cached_ww_props() -> Dict[str, Dict[str, Any]]:
     """Возвращает кэшированные кастомные пропсы из SQLite."""
     props = {}
@@ -2702,6 +2956,107 @@ def sync_catalog_file_renamed(old_rel: str, new_rel: str, new_full: Optional[str
                 json.dumps(items, ensure_ascii=False),
                 time.time(),
             ))
+    except Exception:
+        pass
+
+
+def get_missing_tex_cache_batch(entries: List[Tuple[str, float, int]]) -> Dict[str, bool]:
+    """
+    Пакетное чтение статуса отсутствующих текстур для списка (rel_path, mtime, size).
+    Возвращает {normalized_rel_path: bool} только для свежих записей кэша.
+    """
+    if not entries:
+        return {}
+    results: Dict[str, bool] = {}
+    misses: List[Tuple[str, float, int]] = []
+
+    with _missing_tex_ram_lock:
+        for rel_p, mtime, size in entries:
+            norm = (rel_p or '').replace('\\', '/').strip().lower()
+            if not norm:
+                continue
+            cached = _missing_tex_ram.get(norm)
+            if cached is not None and abs(cached[0] - float(mtime or 0.0)) < 0.01 and cached[1] == int(size or 0):
+                results[norm] = bool(cached[2])
+            else:
+                misses.append((norm, float(mtime or 0.0), int(size or 0)))
+
+    if not misses:
+        return results
+
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        miss_map = {m[0]: (m[1], m[2]) for m in misses}
+        miss_keys = list(miss_map.keys())
+        new_ram: List[Tuple[str, float, int, bool]] = []
+        for i in range(0, len(miss_keys), 400):
+            chunk = miss_keys[i:i + 400]
+            placeholders = ','.join(['?'] * len(chunk))
+            cur.execute(
+                f"SELECT rel_path, mtime, size, has_missing FROM missing_tex_cache WHERE rel_path IN ({placeholders})",
+                chunk,
+            )
+            for row in cur.fetchall():
+                rp = row['rel_path']
+                expected = miss_map.get(rp)
+                if not expected:
+                    continue
+                row_mtime = float(row['mtime'] or 0.0)
+                row_size = int(row['size'] or 0)
+                if abs(expected[0] - row_mtime) < 0.01 and expected[1] == row_size:
+                    flag = bool(row['has_missing'])
+                    results[rp] = flag
+                    new_ram.append((rp, row_mtime, row_size, flag))
+        if new_ram:
+            with _missing_tex_ram_lock:
+                for rp, rm, rs, rf in new_ram:
+                    _missing_tex_ram[rp] = (rm, rs, rf)
+    except Exception:
+        pass
+    return results
+
+
+def set_missing_tex_cache_batch(rows: List[Tuple[str, float, int, int, float]]):
+    """Сохраняет пакет результатов проверки текстур: (rel_path, mtime, size, has_missing_int, checked_at)."""
+    if not rows:
+        return
+    norm_rows: List[Tuple[str, float, int, int, float]] = []
+    for rp, mt, sz, hm, ts in rows:
+        norm = (rp or '').replace('\\', '/').strip().lower()
+        if not norm:
+            continue
+        norm_rows.append((norm, float(mt or 0.0), int(sz or 0), 1 if hm else 0, float(ts or time.time())))
+    if not norm_rows:
+        return
+    try:
+        conn = get_connection()
+        with _write_lock, conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO missing_tex_cache (rel_path, mtime, size, has_missing, checked_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                norm_rows,
+            )
+        with _missing_tex_ram_lock:
+            for norm, mt, sz, hm, _ in norm_rows:
+                _missing_tex_ram[norm] = (mt, sz, bool(hm))
+    except Exception:
+        pass
+
+
+def set_missing_tex_cache_one(rel_path: str, mtime: float, size: int, has_missing: bool):
+    set_missing_tex_cache_batch([(rel_path, mtime, size, 1 if has_missing else 0, time.time())])
+
+
+def clear_missing_tex_cache():
+    with _missing_tex_ram_lock:
+        _missing_tex_ram.clear()
+    try:
+        conn = get_connection()
+        with _write_lock, conn:
+            conn.execute("DELETE FROM missing_tex_cache;")
     except Exception:
         pass
 

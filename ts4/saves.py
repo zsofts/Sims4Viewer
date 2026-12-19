@@ -642,6 +642,447 @@ def get_save_load_progress(path_or_slot):
         return {'percent': 0, 'stage': '', 'detail': ''}
 
 
+def _parse_u64_proto_val(entry):
+    if not entry:
+        return 0
+    vt, val = entry
+    if vt == 'varint' and isinstance(val, int):
+        return val if val > 0 else 0
+    if isinstance(val, (bytes, bytearray)) and len(val) == 8:
+        iv = int.from_bytes(val, 'little')
+        return iv if iv > 0 else 0
+    return 0
+
+
+def _extract_sim_genealogy_fields(s_sub, self_sim_id=None):
+    """Извлекает родственные и партнерские связи (мать, отец, бабушки/дедушки, супруг/а, жених/невеста)."""
+    spouse_id = ''
+    fiance_id = ''
+    mother_id = ''
+    father_id = ''
+    grandparents = {}
+
+    if 15 in s_sub and s_sub[15]:
+        sp_val = _parse_u64_proto_val(s_sub[15][0])
+        if sp_val and sp_val != self_sim_id:
+            spouse_id = str(sp_val)
+
+    if 68 in s_sub and s_sub[68]:
+        fi_val = _parse_u64_proto_val(s_sub[68][0])
+        if fi_val and fi_val != self_sim_id:
+            fiance_id = str(fi_val)
+
+    if 30 in s_sub and s_sub[30]:
+        for _, b30 in s_sub[30]:
+            if not isinstance(b30, (bytes, bytearray)):
+                continue
+            try:
+                s30 = parse_protobuf_fields(b30)
+                if 14 not in s30:
+                    continue
+                for _, b14 in s30[14]:
+                    if not isinstance(b14, (bytes, bytearray)):
+                        continue
+                    s14 = parse_protobuf_fields(b14)
+                    for _, rb in s14.get(1, []):
+                        if not isinstance(rb, (bytes, bytearray)):
+                            continue
+                        rsub = parse_protobuf_fields(rb)
+                        rt_list = rsub.get(1)
+                        tid_list = rsub.get(2)
+                        if not rt_list or not tid_list:
+                            continue
+                        rt = rt_list[0][1]
+                        tid = _parse_u64_proto_val(tid_list[0])
+                        if not tid or tid == self_sim_id:
+                            continue
+                        tid_str = str(tid)
+                        if rt == 0 and not mother_id:
+                            mother_id = tid_str
+                        elif rt == 1 and not father_id:
+                            father_id = tid_str
+                        elif rt == 2:
+                            grandparents['mothersMom'] = tid_str
+                        elif rt == 3:
+                            grandparents['mothersDad'] = tid_str
+                        elif rt == 4:
+                            grandparents['fathersMom'] = tid_str
+                        elif rt == 5:
+                            grandparents['fathersDad'] = tid_str
+            except Exception:
+                pass
+
+    return {
+        'motherId': mother_id,
+        'fatherId': father_id,
+        'grandparents': grandparents,
+        'spouseId': spouse_id,
+        'fianceId': fiance_id,
+    }
+
+
+def _build_genealogy_payload(all_sims_by_id, households):
+    """Формирует единый граф родословных по всему сохранению и статистику династий по семьям."""
+    sims_dict = {}
+    for sid_key, s in (all_sims_by_id or {}).items():
+        sid_str = str(s.get('simId') or sid_key or '').strip()
+        if not sid_str:
+            continue
+        gp_raw = s.get('grandparents') or {}
+        sims_dict[sid_str] = {
+            'simId': sid_str,
+            'firstName': s.get('firstName', ''),
+            'lastName': s.get('lastName', ''),
+            'fullName': s.get('fullName', 'Сим'),
+            'gender': s.get('gender', 'female'),
+            'age': s.get('age', 'adult'),
+            'species': s.get('species', 'human'),
+            'occult': s.get('occult', ''),
+            'simType': s.get('simType', s.get('species', 'human')),
+            'isGhost': bool(s.get('isGhost') or s.get('occult') == 'ghost'),
+            'householdId': str(s.get('householdId') or ''),
+            'householdName': s.get('householdName', ''),
+            'casPartsCount': int(s.get('casPartsCount') or 0),
+            'motherId': str(s.get('motherId') or ''),
+            'fatherId': str(s.get('fatherId') or ''),
+            'grandparents': {str(k): str(v) for k, v in gp_raw.items() if v} if isinstance(gp_raw, dict) else {},
+            'spouseId': str(s.get('spouseId') or ''),
+            'fianceId': str(s.get('fianceId') or ''),
+        }
+
+    # Symmetrize spouse / fiance references
+    for sid, s in sims_dict.items():
+        sp = s['spouseId']
+        if sp and sp != sid and sp in sims_dict and not sims_dict[sp]['spouseId']:
+            sims_dict[sp]['spouseId'] = sid
+        fi = s['fianceId']
+        if fi and fi != sid and fi in sims_dict and not sims_dict[fi]['fianceId']:
+            sims_dict[fi]['fianceId'] = sid
+
+    # Build adjacency graph (directed parent->child, undirected partner, including grandparent fallback links)
+    neighbors = {}  # node_id -> set of (other_id, delta_gen)
+    def add_link(u, v, delta_uv):
+        if not u or not v or u == v:
+            return
+        neighbors.setdefault(u, []).append((v, delta_uv))
+        neighbors.setdefault(v, []).append((u, -delta_uv))
+
+    sims_with_links = 0
+    for sid, s in sims_dict.items():
+        has_link = False
+        m_id = s['motherId']
+        f_id = s['fatherId']
+        gp = s['grandparents']
+        if m_id:
+            add_link(m_id, sid, 1)
+            has_link = True
+        if f_id:
+            add_link(f_id, sid, 1)
+            has_link = True
+        # Grandparent links attach via mother/father (or placeholder if culled)
+        if gp.get('mothersMom') or gp.get('mothersDad'):
+            m_node = m_id or f"__vp_{sid}_m"
+            if not m_id:
+                add_link(m_node, sid, 1)
+            if gp.get('mothersMom'):
+                add_link(gp['mothersMom'], m_node, 1)
+                has_link = True
+            if gp.get('mothersDad'):
+                add_link(gp['mothersDad'], m_node, 1)
+                has_link = True
+        if gp.get('fathersMom') or gp.get('fathersDad'):
+            f_node = f_id or f"__vp_{sid}_f"
+            if not f_id:
+                add_link(f_node, sid, 1)
+            if gp.get('fathersMom'):
+                add_link(gp['fathersMom'], f_node, 1)
+                has_link = True
+            if gp.get('fathersDad'):
+                add_link(gp['fathersDad'], f_node, 1)
+                has_link = True
+
+        sp = s['spouseId']
+        if sp and sp != sid:
+            add_link(sid, sp, 0)
+            has_link = True
+        fi = s['fianceId']
+        if fi and fi != sid:
+            add_link(sid, fi, 0)
+            has_link = True
+
+        if has_link:
+            sims_with_links += 1
+
+    # Connected component BFS per seed
+    comp_cache = {}  # node_id -> (component_real_sids_list, gen_span)
+    for node_id in list(sims_dict.keys()):
+        if node_id in comp_cache:
+            continue
+        if node_id not in neighbors:
+            comp_cache[node_id] = ([node_id], 1)
+            continue
+        visited = {node_id: 0}
+        queue = [node_id]
+        qi = 0
+        while qi < len(queue) and len(visited) < 600:
+            cur = queue[qi]
+            qi += 1
+            cur_g = visited[cur]
+            for nxt, dg in neighbors.get(cur, ()):
+                if nxt not in visited:
+                    visited[nxt] = cur_g + dg
+                    queue.append(nxt)
+        real_nodes = [nid for nid in visited if not nid.startswith('__vp_') and nid in sims_dict]
+        gens = list(visited.values())
+        span = (max(gens) - min(gens) + 1) if gens else 1
+        info = (real_nodes, span)
+        for nid in real_nodes:
+            comp_cache[nid] = info
+
+    household_stats = {}
+    top_dynasties = []
+
+    for hh in (households or []):
+        hh_id = str(hh.get('householdId') or '')
+        if not hh_id:
+            continue
+        members = hh.get('members') or []
+        member_ids = [str(m.get('simId') or '') for m in members if m.get('simId')]
+        # Prefer human/occult members for dynasty generation calculation if household has any
+        human_member_ids = [
+            mid for mid in member_ids
+            if mid in sims_dict and sims_dict[mid].get('species', 'human') == 'human'
+        ]
+        eval_ids = human_member_ids or [mid for mid in member_ids if mid in sims_dict]
+
+        best_span = 1
+        union_clan = set()
+        has_partner_or_blood_in_hh = False
+        for mid in eval_ids:
+            real_nodes, span = comp_cache.get(mid, ([mid], 1))
+            if span > best_span:
+                best_span = span
+            union_clan.update(real_nodes)
+            if len(real_nodes) > 1:
+                has_partner_or_blood_in_hh = True
+
+        ext_relatives = sum(
+            1 for nid in union_clan
+            if sims_dict.get(nid, {}).get('householdId', '') != hh_id
+        )
+        clan_size = max(len(union_clan), len(member_ids))
+        has_tree = bool(best_span >= 2 or ext_relatives > 0 or has_partner_or_blood_in_hh)
+
+        household_stats[hh_id] = {
+            'generationsCount': best_span,
+            'clanSize': clan_size,
+            'externalRelativesCount': ext_relatives,
+            'hasTree': has_tree,
+        }
+
+        if best_span >= 2:
+            top_dynasties.append({
+                'householdId': hh_id,
+                'name': hh.get('name', 'Семья'),
+                'worldName': hh.get('worldName', ''),
+                'isPlayed': bool(hh.get('isPlayed') or hh.get('isActive')),
+                'isActive': bool(hh.get('isActive')),
+                'generationsCount': best_span,
+                'clanSize': clan_size,
+                'membersCount': len(members),
+            })
+
+    top_dynasties.sort(key=lambda d: (-d['generationsCount'], -d['clanSize'], d['name'].lower()))
+
+    return {
+        'sims': sims_dict,
+        'householdStats': household_stats,
+        'topDynasties': top_dynasties[:20],
+        'totalSims': len(sims_dict),
+        'simsWithLinks': sims_with_links,
+    }
+
+
+def get_save_genealogy_fast(save_path):
+    """Быстрое извлечение графа родословных сохранения без полного сканирования CC-модов и участков."""
+    if not save_path or not os.path.isfile(save_path):
+        return None
+    try:
+        pkg = open_package(save_path)
+        ed_list = pkg.by_type(TYPE_SAVE_DATA)
+        if not ed_list:
+            return {'sims': {}, 'householdStats': {}, 'topDynasties': [], 'totalSims': 0, 'simsWithLinks': 0}
+
+        fields = parse_protobuf_fields(pkg.read(ed_list[0]))
+        active_hh_id = None
+        f2_list = fields.get(2, [])
+        if f2_list:
+            f2_sub = parse_protobuf_fields(f2_list[0][1])
+            if 11 in f2_sub and f2_sub[11][0][0] == 'varint':
+                active_hh_id = f2_sub[11][0][1]
+
+        all_sims_by_id = {}
+        sims_by_household = {}
+
+        for _, sim_bytes in fields.get(6, []):
+            s_sub = parse_protobuf_fields(sim_bytes)
+            sim_id_raw = s_sub.get(1, [(None, None)])[0][1]
+            sim_id = int.from_bytes(sim_id_raw, 'little') if isinstance(sim_id_raw, (bytes, bytearray)) and len(sim_id_raw) == 8 else sim_id_raw
+            if sim_id is None:
+                continue
+
+            hh_id_raw = s_sub.get(4, [(None, None)])[0][1]
+            hh_id = int.from_bytes(hh_id_raw, 'little') if isinstance(hh_id_raw, (bytes, bytearray)) and len(hh_id_raw) == 8 else hh_id_raw
+            if hh_id is None:
+                hh_id_raw2 = s_sub.get(2, [(None, None)])[0][1]
+                hh_id = int.from_bytes(hh_id_raw2, 'little') if isinstance(hh_id_raw2, (bytes, bytearray)) and len(hh_id_raw2) == 8 else hh_id_raw2
+
+            first_name = decode_string_clean(s_sub.get(5, [(None, b'')])[0][1])
+            last_name = decode_string_clean(s_sub.get(6, [(None, b'')])[0][1])
+            full_name = f"{first_name} {last_name}".strip() or "Сим"
+
+            gender_raw = s_sub.get(7, [(None, 0)])[0][1]
+            gender_val = int.from_bytes(gender_raw, 'little') if isinstance(gender_raw, (bytes, bytearray)) else (gender_raw or 0)
+            gender_str = "female" if (gender_val & 0x2000) else "male"
+
+            age_raw = s_sub.get(8, [(None, 0)])[0][1]
+            age_val = int.from_bytes(age_raw, 'little') if isinstance(age_raw, (bytes, bytearray)) else (age_raw or 0)
+            age_str = "adult"
+            if age_val & 0x01: age_str = "baby"
+            elif age_val & 0x02: age_str = "toddler"
+            elif age_val & 0x04: age_str = "child"
+            elif age_val & 0x08: age_str = "teen"
+            elif age_val & 0x10: age_str = "young_adult"
+            elif age_val & 0x20: age_str = "adult"
+            elif age_val & 0x40: age_str = "elder"
+            elif age_val & 0x80: age_str = "infant"
+
+            sp_val = s_sub[60][0][1] if (60 in s_sub and s_sub[60][0][0] == 'varint') else 1
+            species_str = 'human'
+            if sp_val == 2: species_str = 'dog'
+            elif sp_val == 3: species_str = 'cat'
+            elif sp_val == 4: species_str = 'horse'
+            elif sp_val == 6: species_str = 'small_dog'
+
+            traits = set()
+            if 47 in s_sub:
+                try:
+                    f47 = parse_protobuf_fields(s_sub[47][0][1])
+                    if 20 in f47:
+                        r20 = f47[20][0][1]
+                        v20 = int.from_bytes(r20, 'little') if isinstance(r20, (bytes, bytearray)) else r20
+                        if v20:
+                            traits.add(v20)
+                    for _, b22 in f47.get(22, []):
+                        for _, b3 in parse_protobuf_fields(b22).get(3, []):
+                            for _, v1 in parse_protobuf_fields(b3).get(1, []):
+                                if isinstance(v1, int):
+                                    traits.add(v1)
+                except Exception:
+                    pass
+
+            occult_str = ''
+            if species_str == 'human':
+                if 153543 in traits or 153867 in traits or any(150000 <= t <= 155000 for t in traits):
+                    occult_str = 'vampire'
+                elif 289881 in traits or 276222 in traits or any(284000 <= t <= 290000 for t in traits):
+                    occult_str = 'werewolf'
+                elif 213061 in traits or any(213000 <= t <= 221000 for t in traits):
+                    occult_str = 'spellcaster'
+                elif 199043 in traits or 199044 in traits or any(199000 <= t <= 201000 for t in traits):
+                    occult_str = 'mermaid'
+                elif 102785 in traits or 102786 in traits:
+                    occult_str = 'alien'
+                elif 218438 in traits or 218439 in traits:
+                    occult_str = 'servo'
+                elif any(t in (102448, 168514, 182185) for t in traits):
+                    occult_str = 'ghost'
+
+            sim_type_str = occult_str if occult_str else species_str
+            gen_fields = _extract_sim_genealogy_fields(s_sub, sim_id)
+            hh_id_str = str(hh_id) if hh_id is not None else ''
+            sim_obj = {
+                'simId': str(sim_id),
+                'firstName': first_name,
+                'lastName': last_name,
+                'fullName': full_name,
+                'gender': gender_str,
+                'age': age_str,
+                'species': species_str,
+                'occult': occult_str,
+                'simType': sim_type_str,
+                'isGhost': (occult_str == 'ghost'),
+                'householdId': hh_id_str,
+                'householdName': '',
+                'casPartsCount': 0,
+                'motherId': gen_fields['motherId'],
+                'fatherId': gen_fields['fatherId'],
+                'grandparents': gen_fields['grandparents'],
+                'spouseId': gen_fields['spouseId'],
+                'fianceId': gen_fields['fianceId'],
+            }
+            all_sims_by_id[sim_id] = sim_obj
+            if hh_id is not None:
+                sims_by_household.setdefault(hh_id_str, []).append(sim_obj)
+
+        households = []
+        for _, h_bytes in fields.get(5, []):
+            h_sub = parse_protobuf_fields(h_bytes)
+            h_id_raw = h_sub.get(2, [(None, None)])[0][1]
+            h_id = int.from_bytes(h_id_raw, 'little') if isinstance(h_id_raw, (bytes, bytearray)) and len(h_id_raw) == 8 else h_id_raw
+            if h_id is None:
+                h_id_raw4 = h_sub.get(4, [(None, None)])[0][1]
+                h_id = int.from_bytes(h_id_raw4, 'little') if isinstance(h_id_raw4, (bytes, bytearray)) and len(h_id_raw4) == 8 else h_id_raw4
+
+            h_alt_raw = h_sub.get(4, [(None, None)])[0][1]
+            h_alt_id = int.from_bytes(h_alt_raw, 'little') if isinstance(h_alt_raw, (bytes, bytearray)) and len(h_alt_raw) == 8 else h_alt_raw
+            h_name_raw = h_sub.get(3, [(None, b'')])[0][1]
+            h_name = decode_string_clean(h_name_raw) if h_name_raw else 'Семья'
+            hh_id_str = str(h_id) if h_id is not None else ''
+
+            member_sim_ids = []
+            for _, f11_raw in h_sub.get(11, []):
+                f11_sub = parse_protobuf_fields(f11_raw)
+                for _, s_chunk in f11_sub.get(1, []):
+                    if isinstance(s_chunk, (bytes, bytearray)):
+                        for j in range(0, len(s_chunk), 8):
+                            if j + 8 <= len(s_chunk):
+                                sid_val = int.from_bytes(s_chunk[j:j+8], 'little')
+                                if sid_val not in member_sim_ids:
+                                    member_sim_ids.append(sid_val)
+            members = [all_sims_by_id[sid] for sid in member_sim_ids if sid in all_sims_by_id] if member_sim_ids else sims_by_household.get(hh_id_str, [])
+            is_active = bool(active_hh_id and (h_id == active_hh_id or h_alt_id == active_hh_id))
+            is_played_flag = bool(31 in h_sub and h_sub[31][0][0] == 'varint' and h_sub[31][0][1])
+            is_played = is_active or is_played_flag
+            funds = h_sub[5][0][1] if (5 in h_sub and h_sub[5][0][0] == 'varint') else 0
+            hh_desc = decode_string_clean(h_sub.get(18, [(None, b'')])[0][1])
+            if not members and not is_active and funds == 0 and not hh_desc:
+                continue
+            for m in members:
+                if not m.get('householdId'):
+                    m['householdId'] = hh_id_str
+                m['householdName'] = h_name
+            households.append({
+                'householdId': hh_id_str,
+                'name': h_name,
+                'isPlayed': is_played,
+                'isActive': is_active,
+                'worldName': '',
+                'members': members,
+            })
+
+        hh_id_to_name = {hh['householdId']: hh['name'] for hh in households}
+        for s_obj in all_sims_by_id.values():
+            hid = s_obj.get('householdId', '')
+            if hid in hh_id_to_name:
+                s_obj['householdName'] = hh_id_to_name[hid]
+
+        return _build_genealogy_payload(all_sims_by_id, households)
+    except Exception as e:
+        print(f"[saves] Error in get_save_genealogy_fast({save_path}): {e}")
+        return None
+
+
 def get_save_full_details(save_path, mods_dir=None, force=False):
     """
     Полный детальный анализ сохранения для модального окна:
@@ -685,6 +1126,12 @@ def get_save_full_details(save_path, mods_dir=None, force=False):
     if not force and mtime > 0:
         cached = cache_db.get_save_full_cache(save_path, mtime, file_size, current_mods_dir=mods_dir)
         if cached and 'usedCcStats' in cached:
+            if 'genealogy' not in cached:
+                try:
+                    cached['genealogy'] = get_save_genealogy_fast(save_path)
+                    cache_db.save_save_full_cache(save_path, mtime, file_size, cached, current_mods_dir=mods_dir)
+                except Exception as ge:
+                    print(f"[saves] Error backfilling genealogy for cached save: {ge}")
             _report_progress(100, 'done', 'Загрузка завершена')
             return cached
 
@@ -1050,6 +1497,7 @@ def get_save_full_details(save_path, mods_dir=None, force=False):
                         occult_str = 'ghost'
 
                 sim_type_str = occult_str if occult_str else species_str
+                gen_fields = _extract_sim_genealogy_fields(s_sub, sim_id)
 
                 sim_obj = {
                     'simId': str(sim_id) if sim_id is not None else '',
@@ -1061,7 +1509,15 @@ def get_save_full_details(save_path, mods_dir=None, force=False):
                     'species': species_str,
                     'occult': occult_str,
                     'simType': sim_type_str,
-                    'casPartsCount': len(sim_cas_parts)
+                    'isGhost': (occult_str == 'ghost'),
+                    'householdId': str(hh_id) if hh_id is not None else '',
+                    'householdName': '',
+                    'casPartsCount': len(sim_cas_parts),
+                    'motherId': gen_fields['motherId'],
+                    'fatherId': gen_fields['fatherId'],
+                    'grandparents': gen_fields['grandparents'],
+                    'spouseId': gen_fields['spouseId'],
+                    'fianceId': gen_fields['fianceId'],
                 }
 
                 sim_summary = {
@@ -1166,13 +1622,26 @@ def get_save_full_details(save_path, mods_dir=None, force=False):
                     'members': members
                 })
 
-            # Update household names in part_to_sims
+            # Update household names in part_to_sims and all_sims_by_id
             hh_id_to_name = {hh['householdId']: hh['name'] for hh in households}
+            for hh in households:
+                hid = hh.get('householdId', '')
+                hnm = hh.get('name', '')
+                for m in hh.get('members', []):
+                    if not m.get('householdId'):
+                        m['householdId'] = hid
+                    m['householdName'] = hnm
+            for s_obj in all_sims_by_id.values():
+                hid = s_obj.get('householdId', '')
+                if hid in hh_id_to_name:
+                    s_obj['householdName'] = hh_id_to_name[hid]
             for sim_list in part_to_sims.values():
                 for s_info in sim_list:
                     hid = s_info.get('householdId', '')
                     if hid in hh_id_to_name:
                         s_info['householdName'] = hh_id_to_name[hid]
+
+            genealogy_payload = _build_genealogy_payload(all_sims_by_id, households)
 
             _report_progress(65, 'parsing_households', f'Чтение семей (семей: {len(households)})...')
             # Lot Data (Type 0x00000006): Extract placed Build/Buy CC object instances
@@ -1422,6 +1891,7 @@ def get_save_full_details(save_path, mods_dir=None, force=False):
             'buildbuy': len(bb_mods),
             'duplicates': sum(1 for item in used_cc_list if item.get('isDuplicate'))
         },
+        'genealogy': genealogy_payload if 'genealogy_payload' in locals() else {'sims': {}, 'householdStats': {}, 'topDynasties': [], 'totalSims': 0, 'simsWithLinks': 0},
         'thumbUrl': f"/api/saves/thumbnail?slot={slot_base_name}&v=4&t={int(mtime)}"
     }
 

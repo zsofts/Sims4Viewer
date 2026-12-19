@@ -93,15 +93,28 @@ def parse_and_save_mesh_worker(data, part_index, lod_index, all_meshes_len, cach
         json_bytes += b' ' * padding
         json_len = len(json_bytes)
         
+        positions = merged.positions
+        v_count = len(positions) // 3
+        normals = merged.normals
+        if len(normals) < v_count * 3:
+            normals = list(normals) + [0.0, 1.0, 0.0] * (v_count - len(normals) // 3)
+        elif len(normals) > v_count * 3:
+            normals = normals[:v_count * 3]
+        uvs = merged.uvs
+        if len(uvs) < v_count * 2:
+            uvs = list(uvs) + [0.0, 0.0] * (v_count - len(uvs) // 2)
+        elif len(uvs) > v_count * 2:
+            uvs = uvs[:v_count * 2]
+
         os.makedirs(os.path.dirname(cache_file), exist_ok=True)
         tmp = cache_file + '.' + uuid.uuid4().hex
         with open(tmp, 'wb') as f:
             f.write(b'ZSM1')
             f.write(struct.pack('<I', json_len))
             f.write(json_bytes)
-            f.write(array.array('f', merged.positions).tobytes())
-            f.write(array.array('f', merged.normals).tobytes())
-            f.write(array.array('f', merged.uvs).tobytes())
+            f.write(array.array('f', positions).tobytes())
+            f.write(array.array('f', normals).tobytes())
+            f.write(array.array('f', uvs).tobytes())
             f.write(array.array('I', merged.indices).tobytes())
             
         os.replace(tmp, cache_file)

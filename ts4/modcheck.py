@@ -3315,11 +3315,8 @@ def delete_mod_file(mods_dir: str, rel_path: str, backup_dir: Optional[str] = No
                 print(f"[ModCheck] Backup error for {rel_path}: {bke}")
                 return {'success': False, 'error': f'Ошибка создания резервной копии: {bke}'}
 
-        try:
-            os.chmod(full_path, stat.S_IWRITE)
-        except Exception:
-            pass
-        os.remove(full_path)
+        from ts4.recycle import move_to_recycle_bin
+        move_to_recycle_bin(full_path)
         with STATE.lock:
             if prune_state:
                 _prune_issues_for_file_locked(mods_dir, norm_rel)
@@ -3329,7 +3326,7 @@ def delete_mod_file(mods_dir: str, rel_path: str, backup_dir: Optional[str] = No
                 _recompute_stats_locked()
             if save_snapshot:
                 _save_scan_snapshot_locked()
-        return {'success': True, 'backed_up': backed_up}
+        return {'success': True, 'backed_up': backed_up, 'recycled': True}
     except Exception as e:
         return {'success': False, 'error': str(e)}
 
@@ -3581,3 +3578,23 @@ def check_backup_disk_space(mods_dir: str, backup_dir: str, items: List[Dict[str
         'files_count': files_count,
         'has_merged_backup': has_merged_backup,
     }
+
+
+def get_missing_texture_sets() -> Tuple[Set[str], Set[str]]:
+    """
+    Возвращает (standalone_files_lower, submod_keys_lower) для модов,
+    у которых Диагностика нашла отсутствующие Diffuse-текстуры.
+    """
+    if not STATE.has_past_scan and not STATE.running:
+        STATE.load_cached_scan()
+    files_lower: Set[str] = set()
+    submods_lower: Set[str] = set()
+    for mid in list(getattr(STATE, '_tex_mods', ()) or ()):
+        if not mid:
+            continue
+        norm = str(mid).replace('\\', '/').strip().lower()
+        if ':::' in norm:
+            submods_lower.add(norm)
+        else:
+            files_lower.add(norm)
+    return files_lower, submods_lower

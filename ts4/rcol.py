@@ -742,9 +742,22 @@ def merge_geoms(geoms):
 
     for g in geoms:
         base = len(out.positions) // 3
+        v_len = len(g.positions) // 3
         out.positions.extend(g.positions)
-        out.normals.extend(g.normals)
-        out.uvs.extend(g.uvs)
+        if len(g.normals) == v_len * 3:
+            out.normals.extend(g.normals)
+        elif len(g.normals) < v_len * 3:
+            out.normals.extend(g.normals)
+            out.normals.extend([0.0, 1.0, 0.0] * (v_len - len(g.normals) // 3))
+        else:
+            out.normals.extend(g.normals[:v_len * 3])
+        if len(g.uvs) == v_len * 2:
+            out.uvs.extend(g.uvs)
+        elif len(g.uvs) < v_len * 2:
+            out.uvs.extend(g.uvs)
+            out.uvs.extend([0.0, 0.0] * (v_len - len(g.uvs) // 2))
+        else:
+            out.uvs.extend(g.uvs[:v_len * 2])
         if has_uv2 and hasattr(g, 'uv2s') and g.uv2s:
             out.uv2s.extend(g.uv2s)
         if hasattr(g, 'vertex_ids') and g.vertex_ids:
@@ -1026,6 +1039,62 @@ def extract_best_materials(pkg, meshes_to_check, target_mesh=None):
     return best_swatches_list, best_swatches_dict
 
 
+_UV_SCALES_HASH = 0x420520E9  # FNV-1 32-bit of 'UVScales'
+_DEFAULT_UV_SCALE = 1.0 / 32767.0
+
+
+def _read_matd_uv_scales(chunk):
+    """Extracts (scaleU, scaleV) from a MATD chunk's MTRL UVScales parameter if present."""
+    if chunk is None or chunk.tag != b'MATD':
+        return None
+    cd = chunk.data
+    m_off = cd.find(b'MTRL')
+    if m_off < 0 or len(cd) < m_off + 16:
+        return None
+    try:
+        _, _, count = struct.unpack_from('<III', cd, m_off + 4)
+        for i in range(count):
+            eb = m_off + 16 + i * 16
+            if eb + 16 > len(cd):
+                break
+            nh, _dt, cnt, off = struct.unpack_from('<IIII', cd, eb)
+            if nh == _UV_SCALES_HASH and cnt >= 2:
+                vb = m_off + off
+                if vb + 8 <= len(cd):
+                    sx, sy = struct.unpack_from('<ff', cd, vb)
+                    if 0.0 < sx < 1.0 and 0.0 < sy < 1.0:
+                        return (sx, sy)
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_submesh_uv_scales(chunks, modl_chunk_idx, mat_rel):
+    """Resolves per-submesh (scaleU, scaleV) from MATD or MTST (default state 0 first)."""
+    target_idx = modl_chunk_idx + mat_rel
+    if 0 <= target_idx < len(chunks):
+        mc = chunks[target_idx]
+        if mc.tag == b'MATD':
+            res = _read_matd_uv_scales(mc)
+            if res:
+                return res
+        elif mc.tag == b'MTST':
+            mtst = parse_mtst(mc.data)
+            if mtst:
+                idx_list = mtst.get(0) or next(iter(mtst.values()), [])
+                for ci in idx_list:
+                    rel_ci = modl_chunk_idx + ci
+                    if 0 <= rel_ci < len(chunks):
+                        res = _read_matd_uv_scales(chunks[rel_ci])
+                        if res:
+                            return res
+                    if 0 <= ci < len(chunks):
+                        res = _read_matd_uv_scales(chunks[ci])
+                        if res:
+                            return res
+    return (_DEFAULT_UV_SCALE, _DEFAULT_UV_SCALE)
+
+
 def parse_modl_mesh(data):
     """MODL (RCOL) -> Geom."""
     chunks = parse_rcol(data)
@@ -1210,12 +1279,13 @@ def parse_modl_mesh(data):
                     if uv_attr is not None:
                         dtype, offset_attr = uv_attr
                         if dtype == 6:
+                            uv_scale_u, uv_scale_v = _resolve_submesh_uv_scales(chunks, modl_chunk_idx, mat_rel)
                             mv_h = vbuf_mv.cast('h')
                             stride_h = stride // 2
                             off_h = offset_attr // 2
                             U = mv_h[off_h :: stride_h]
                             V = mv_h[off_h + 1 :: stride_h]
-                            out.uvs.extend(itertools.chain.from_iterable(zip((u/32767.0 for u in U), (1.0 - v/32767.0 for v in V))))
+                            out.uvs.extend(itertools.chain.from_iterable(zip((u * uv_scale_u for u in U), (1.0 - v * uv_scale_v for v in V))))
                         elif dtype == 0 or dtype == 1:
                             mv_f = vbuf_mv.cast('f')
                             stride_f = stride // 4
@@ -1223,6 +1293,18 @@ def parse_modl_mesh(data):
                             U = mv_f[off_f :: stride_f]
                             V = mv_f[off_f + 1 :: stride_f]
                             out.uvs.extend(itertools.chain.from_iterable(zip(U, (1.0 - v for v in V))))
+
+                    # Keep normals and UVs strictly aligned with positions even if a submesh lacks them
+                    # (e.g. dropshadow/occluder quads with uv_attr=None or unsupported dtype).
+                    total_v = len(out.positions) // 3
+                    if len(out.normals) < total_v * 3:
+                        out.normals.extend([0.0, 1.0, 0.0] * (total_v - len(out.normals) // 3))
+                    elif len(out.normals) > total_v * 3:
+                        del out.normals[total_v * 3:]
+                    if len(out.uvs) < total_v * 2:
+                        out.uvs.extend([0.0, 0.0] * (total_v - len(out.uvs) // 2))
+                    elif len(out.uvs) > total_v * 2:
+                        del out.uvs[total_v * 2:]
                         
                 ibuf_data = ibuf_c.data
                 decoded_indices = []
@@ -1266,7 +1348,8 @@ def parse_modl_mesh(data):
                                 i2 = indices_slice[k+1] + base_idx
                                 i3 = indices_slice[k+2] + base_idx
                                 if i1 < max_idx and i2 < max_idx and i3 < max_idx:
-                                    shifted_indices.extend([i1, i3, i2])
+                                    # Keep Sims 4 CCW winding so FrontSide faces outward (matches stored normals).
+                                    shifted_indices.extend([i1, i2, i3])
                         
                         group_start = len(out.indices)
                         out.indices.extend(shifted_indices)

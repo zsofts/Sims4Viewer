@@ -266,15 +266,55 @@ def _mesh_cache_name(pkg_path, cache_key):
     except OSError:
         mtime = 0
     norm_p = os.path.normcase(os.path.abspath(pkg_path)) if pkg_path else ''
-    raw = 'v9|%s|%s|%s' % (norm_p, mtime, repr(cache_key))
+    cache_ver = 'v11' if (isinstance(cache_key, tuple) and cache_key and cache_key[0] == 'object') else 'v9'
+    raw = '%s|%s|%s|%s' % (cache_ver, norm_p, mtime, repr(cache_key))
     return hashlib.md5(raw.encode('utf-8')).hexdigest()[:24] + '.zsm'
+
+
+def _is_zsm_valid(cache_file):
+    """Returns True if cache_file is a complete, non-truncated ZSM1 binary mesh."""
+    if not cache_file or not os.path.isfile(cache_file):
+        return False
+    try:
+        import struct, json
+        file_size = os.path.getsize(cache_file)
+        if file_size < 12:
+            return False
+        with open(cache_file, 'rb') as f:
+            if f.read(4) != b'ZSM1':
+                return False
+            json_len = struct.unpack('<I', f.read(4))[0]
+            if 8 + json_len > file_size:
+                return False
+            header = json.loads(f.read(json_len).decode('utf-8'))
+        vc = int(header.get('vertexCount') or 0)
+        fc = int(header.get('faceCount') or 0)
+        if vc < 0 or fc < 0:
+            return False
+        expected = 8 + json_len + vc * 32 + fc * 12
+        if header.get('hasUv2'):
+            expected += vc * 8
+        if header.get('hasSkinning'):
+            expected += vc * 24
+        return file_size >= expected
+    except Exception:
+        return False
 
 
 def _write_zsm_file(cache_file, header, positions, normals, uvs, indices, skin_indices=None, skin_weights=None, uv2s=None):
     """Writes a ZSM1 binary mesh cache file atomically."""
     import uuid, json, struct, array
-    has_skin = bool(skin_indices and skin_weights and len(skin_indices) == (len(positions) // 3) * 4)
-    has_uv2 = bool(uv2s and len(uv2s) == (len(positions) // 3) * 2)
+    v_count = len(positions) // 3
+    if len(normals) < v_count * 3:
+        normals = list(normals) + [0.0, 1.0, 0.0] * (v_count - len(normals) // 3)
+    elif len(normals) > v_count * 3:
+        normals = normals[:v_count * 3]
+    if len(uvs) < v_count * 2:
+        uvs = list(uvs) + [0.0, 0.0] * (v_count - len(uvs) // 2)
+    elif len(uvs) > v_count * 2:
+        uvs = uvs[:v_count * 2]
+    has_skin = bool(skin_indices and skin_weights and len(skin_indices) == v_count * 4)
+    has_uv2 = bool(uv2s and len(uv2s) == v_count * 2)
     header['hasSkinning'] = has_skin
     header['hasUv2'] = has_uv2
 
@@ -498,6 +538,7 @@ def wait_in_flight_decode(name, timeout=2.5):
 
 
 _NEGATIVE_TEXTURES = set()
+_BLANK_TRANSPARENT_TEXTURES = set()
 _MAX_NEGATIVE_TEXTURES = 20000
 
 
@@ -537,11 +578,19 @@ def is_negative_texture(file_name):
     return bool(file_name and file_name in _NEGATIVE_TEXTURES)
 
 
-def _remember_negative_texture(name):
+def is_blank_transparent_texture(file_name):
+    """True, если текстура существует, успешно декодировалась и намеренно полностью прозрачна."""
+    return bool(file_name and file_name in _BLANK_TRANSPARENT_TEXTURES)
+
+
+def _remember_negative_texture(name, blank_transparent=False):
     """Запоминает, что карта пустая/нераспознаваемая, чтобы не декодировать её заново."""
     if len(_NEGATIVE_TEXTURES) >= _MAX_NEGATIVE_TEXTURES:
         _NEGATIVE_TEXTURES.clear()
+        _BLANK_TRANSPARENT_TEXTURES.clear()
     _NEGATIVE_TEXTURES.add(name)
+    if blank_transparent:
+        _BLANK_TRANSPARENT_TEXTURES.add(name)
 
 
 def texture_png(pkg, key, role='DiffuseMap', max_dim=None, fast_3d=False):
@@ -644,8 +693,8 @@ def texture_png(pkg, key, role='DiffuseMap', max_dim=None, fast_3d=False):
             img = img.copy()
             img.thumbnail((md, md), Image.BILINEAR)
         if _is_blank(img, role):
-            # Пустая карта
-            _remember_negative_texture(name)
+            # Пустая карта (намеренно 100% прозрачная, но валидная)
+            _remember_negative_texture(name, blank_transparent=True)
             return None
         if role in ('DiffuseMap', 'ShadowMap'):
             img = _clear_transparent_color(img)
@@ -1375,9 +1424,21 @@ class PartInfo(object):
             return
         fallback = self._fallback_materials_from_geom(pkg)
         for role, key in fallback.items():
-            if role in ('NormalMap', 'SpecularMap'):
+            if role == 'NormalMap':
                 # CasPart NormalMap часто битые, берем GEOM как приоритет
                 self.textures[role] = key
+            elif role == 'SpecularMap':
+                # Авторская SpecularMap из CasPart (обычно RLES) приоритетнее:
+                # в GEOM часто остается ссылка на базовую текстуру клонированного EA-предмета.
+                cur = self.textures.get(role)
+                cur_ok = False
+                if cur is not None and getattr(cur, 'instance', 0) != 0:
+                    try:
+                        cur_ok = locate_resource(pkg, cur)[0] is not None
+                    except Exception:
+                        cur_ok = False
+                if not cur_ok:
+                    self.textures[role] = key
             elif role not in self.textures or not self.textures[role] or self.textures[role].instance == 0:
                 self.textures[role] = key
         if 'SpecularMap' in self.textures and self.textures['SpecularMap'] and self.textures['SpecularMap'].instance != 0:
@@ -1551,10 +1612,22 @@ class ObjectPartInfo(object):
         swatch = None
         if self.variant_hash is not None and self.variant_hash in swatches_dict:
             swatch = swatches_dict[self.variant_hash]
-        elif 0 in swatches_dict:
-            swatch = swatches_dict[0]
-        elif swatches_list:
-            swatch = swatches_list[0]
+        elif self.fallback_texture is not None and swatches_dict:
+            # No variant_hash (e.g. merged sub-object without COBJ/OBJD in manifest):
+            # match the exact MTST swatch referencing this part's in-package texture
+            # before falling back to state 0 (often a leftover base-game EA texture).
+            fb_inst = getattr(self.fallback_texture, 'instance', None)
+            if fb_inst:
+                for _vh, _sw in swatches_dict.items():
+                    _sms = _sw if isinstance(_sw, list) else [_sw]
+                    if any(isinstance(_sm, dict) and _sm.get('DiffuseMap') == fb_inst for _sm in _sms):
+                        swatch = _sw
+                        break
+        if swatch is None:
+            if 0 in swatches_dict:
+                swatch = swatches_dict[0]
+            elif swatches_list:
+                swatch = swatches_list[0]
             
         if swatch:
             self._populate_textures_from_swatch(swatch)
@@ -3384,7 +3457,7 @@ class PackageInfo(object):
                 g = generate_buildmode_mesh(part.build_mode_type)
                 cache_key = ('build_mode', part.build_mode_type, lod)
                 cache_file = os.path.join(MESH_CACHE_DIR, _mesh_cache_name(self.pkg.path, cache_key))
-                if os.path.exists(cache_file):
+                if _is_zsm_valid(cache_file):
                     return cache_file
                     
                 sub_count = len(g.groups) if hasattr(g, 'groups') and g.groups else 1
@@ -3436,7 +3509,7 @@ class PackageInfo(object):
                     return res
 
                 cache_file = os.path.join(MESH_CACHE_DIR, _mesh_cache_name(self.pkg.path, cache_key))
-                if os.path.exists(cache_file):
+                if _is_zsm_valid(cache_file):
                     return cache_file
 
                 data = self.pkg.read(m_entry)
@@ -3492,7 +3565,7 @@ class PackageInfo(object):
         part_cm = int(getattr(cp, 'composition_method', 0) or 0)
         cache_key = ('cas', keys_tuple, part_bt, part_cm)
         cache_file = os.path.join(MESH_CACHE_DIR, _mesh_cache_name(self.pkg.path, cache_key))
-        if os.path.exists(cache_file):
+        if _is_zsm_valid(cache_file):
             return cache_file
 
         entries = []
@@ -4211,4 +4284,57 @@ def _quick_summary_from_pkg(pkg, path, rel_path, size, mtime, is_disabled, cache
     SUMMARY_CACHE[cache_key] = res
     cache_db.set_cached_summary(rel_path, path, mtime, size, res)
     return res
+
+
+def check_package_missing_texture(full_path: str) -> bool:
+    """
+    Быстрая проверка одиночного CAS .package на отсутствующую Diffuse-текстуру
+    (учитывая исключение для светящихся модов с валидной EmissionMap).
+    """
+    if not full_path or not os.path.isfile(full_path):
+        return False
+    pkg = open_package(full_path)
+    if pkg is None:
+        return False
+    counts = pkg.type_counts()
+    if counts.get(enums.T_CASP, 0) <= 0:
+        return False
+    if counts.get(0x7FB6AD8A, 0) > 0:
+        return False
+
+    casp_entries = list(pkg.by_type(enums.T_CASP))
+    if not casp_entries:
+        return False
+
+    sample = list(casp_entries[:6])
+    n = len(casp_entries)
+    if n > 6:
+        for extra_idx in (n // 2, n - 1):
+            ent = casp_entries[extra_idx]
+            if ent not in sample:
+                sample.append(ent)
+
+    try:
+        with pkg.open_stream():
+            for ent in sample:
+                try:
+                    part = casp.parse(pkg.read(ent))
+                except Exception:
+                    continue
+                if not part:
+                    continue
+                texs = part.texture_keys()
+                em_k = texs.get('EmissionMap')
+                if em_k and getattr(em_k, 'instance', 0) != 0 and locate_resource(pkg, em_k)[0] is not None:
+                    continue
+                diff_k = texs.get('DiffuseMap')
+                if diff_k and getattr(diff_k, 'instance', 0) != 0:
+                    if locate_resource(pkg, diff_k)[0] is None:
+                        return True
+                elif part.has_mesh:
+                    return True
+    except Exception:
+        return False
+    return False
+
 

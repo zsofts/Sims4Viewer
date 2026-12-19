@@ -2966,43 +2966,10 @@ def delete_loading_screen_to_trash(pkg_path: str) -> bool:
     abs_path = os.path.abspath(pkg_path)
     invalidate_cache(abs_path)
 
-    if os.name == 'nt':
-        try:
-            from ctypes import wintypes
-
-            class SHFILEOPSTRUCTW(ctypes.Structure):
-                _fields_ = [
-                    ('hwnd', wintypes.HWND),
-                    ('wFunc', wintypes.UINT),
-                    ('pFrom', wintypes.LPCWSTR),
-                    ('pTo', wintypes.LPCWSTR),
-                    ('fFlags', ctypes.c_uint16),
-                    ('fAnyOperationsAborted', wintypes.BOOL),
-                    ('hNameMappings', wintypes.LPVOID),
-                    ('lpszProgressTitle', wintypes.LPCWSTR),
-                ]
-
-            FO_DELETE = 3
-            FOF_SILENT = 0x0004
-            FOF_NOCONFIRMATION = 0x0010
-            FOF_ALLOWUNDO = 0x0040
-            FOF_NOERRORUI = 0x0400
-
-            op = SHFILEOPSTRUCTW()
-            op.hwnd = None
-            op.wFunc = FO_DELETE
-            op.pFrom = abs_path + '\0\0'
-            op.pTo = None
-            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
-            op.fAnyOperationsAborted = False
-            op.hNameMappings = None
-            op.lpszProgressTitle = None
-            res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
-            if res == 0 and not os.path.exists(abs_path):
-                return True
-        except Exception:
-            pass
-
-    if os.path.isfile(abs_path):
-        os.remove(abs_path)
-    return not os.path.exists(abs_path)
+    try:
+        from ts4.recycle import move_to_recycle_bin
+        return bool(move_to_recycle_bin(abs_path, fallback_unlink=True))
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return not os.path.exists(abs_path)

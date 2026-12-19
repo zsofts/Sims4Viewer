@@ -2038,6 +2038,42 @@ def query_catalog_items(
         lim = max(1, min(500, int(limit)))
         sliced = matched[off:off + lim]
 
+    # Прикрепляем флаг отсутствующей текстуры (из SQLite-кэша и результатов Диагностики)
+    try:
+        from . import modcheck
+        mc_files, mc_submods = modcheck.get_missing_texture_sets()
+        mt_entries = []
+        for it in sliced:
+            if not it.get('isMerged'):
+                rp = (it.get('relPath') or '').strip()
+                if rp:
+                    mt_entries.append((rp, float(it.get('mtime') or 0.0), int(it.get('size') or 0)))
+        cached_mt = cache_db.get_missing_tex_cache_batch(mt_entries) if mt_entries else {}
+
+        enriched_sliced = []
+        for it in sliced:
+            rp_norm = (it.get('relPath') or '').replace('\\', '/').strip().lower()
+            is_missing = None
+            if it.get('isMerged'):
+                sub_name = (it.get('subName') or '').strip().lower()
+                if sub_name and f"{rp_norm}:::{sub_name}" in mc_submods:
+                    is_missing = True
+            else:
+                if rp_norm in mc_files:
+                    is_missing = True
+                elif rp_norm in cached_mt:
+                    is_missing = bool(cached_mt[rp_norm])
+
+            if is_missing is not None:
+                copy_it = dict(it)
+                copy_it['hasMissingTexture'] = is_missing
+                enriched_sliced.append(copy_it)
+            else:
+                enriched_sliced.append(it)
+        sliced = enriched_sliced
+    except Exception:
+        pass
+
     return {
         'success': True,
         'items': sliced,

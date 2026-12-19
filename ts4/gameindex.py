@@ -17,12 +17,18 @@ import numpy as np
 from . import enums
 from .dbpf import ResourceKey, decompress, open_package
 from ts4.paths import CACHE_ROOT as CACHE_DIR
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 INDEX_NAMES = ('game', 'mods', 'mods_default')
 
-# Индексируем только то, что нужно для предпросмотра CAS и проверки зависимостей.
+# Индексируем то, что нужно для предпросмотра CAS, проверки зависимостей и поиска дефолтных замен.
 WANTED_TYPES = frozenset(
-    (enums.T_GEOM, enums.T_MODL, enums.T_MLOD, enums.T_RMAP, enums.T_CASP, enums.T_DEFORMER_MAP)
+    (
+        enums.T_GEOM, enums.T_MODL, enums.T_MLOD, enums.T_RMAP, enums.T_CASP, enums.T_DEFORMER_MAP,
+        enums.T_TONE, enums.T_SIM_MODIFIER, enums.T_CAS_PRESET, enums.T_BLEND_GEOMETRY, enums.T_SCULPT,
+        enums.T_OBJD, enums.T_COBJ, enums.T_CWAL, enums.T_CFLR,
+        0x545AC67A,  # SimData
+        0x62ECC59A,  # Scaleform GFX (Loading screen / UI)
+    )
     + tuple(enums.TEXTURE_TYPES)
     + tuple(enums.THUMBNAIL_TYPES)
 )
@@ -198,7 +204,7 @@ def ensure_indexed_async(root_dir, name='mods'):
 class ResourceIndex(object):
     """Загруженный индекс: поиск ресурса по ключу и чтение его байтов."""
 
-    __slots__ = ('name', 'root_dir', 'packages', 'table', '_type_ranges')
+    __slots__ = ('name', 'root_dir', 'packages', 'table', '_type_ranges', '_tgi_lookup', '_tgi_lock')
 
     def __init__(self, name, root_dir, packages, table):
         self.name = name
@@ -206,9 +212,32 @@ class ResourceIndex(object):
         self.packages = packages
         self.table = table
         self._type_ranges = {}
+        self._tgi_lookup = None
+        self._tgi_lock = threading.Lock()
 
     def __len__(self):
         return int(len(self.table))
+
+    def get_tgi_lookup(self):
+        """Кэшированный словарь {(type, group, instance): (pkg_idx, memsize)} без миниатюр."""
+        if self._tgi_lookup is not None:
+            return self._tgi_lookup
+        with self._tgi_lock:
+            if self._tgi_lookup is not None:
+                return self._tgi_lookup
+            tbl = self.table
+            if tbl is None or len(tbl) == 0:
+                self._tgi_lookup = {}
+                return self._tgi_lookup
+            thumb_arr = np.array(list(enums.THUMBNAIL_TYPES), dtype=np.uint32)
+            mask = ~np.isin(tbl['type'], thumb_arr)
+            sub = tbl[mask]
+            lookup = dict(zip(
+                zip(sub['type'].tolist(), sub['group'].tolist(), sub['instance'].tolist()),
+                zip(sub['pkg'].tolist(), sub['memsize'].tolist())
+            ))
+            self._tgi_lookup = lookup
+            return self._tgi_lookup
 
     def _range_for_type(self, rtype):
         """Границы блока записей одного типа (таблица отсортирована по type)."""
