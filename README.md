@@ -296,6 +296,37 @@
 
     <img width="1082" height="738" alt="31" src="https://github.com/user-attachments/assets/6fc7be52-672f-4634-9dfe-57e52f36488d" /><img width="1165" height="934" alt="30" src="https://github.com/user-attachments/assets/2ddef9eb-8d78-4fd9-8df9-b40412fed0c7" />
 
+20. 🏠 MAIN MENU MANAGER & CUSTOM CREATOR
+
+    • Library & Auto-Rotation: dedicated background library outside Mods, 1-click swapping, Favorites, Random pick, auto-rotation after exiting The Sims 4, and creating directly from any Media Gallery screenshot.
+
+    • Standalone Builds: generates .package files straight from vanilla UI.package with no external base mod needed, supports 16:9 & 21:9 UltraWide, and hides news, ads, and banners.
+
+    • Visual Layout Editor: customize position, scale, text colors, and styling for menu buttons, top tabs, household showcase, profile name, game version, and The Sims 4 logo, plus reopen and edit previously created screens via right-click.
+
+    <img width="1167" height="688" alt="34" src="https://github.com/user-attachments/assets/e096b1a1-09be-4f50-9a28-9fb34f9ae6ad" />
+
+
+21. 🔁 DEFAULT REPLACEMENTS & OVERRIDES FINDER
+
+    • Resource & Filename Detection: scans Mods (including subfolders and Merge packs) for files overriding body/feet, skin, eyes, eyelashes, eyebrows, teeth, and other vanilla game resources, plus a filename filter for Override, DEFAULT, and Replacement.
+
+    • Custom Overrides Folder & Sorting: specify your curated Overrides folder to separate intended replacements from stray files 'Outside your folder'; a folder dropdown lists every directory containing matches for quick cleanup.
+
+    • Conflicts & Safety: highlights load-order priority on conflicts, opens the mod or exact Merge-pack submod via right-click, lists all affected submods when disabling a Merge-pack item, warns when deleting from your Overrides folder, and moves standalone .package files to the Recycle Bin.
+
+    <img width="1805" height="917" alt="33" src="https://github.com/user-attachments/assets/593fa331-2100-433c-bf88-dfebb49d6c8e" />
+
+
+22. 🌳 INTERACTIVE FAMILY TREE (SAVES)
+
+    • Interactive Lineage: dedicated tab listing every household in a save file with a zoomable, pannable relationship tree and linked Sim profiles.
+
+    • Sim Portraits: automatic portrait caching, priority manual portrait selection/replacement, 4× hover magnification (in both the tree and Sim profile), and click-to-enlarge portrait viewing.
+
+    <img width="1804" height="933" alt="32" src="https://github.com/user-attachments/assets/2aabe540-5e2e-4515-85ad-afc65b8fd919" />
+
+  
 💡Standalone Operation: The Sims 4 is not required to view standalone .package files, but needed for live Mods folder integration.
 
 -----
