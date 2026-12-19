@@ -12,6 +12,38 @@ const rootDir = path.resolve(__dirname, '..');
 const pkgPath = path.join(rootDir, 'package.json');
 const versionInfoPath = path.join(rootDir, 'file_version_info.txt');
 
+// 0. Preflight integrity check for critical frontend assets (prevents empty or truncated builds)
+const criticalAssets = [
+  { rel: 'public/index.html', minSize: 1024, mustEndWith: '</html>' },
+  { rel: 'public/style.css', minSize: 1024 },
+  { rel: 'public/i18n.js', minSize: 1024 },
+  { rel: 'public/app.js', minSize: 1024 },
+  { rel: 'public/lazy_loader.js', minSize: 1024 },
+  { rel: 'public/game_catalog.js', minSize: 1024 }
+];
+for (const asset of criticalAssets) {
+  const fullPath = path.join(rootDir, asset.rel);
+  if (!fs.existsSync(fullPath)) {
+    console.error(`[build-server] ERROR: Missing critical asset: ${asset.rel}`);
+    process.exit(1);
+  }
+  const stat = fs.statSync(fullPath);
+  if (!stat.isFile() || stat.size < asset.minSize) {
+    console.error(`[build-server] ERROR: Critical asset is empty or too small (${stat.size} bytes): ${asset.rel}`);
+    process.exit(1);
+  }
+  const content = fs.readFileSync(fullPath, 'utf8');
+  if (content.includes('truncated for diff preview')) {
+    console.error(`[build-server] ERROR: Corrupted diff-preview truncation marker detected in ${asset.rel}`);
+    process.exit(1);
+  }
+  if (asset.mustEndWith && !content.toLowerCase().includes(asset.mustEndWith)) {
+    console.error(`[build-server] ERROR: ${asset.rel} is missing expected closing tag ${asset.mustEndWith}`);
+    process.exit(1);
+  }
+}
+console.log('[build-server] Frontend asset integrity check passed.');
+
 // 1. Terminate any running instances of the server to avoid locked file errors
 console.log('[build-server] Checking and terminating running backend processes...');
 try {
