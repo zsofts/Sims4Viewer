@@ -1,6 +1,6 @@
 {
   "name": "zs_sims4_viewer",
-  "version": "1.755.0",
+  "version": "1.815.0",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

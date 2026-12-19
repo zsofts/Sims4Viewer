@@ -54,7 +54,7 @@ THUMBNAIL_SEMAPHORE = threading.Semaphore(2)
 import queue
 from flask import Flask, jsonify, request, send_file, send_from_directory, Response, make_response, stream_with_context
 
-from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, game_status, media, blender_export, ww_anatomy, loading_screens, game_catalog
+from ts4 import enums, gameindex, modinfo, deformers, cache_db, indexer, stbl, tray, pose_editor, saves, modcheck, game_config, polyscan, overrides, game_status, media, blender_export, ww_anatomy, loading_screens, main_menu, game_catalog, sim_portraits
 from ts4.worker import detect_image_mime, detect_image_file_mime, find_existing_thumb_cache
 
 def _get_media_dirs():
@@ -119,9 +119,11 @@ def ensure_critical_public_files():
                     needs_restore = True
                 elif name == 'app.js' and ('initLoadingScreenManager' not in txt or len(txt) < 500000):
                     needs_restore = True
-            except Exception:
-                needs_restore = True
+            except Exception as read_err:
+                print(f"[ensure_critical_public_files] Skipping {name} due to read error: {read_err}")
+                continue
             if needs_restore:
+                print(f"[ensure_critical_public_files] Restoring corrupted/truncated {name} from {name}.bak (size={os.path.getsize(target)})")
                 shutil.copyfile(bak, target)
     except Exception:
         pass
@@ -147,6 +149,8 @@ _IGNORED_ACTIVITY_HTTP_PATHS = frozenset((
     '/api/mods/index/status',
     '/api/mods/checker/status',
     '/api/mods/polyscan/status',
+    '/api/mods/overrides/status',
+    '/api/folder/missing_textures',
     '/api/history/log',
 ))
 
@@ -425,6 +429,15 @@ current_tray_dir = load_tray_dir()
 current_saves_dir = load_saves_dir()
 current_game_dir = load_game_dir()
 current_s4s_path = load_s4s_path()
+
+try:
+    _init_cfg = load_config()
+    overrides.overrides_scanner.set_custom_overrides_folder(
+        (_init_cfg.get('overridesFolder') or '').strip(),
+        mods_dir=current_mods_dir,
+    )
+except Exception:
+    pass
 
 try:
     from ts4 import skintones as _skintones_init
@@ -811,6 +824,28 @@ def api_settings():
             else:
                 current_s4s_path = ''
                 changes['s4sPath'] = ''
+        if 'overridesFolder' in data:
+            raw_ov = (data.get('overridesFolder') or '').strip().replace('\\', '/').strip('/')
+            if raw_ov and os.path.isabs(raw_ov) and current_mods_dir:
+                try:
+                    raw_ov = os.path.relpath(raw_ov, current_mods_dir).replace('\\', '/').strip('/')
+                except ValueError:
+                    raw_ov = ''
+            if '..' in raw_ov.split('/'):
+                raw_ov = ''
+            changes['overridesFolder'] = raw_ov
+            try:
+                overrides.overrides_scanner.set_custom_overrides_folder(raw_ov, mods_dir=current_mods_dir)
+            except Exception:
+                pass
+        elif index_needed:
+            try:
+                overrides.overrides_scanner.set_custom_overrides_folder(
+                    (load_config().get('overridesFolder') or '').strip(),
+                    mods_dir=current_mods_dir,
+                )
+            except Exception:
+                pass
         if 'cacheSizeLimit' in data:
             try:
                 val = int(data.get('cacheSizeLimit'))
@@ -848,6 +883,7 @@ def api_settings():
                         'trayDir': current_tray_dir,
                         'savesDir': current_saves_dir,
                         'gameDir': current_game_dir, 's4sPath': current_s4s_path,
+                        'overridesFolder': cfg_saved.get('overridesFolder', ''),
                         'cacheSizeLimit': cfg_saved.get('cacheSizeLimit', 100),
                         'thumbCacheSizeLimit': cfg_saved.get('thumbCacheSizeLimit', 300),
                         'meshCacheSizeLimit': cfg_saved.get('meshCacheSizeLimit', 100),
@@ -868,6 +904,7 @@ def api_settings():
         'gameDir': current_game_dir,
         'gameDirValid': bool(current_game_dir and is_game_dir(current_game_dir)),
         's4sPath': current_s4s_path or '',
+        'overridesFolder': cfg.get('overridesFolder', ''),
         's4sExeFound': bool(find_s4s_exe(current_s4s_path)),
         'gameIndex': gameindex.status(),
         'locale': _get_game_locale(),
@@ -944,6 +981,10 @@ def _reset_all_runtime_caches(clear_gameindex=False):
         pass
     try:
         polyscan.poly_scanner.reset_cached_state()
+    except Exception:
+        pass
+    try:
+        overrides.overrides_scanner.reset_cached_state()
     except Exception:
         pass
     try:
@@ -1206,6 +1247,18 @@ def api_select_folder():
         else:
             docs_d = os.path.join(os.path.expanduser('~'), 'Documents')
             start = docs_d if os.path.isdir(docs_d) else 'C:\\'
+    elif kind == 'main_menu':
+        title = custom_title or 'Выберите папку главных экранов (не в папке Mods)'
+        cfg_mm = (load_config().get('mainMenuScreensDir') or '').strip()
+        if cfg_mm and os.path.isdir(cfg_mm):
+            start = cfg_mm
+        else:
+            docs_d = os.path.join(os.path.expanduser('~'), 'Documents')
+            start = docs_d if os.path.isdir(docs_d) else 'C:\\'
+    elif kind == 'backup':
+        title = custom_title or 'Выберите папку для резервных копий удаляемых модов'
+        docs_d = os.path.join(os.path.expanduser('~'), 'Documents')
+        start = docs_d if os.path.isdir(docs_d) else 'C:\\'
     elif kind == 'export':
         title = custom_title or 'Выберите папку для экспорта'
         req_init = (request.args.get('initialdir') or ((request.json or {}).get('initialdir') if request.is_json else '') or '').strip()
@@ -1287,6 +1340,10 @@ _ls_last_game_running = False
 _ls_last_auto_rotate_ts = 0.0
 _ls_pending_rotated_name = None
 
+_mm_game_watch_lock = threading.Lock()
+_mm_last_auto_rotate_ts = 0.0
+_mm_pending_rotated_name = None
+
 
 def _trigger_ls_auto_rotate_async():
     def _worker():
@@ -1315,10 +1372,39 @@ def _trigger_ls_auto_rotate_async():
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def _trigger_mm_auto_rotate_async():
+    def _worker():
+        global _mm_pending_rotated_name
+        try:
+            time.sleep(2.2)
+            cfg = load_config()
+            if not cfg.get('mainMenuAutoRotate'):
+                return
+            mods_d = current_mods_dir or load_mods_dir()
+            lib_d = (cfg.get('mainMenuScreensDir') or '').strip()
+            ok, _ = main_menu.validate_library_dir(lib_d, mods_d)
+            if not ok:
+                return
+            favs = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+            fav_only = bool(cfg.get('mainMenuAutoRotateFavOnly', False))
+            chosen = main_menu.activate_random_main_menu_screen(
+                mods_d, lib_d, favorites=favs, fav_only=fav_only
+            )
+            if chosen:
+                invalidate_tree_cache()
+                with _mm_game_watch_lock:
+                    _mm_pending_rotated_name = chosen.get('displayName') or chosen.get('name') or ''
+        except Exception as exc:
+            print(f'[main_menu] auto-rotate warning: {exc}')
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 @app.route('/api/game/status')
 def api_game_status():
     """Возвращает статус запущенного процесса The Sims 4 и версию игры."""
     global _ls_last_game_running, _ls_last_auto_rotate_ts, _ls_pending_rotated_name
+    global _mm_last_auto_rotate_ts, _mm_pending_rotated_name
     g_dir = current_game_dir or load_game_dir()
     d_dir = current_saves_dir or load_saves_dir()
     if d_dir:
@@ -1327,19 +1413,31 @@ def api_game_status():
             d_dir = os.path.dirname(d_dir)
     res = game_status.get_game_full_status(game_dir=g_dir, docs_dir=d_dir)
     now_running = bool(res.get('isRunning'))
-    should_rotate = False
+    should_rotate_ls = False
+    should_rotate_mm = False
     with _ls_game_watch_lock:
         was_running = _ls_last_game_running
         _ls_last_game_running = now_running
-        if was_running and not now_running and (time.time() - _ls_last_auto_rotate_ts) > 15.0:
-            if load_config().get('loadingScreenAutoRotate'):
-                _ls_last_auto_rotate_ts = time.time()
-                should_rotate = True
+        if was_running and not now_running:
+            cfg_now = load_config()
+            now_ts = time.time()
+            if (now_ts - _ls_last_auto_rotate_ts) > 15.0 and cfg_now.get('loadingScreenAutoRotate'):
+                _ls_last_auto_rotate_ts = now_ts
+                should_rotate_ls = True
+            if (now_ts - _mm_last_auto_rotate_ts) > 15.0 and cfg_now.get('mainMenuAutoRotate'):
+                _mm_last_auto_rotate_ts = now_ts
+                should_rotate_mm = True
         if _ls_pending_rotated_name:
             res['autoRotatedLoadingScreen'] = _ls_pending_rotated_name
             _ls_pending_rotated_name = None
-    if should_rotate:
+    with _mm_game_watch_lock:
+        if _mm_pending_rotated_name:
+            res['autoRotatedMainMenu'] = _mm_pending_rotated_name
+            _mm_pending_rotated_name = None
+    if should_rotate_ls:
         _trigger_ls_auto_rotate_async()
+    if should_rotate_mm:
+        _trigger_mm_auto_rotate_async()
     return jsonify(res)
 
 
@@ -1491,6 +1589,72 @@ def api_mods_polyscan_cancel():
 def api_mods_polyscan_results():
     """Получение списка мешей и статистики полигонов."""
     return jsonify(polyscan.poly_scanner.get_results())
+
+
+@app.route('/api/mods/overrides/start', methods=['POST'])
+def api_mods_overrides_start():
+    """Запуск фонового поиска дефолтных замен (Overrides / Default Replacements)."""
+    if not os.path.isdir(current_mods_dir):
+        return jsonify({'success': False, 'error': 'Папка модов не найдена'}), 404
+    data = request.get_json(silent=True) or {}
+    force = bool(data.get('force'))
+    started = overrides.overrides_scanner.start_scan(
+        current_mods_dir,
+        game_dir=current_game_dir,
+        force=force,
+    )
+    return jsonify({'success': True, 'started': started, 'status': overrides.overrides_scanner.get_status()})
+
+
+@app.route('/api/mods/overrides/status')
+def api_mods_overrides_status():
+    """Получение прогресса сканирования дефолтных замен."""
+    return jsonify(overrides.overrides_scanner.get_status())
+
+
+@app.route('/api/mods/overrides/cancel', methods=['POST'])
+def api_mods_overrides_cancel():
+    """Отмена сканирования дефолтных замен."""
+    overrides.overrides_scanner.cancel()
+    return jsonify({'success': True, 'status': overrides.overrides_scanner.get_status()})
+
+
+@app.route('/api/mods/overrides/results')
+def api_mods_overrides_results():
+    """Получение списка найденных дефолтных замен и конфликтов."""
+    return jsonify(overrides.overrides_scanner.get_results())
+
+
+@app.route('/api/mods/overrides/folder', methods=['POST'])
+def api_mods_overrides_set_folder():
+    """Сохраняет выбранную пользователем папку Override-замен внутри Mods и пересчитывает статусы."""
+    data = request.get_json(silent=True) or {}
+    raw = (data.get('folder') or '').strip()
+    norm_rel = ''
+    if raw:
+        if os.path.isabs(raw) and current_mods_dir:
+            try:
+                raw = os.path.relpath(raw, current_mods_dir)
+            except ValueError:
+                return jsonify({'success': False, 'error': 'Папка должна находиться внутри папки Mods'}), 400
+        norm_rel = raw.replace('\\', '/').strip('/')
+        if '..' in norm_rel.split('/'):
+            return jsonify({'success': False, 'error': 'Некорректный путь папки'}), 400
+        if norm_rel:
+            full_target = safe_join(norm_rel)
+            if (
+                not full_target
+                or not os.path.isdir(full_target)
+                or os.path.normcase(os.path.abspath(full_target)) == os.path.normcase(os.path.abspath(current_mods_dir))
+            ):
+                return jsonify({'success': False, 'error': 'Выбранная подпапка не найдена в Mods'}), 400
+    save_config(overridesFolder=norm_rel)
+    overrides.overrides_scanner.set_custom_overrides_folder(norm_rel, mods_dir=current_mods_dir)
+    return jsonify({
+        'success': True,
+        'overrides_folder': norm_rel,
+        'results': overrides.overrides_scanner.get_results(),
+    })
 
 @app.route('/api/system/activity')
 def api_system_activity():
@@ -1744,16 +1908,18 @@ def api_mods_checker_delete_progress():
 
 
 def _log_checker_delete_history(source, is_batch, target_path='', target_name='', details=None):
-    """Записывает удаление из Диагностики модов или Поиска высокополигональных модов в историю."""
+    """Записывает удаление из Диагностики модов, Поиска высокополигональных модов или Дефолтных замен в историю."""
     try:
         from ts4 import history
-        is_poly = (source == 'polyscan')
-        if is_batch:
-            action_type = 'polyscan_batch_delete' if is_poly else 'modcheck_batch_delete'
-            title = 'Массовое удаление (Поиск высокополигональных модов)' if is_poly else 'Массовое удаление (Диагностика модов)'
+        if source == 'polyscan':
+            action_type = 'polyscan_batch_delete' if is_batch else 'polyscan_delete'
+            title = 'Массовое удаление (Поиск высокополигональных модов)' if is_batch else 'Удаление (Поиск высокополигональных модов)'
+        elif source == 'overrides':
+            action_type = 'overrides_batch_delete' if is_batch else 'overrides_delete'
+            title = 'Массовое удаление (Поиск Дефолтных замен)' if is_batch else 'Удаление (Поиск Дефолтных замен)'
         else:
-            action_type = 'polyscan_delete' if is_poly else 'modcheck_delete'
-            title = 'Удаление (Поиск высокополигональных модов)' if is_poly else 'Удаление (Диагностика модов)'
+            action_type = 'modcheck_batch_delete' if is_batch else 'modcheck_delete'
+            title = 'Массовое удаление (Диагностика модов)' if is_batch else 'Удаление (Диагностика модов)'
         full_p = os.path.join(current_mods_dir, target_path) if (current_mods_dir and target_path) else ''
         history.log_action(
             action_type=action_type,
@@ -1808,9 +1974,17 @@ def api_mods_checker_action():
                 modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
             except Exception:
                 pass
+            try:
+                overrides.overrides_scanner.update_toggled_target(rel_path, res['new_rel_path'])
+            except Exception:
+                pass
             invalidate_tree_cache()
             try:
                 polyscan.poly_scanner.remove_deleted_target(rel_path)
+            except Exception:
+                pass
+            try:
+                overrides.overrides_scanner.remove_deleted_target(rel_path)
             except Exception:
                 pass
             _log_checker_delete_history(
@@ -1836,6 +2010,10 @@ def api_mods_checker_action():
                 modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
             except Exception:
                 pass
+            try:
+                overrides.overrides_scanner.update_toggled_target(rel_path, res['new_rel_path'])
+            except Exception:
+                pass
             invalidate_tree_cache()
         return jsonify(res)
     elif action == 'delete_submod':
@@ -1853,9 +2031,17 @@ def api_mods_checker_action():
                 modinfo.invalidate_package_cache(os.path.join(current_mods_dir, rel_path), rel_path)
             except Exception:
                 pass
+            try:
+                overrides.overrides_scanner.update_toggled_target(rel_path, res['new_rel_path'])
+            except Exception:
+                pass
             invalidate_tree_cache()
             try:
                 polyscan.poly_scanner.remove_deleted_target(rel_path, submod_name=submod_name, submod_index=submod_index)
+            except Exception:
+                pass
+            try:
+                overrides.overrides_scanner.remove_deleted_target(rel_path, submod_name=submod_name, submod_index=submod_index)
             except Exception:
                 pass
             _log_checker_delete_history(
@@ -1944,6 +2130,14 @@ def api_mods_checker_action():
                         backed_up_count += 1
                     try:
                         polyscan.poly_scanner.remove_deleted_target(
+                            f_path,
+                            submod_name=item.get('submod_name') if is_sub else None,
+                            submod_index=item.get('submod_index') if is_sub else None,
+                        )
+                    except Exception:
+                        pass
+                    try:
+                        overrides.overrides_scanner.remove_deleted_target(
                             f_path,
                             submod_name=item.get('submod_name') if is_sub else None,
                             submod_index=item.get('submod_index') if is_sub else None,
@@ -2544,8 +2738,103 @@ def api_folder():
     packages_scanned = cache_db.scan_folder_incrementally(target, base_dir, modinfo.quick_summary)
     packages.extend(packages_scanned)
 
+    # Прикрепляем уже известные флаги отсутствующих текстур (из SQLite/RAM-кэша или Диагностики)
+    try:
+        mt_lookup = []
+        for p in packages:
+            if not isinstance(p, dict) or p.get('isHousehold') or p.get('isLot') or p.get('isRoom') or p.get('isScript'):
+                continue
+            rp = (p.get('relPath') or '').strip()
+            if rp:
+                mt_lookup.append((rp, float(p.get('mtime') or 0.0), int(p.get('size') or 0)))
+        cached_mt = cache_db.get_missing_tex_cache_batch(mt_lookup) if mt_lookup else {}
+        mc_files, _ = modcheck.get_missing_texture_sets()
+        for p in packages:
+            if not isinstance(p, dict) or p.get('isHousehold') or p.get('isLot') or p.get('isRoom') or p.get('isScript'):
+                continue
+            norm_rp = (p.get('relPath') or '').replace('\\', '/').strip().lower()
+            if not norm_rp:
+                continue
+            if norm_rp in mc_files:
+                p['hasMissingTexture'] = True
+            elif norm_rp in cached_mt:
+                p['hasMissingTexture'] = bool(cached_mt[norm_rp])
+    except Exception:
+        pass
+
     return jsonify({'relPath': clean_path, 'subfolders': subfolders,
                     'packages': packages})
+
+
+@app.route('/api/folder/missing_textures', methods=['POST'])
+def api_folder_missing_textures():
+    """Пакетно проверяет одиночные моды на отсутствие Diffuse-текстуры (с кэшированием в SQLite)."""
+    data = request.get_json(silent=True) or {}
+    raw_paths = data.get('paths') or []
+    if not isinstance(raw_paths, list):
+        return jsonify({'success': False, 'error': 'Invalid paths'}), 400
+
+    seen_norm = set()
+    entries = []  # (norm_rel, full_path, mtime, size)
+    for raw in raw_paths[:450]:
+        norm_rel = str(raw or '').replace('\\', '/').strip('/')
+        if not norm_rel:
+            continue
+        key_low = norm_rel.lower()
+        if key_low in seen_norm:
+            continue
+        if not key_low.endswith(('.package', '.packageoff')):
+            continue
+        full = safe_join(norm_rel)
+        if not full or not os.path.isfile(full):
+            continue
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        seen_norm.add(key_low)
+        entries.append((key_low, norm_rel, full, float(st.st_mtime), int(st.st_size)))
+
+    if not entries:
+        return jsonify({'success': True, 'missing': [], 'checked': 0})
+
+    cached_mt = cache_db.get_missing_tex_cache_batch([(e[0], e[3], e[4]) for e in entries])
+    mc_files, _ = modcheck.get_missing_texture_sets()
+
+    missing_out = []
+    to_check = []
+    for key_low, norm_rel, full, mtime, size in entries:
+        if key_low in mc_files:
+            missing_out.append(norm_rel)
+        elif key_low in cached_mt:
+            if cached_mt[key_low]:
+                missing_out.append(norm_rel)
+        else:
+            to_check.append((key_low, norm_rel, full, mtime, size))
+
+    if to_check:
+        now_ts = time.time()
+        db_rows = []
+        workers = min(4, len(to_check))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            fut_map = {
+                pool.submit(modinfo.check_package_missing_texture, item[2]): item
+                for item in to_check
+            }
+            for fut, item in fut_map.items():
+                key_low, norm_rel, _, mtime, size = item
+                is_miss = False
+                try:
+                    is_miss = bool(fut.result())
+                except Exception:
+                    is_miss = False
+                if is_miss:
+                    missing_out.append(norm_rel)
+                db_rows.append((key_low, mtime, size, 1 if is_miss else 0, now_ts))
+        if db_rows:
+            cache_db.set_missing_tex_cache_batch(db_rows)
+
+    return jsonify({'success': True, 'missing': missing_out, 'checked': len(to_check)})
 
 
 @app.route('/api/tray/household')
@@ -3993,7 +4282,7 @@ def api_sim_prewarm_outfit():
                             if f.read(4) == b'ZSM1':
                                 j_len = struct.unpack('<I', f.read(4))[0]
                                 hdr = json.loads(f.read(j_len).decode('utf-8'))
-                                if not hdr.get('isBuildMode') and hdr.get('vertexCount', 0) < 15:
+                                if not hdr.get('isBuildMode') and not hdr.get('isObject') and hdr.get('vertexCount', 0) < 15:
                                     is_dummy = True
                     except Exception:
                         pass
@@ -4361,7 +4650,7 @@ def api_package_mesh():
                     if magic == b'ZSM1':
                         json_len = struct.unpack('<I', f.read(4))[0]
                         header = json.loads(f.read(json_len).decode('utf-8'))
-                        if not header.get('isBuildMode') and header.get('vertexCount', 0) < 15:
+                        if not header.get('isBuildMode') and not header.get('isObject') and header.get('vertexCount', 0) < 15:
                             is_dummy = True
             except Exception:
                 pass
@@ -4484,6 +4773,7 @@ def api_package_texture_raw():
 
         file_path = os.path.join(modinfo.CACHE_DIR, cache_file)
         if os.path.isfile(file_path) and os.path.getsize(file_path) > 0:
+            mime = 'image/webp' if cache_file.lower().endswith('.webp') else 'image/png'
             try:
                 resp = send_file(file_path, mimetype=mime)
                 resp.headers['Cache-Control'] = 'public, max-age=86400'
@@ -4493,7 +4783,7 @@ def api_package_texture_raw():
                     with open(file_path, 'rb') as f:
                         f_data = f.read()
                     if f_data:
-                        resp = Response(f_data, mimetype=mime)
+                        resp = Response(f_data, mimetype=_texture_mime_from_bytes(f_data, cache_file))
                         resp.headers['Cache-Control'] = 'public, max-age=86400'
                         return resp
                 except Exception:
@@ -4622,6 +4912,25 @@ def api_package_texture_raw():
             bool(re.search(r'(?:_nude\b|nudetop|nudebottom|nudeshoes|nudebody|top_nude|bottom_nude|shoes_nude|body_nude|_naked\b|bodeii|alluredr|allureacc)', f'{part_name_low} {rel_path.lower()}'))
         )
     )
+    # Намеренно полностью прозрачная DiffuseMap у сабмеша многосоставного объекта
+    # (например, скрытый клонированный каркас кровати у автономного матраса).
+    sub_cache_name = modinfo._cache_name(info.pkg, key, role, max_dim=max_dim)
+    is_intentional_blank_obj_submesh = (
+        role == 'DiffuseMap'
+        and sub_index >= 0
+        and hasattr(part, 'submesh_textures')
+        and part.submesh_textures
+        and len(part.submesh_textures) > 1
+        and modinfo.is_blank_transparent_texture(sub_cache_name)
+    )
+    if is_intentional_blank_obj_submesh:
+        transparent_1x1_png = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082')
+        resp = Response(transparent_1x1_png, mimetype='image/png')
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        resp.headers['X-Texture-Blank'] = '1'
+        resp.headers['X-Texture-Transparent-Blank'] = '1'
+        return resp
+
     if (is_skin_overlay_only and (key is None or getattr(key, 'instance', 0) == 0) and role == 'DiffuseMap') or is_nude_body_part:
         transparent_1x1_png = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082')
         resp = Response(transparent_1x1_png, mimetype='image/png')
@@ -4965,6 +5274,27 @@ def api_package_textures():
                 target_exec.submit(_bg_submesh_predecode, info.pkg, diff_keys_to_predecode, max_dim)
             else:
                 threading.Thread(target=_bg_submesh_predecode, args=(info.pkg, diff_keys_to_predecode, max_dim), daemon=True).start()
+
+    if not getattr(info, 'is_merged', False) and rel_path and getattr(info, 'pkg', None) is not None:
+        try:
+            any_missing_diff = bool(maps.get('missingDiffuse')) or any(
+                isinstance(sm, dict) and sm.get('missingDiffuse') and not sm.get('isGlass') and not sm.get('isMirror')
+                for sm in mapsArray
+            )
+            if any_missing_diff:
+                pkg_path = getattr(info.pkg, 'path', None)
+                if pkg_path and os.path.isfile(pkg_path):
+                    st_p = os.stat(pkg_path)
+                    cache_db.set_missing_tex_cache_one(rel_path, float(st_p.st_mtime), int(st_p.st_size), True)
+                else:
+                    cache_db.set_missing_tex_cache_one(
+                        rel_path,
+                        float(getattr(info.pkg, 'mtime', 0.0) or 0.0),
+                        int(getattr(info.pkg, 'size', 0) or 0),
+                        True,
+                    )
+        except Exception:
+            pass
 
     return jsonify({'partIndex': part_index, 'maps': maps, 'mapsArray': mapsArray,
                     'bodyMask': None})
@@ -6769,19 +7099,60 @@ def api_package_unmerge_progress():
     return jsonify(prog)
 
 
+def _backup_mod_file_before_delete(full_path, rel_path, backup_dir, overwrite=True):
+    """Copy a mod file into backup_dir preserving its relative subfolder before deletion."""
+    import shutil
+    import stat
+
+    backup_root = (backup_dir or '').strip()
+    if not backup_root:
+        return False
+
+    abs_backup = os.path.abspath(backup_root)
+    os.makedirs(abs_backup, exist_ok=True)
+
+    norm_rel = (rel_path or os.path.basename(full_path)).replace('\\', '/').lstrip('/')
+    dest_path = os.path.abspath(os.path.join(abs_backup, norm_rel))
+
+    if os.path.commonpath([os.path.normcase(abs_backup), os.path.normcase(dest_path)]) != os.path.normcase(abs_backup):
+        raise ValueError('Invalid backup destination path')
+
+    if overwrite or not os.path.exists(dest_path):
+        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+        if os.path.exists(dest_path):
+            try:
+                os.chmod(dest_path, stat.S_IWRITE)
+            except Exception:
+                pass
+        shutil.copy2(full_path, dest_path)
+    return True
+
+
 @app.route('/api/package/delete_mod', methods=['POST'])
 def api_package_delete_mod():
     data = request.json or {}
     rel_path = (data.get('path') or '').strip()
+    backup_dir = (data.get('backup_dir') or '').strip()
     
     mod_names = data.get('mod_names')
     if not mod_names:
         mod_name = (data.get('mod_name') or '').strip()
         mod_names = [mod_name] if mod_name else []
 
+    raw_sub_indices = data.get('sub_indices')
     raw_sub_idx = data.get('sub_index')
     sub_indices = None
-    if raw_sub_idx is not None and raw_sub_idx != '':
+    if isinstance(raw_sub_indices, list) and len(raw_sub_indices) > 0:
+        parsed_indices = []
+        for x in raw_sub_indices:
+            if x is not None and x != '':
+                try:
+                    parsed_indices.append(int(x))
+                except (TypeError, ValueError):
+                    pass
+        if parsed_indices:
+            sub_indices = parsed_indices
+    elif raw_sub_idx is not None and raw_sub_idx != '':
         try:
             sub_indices = [int(raw_sub_idx)]
         except (TypeError, ValueError):
@@ -6790,6 +7161,13 @@ def api_package_delete_mod():
     full = safe_join(rel_path)
     if not full or not os.path.isfile(full):
         return jsonify({'error': 'Файл не найден'}), 404
+
+    backed_up = False
+    if backup_dir:
+        try:
+            backed_up = _backup_mod_file_before_delete(full, rel_path, backup_dir, overwrite=False)
+        except Exception as bke:
+            return jsonify({'success': False, 'error': f'Ошибка создания резервной копии: {bke}'}), 500
         
     try:
         from ts4.merge import delete_mods_from_package
@@ -6809,6 +7187,9 @@ def api_package_delete_mod():
             pass
         try:
             from ts4 import history
+            log_details = {'deleted_submods': mod_names, 'backed_up': backed_up}
+            if backed_up:
+                log_details['backup_dir'] = backup_dir
             history.log_action(
                 action_type='merge_delete_submod',
                 category='merge',
@@ -6816,11 +7197,11 @@ def api_package_delete_mod():
                 target_path=rel_path,
                 target_full_path=full,
                 target_name=os.path.basename(full),
-                details={'deleted_submods': mod_names}
+                details=log_details
             )
         except Exception:
             pass
-        return jsonify({'success': True})
+        return jsonify({'success': True, 'backed_up': backed_up, 'backup_dir': backup_dir if backed_up else ''})
     except Exception as exc:
         return jsonify(_file_op_error_payload(exc, rel_path)), 500
 
@@ -8199,13 +8580,22 @@ def api_folder_delete():
 def api_package_delete_file():
     data = request.json or {}
     rel_path = (data.get('path') or '').strip()
+    backup_dir = (data.get('backup_dir') or '').strip()
     full = safe_join(rel_path)
     if not full or not os.path.isfile(full):
         return jsonify({'error': 'Файл не найден'}), 404
+
+    backed_up = False
+    if backup_dir:
+        try:
+            backed_up = _backup_mod_file_before_delete(full, rel_path, backup_dir, overwrite=True)
+        except Exception as bke:
+            return jsonify({'success': False, 'error': f'Ошибка создания резервной копии: {bke}'}), 500
         
     try:
+        from ts4.recycle import move_to_recycle_bin
         f_size = os.path.getsize(full) if os.path.exists(full) else 0
-        os.remove(full)
+        move_to_recycle_bin(full)
         invalidate_tree_cache()
         try:
             cache_db.sync_bb_file_deleted(rel_path)
@@ -8214,6 +8604,9 @@ def api_package_delete_file():
             pass
         try:
             from ts4 import history
+            log_details = {'file_size': f_size, 'recycled': True, 'backed_up': backed_up}
+            if backed_up:
+                log_details['backup_dir'] = backup_dir
             history.log_action(
                 action_type='mod_delete',
                 category='delete',
@@ -8221,11 +8614,11 @@ def api_package_delete_file():
                 target_path=rel_path,
                 target_full_path=full,
                 target_name=os.path.basename(full),
-                details={'file_size': f_size}
+                details=log_details
             )
         except Exception:
             pass
-        return jsonify({'success': True})
+        return jsonify({'success': True, 'recycled': True, 'backed_up': backed_up, 'backup_dir': backup_dir if backed_up else ''})
     except Exception as exc:
         return _file_op_error_response(exc, rel_path)
 
@@ -8441,6 +8834,7 @@ def api_package_move():
             try:
                 cache_db.sync_bb_file_renamed(rp, new_rel, new_full=dest_file)
                 game_catalog.sync_renamed(rp, new_rel, new_full=dest_file)
+                overrides.overrides_scanner.update_moved_target(rp, new_rel)
             except Exception:
                 pass
             moved_items.append({
@@ -9397,6 +9791,117 @@ def api_saves_details():
     if not details:
         return jsonify({'error': 'Не удалось прочитать детали сохранения'}), 500
     return jsonify(details)
+
+
+@app.route('/api/saves/genealogy')
+def api_saves_genealogy():
+    slot = (request.args.get('slot_base') or request.args.get('slot') or '').strip()
+    path = (request.args.get('path') or '').strip()
+    saves_dir = current_saves_dir or load_saves_dir()
+
+    target_file = None
+    if path:
+        cand = safe_join(path)
+        if cand and os.path.isfile(cand):
+            target_file = cand
+        elif os.path.isabs(path) and os.path.isfile(path):
+            target_file = path
+    if not target_file and slot and saves_dir:
+        cand = os.path.join(saves_dir, slot if slot.lower().endswith('.save') else f"{slot}.save")
+        if os.path.isfile(cand):
+            target_file = cand
+        elif os.path.isfile(os.path.join(saves_dir, slot)):
+            target_file = os.path.join(saves_dir, slot)
+
+    if not target_file or not os.path.isfile(target_file):
+        return jsonify({'error': 'Файл сохранения не найден'}), 404
+
+    payload = saves.get_save_genealogy_fast(target_file)
+    if payload is None:
+        return jsonify({'error': 'Не удалось прочитать генеалогию сохранения'}), 500
+    return jsonify(payload)
+
+
+@app.route('/api/saves/sim_portrait')
+def api_saves_sim_portrait():
+    sim_id = (request.args.get('sim_id') or '').strip()
+    full_name = (request.args.get('name') or '').strip()
+    hh_name = (request.args.get('hh') or '').strip()
+    saves_dir = current_saves_dir or load_saves_dir()
+    tray_dir = current_tray_dir or load_tray_dir()
+
+    res = sim_portraits.resolve_sim_portrait(
+        sim_id,
+        full_name=full_name,
+        household_name=hh_name,
+        saves_dir=saves_dir,
+        tray_dir=tray_dir,
+    )
+    if not res or not os.path.isfile(res['path']):
+        return ('', 404)
+    return send_file(res['path'], mimetype='image/webp', max_age=3600)
+
+
+@app.route('/api/saves/sim_portraits_status', methods=['POST'])
+def api_saves_sim_portraits_status():
+    body = request.get_json(silent=True) or {}
+    sims_list = body.get('sims') or []
+    saves_dir = current_saves_dir or load_saves_dir()
+    tray_dir = current_tray_dir or load_tray_dir()
+
+    portraits = sim_portraits.resolve_batch_portraits(
+        sims_list,
+        saves_dir=saves_dir,
+        tray_dir=tray_dir,
+    )
+    return jsonify({'portraits': portraits})
+
+
+@app.route('/api/saves/sim_portrait/upload', methods=['POST'])
+def api_saves_sim_portrait_upload():
+    sim_id = (request.form.get('sim_id') or '').strip()
+    file = request.files.get('file')
+    if not sim_id or not file:
+        return jsonify({'success': False, 'error': 'Missing sim_id or file'}), 400
+
+    raw = file.read(15 * 1024 * 1024 + 1)
+    if len(raw) > 15 * 1024 * 1024:
+        return jsonify({'success': False, 'error': 'File too large (max 15 MB)'}), 413
+
+    try:
+        info = sim_portraits.save_custom_portrait(sim_id, raw)
+        return jsonify({'success': True, 'portrait': info})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/saves/sim_portrait/reset', methods=['POST'])
+def api_saves_sim_portrait_reset():
+    body = request.get_json(silent=True) or {}
+    sim_id = str(body.get('sim_id') or '').strip()
+    full_name = str(body.get('fullName') or '').strip()
+    hh_name = str(body.get('householdName') or '').strip()
+    if not sim_id:
+        return jsonify({'success': False, 'error': 'Missing sim_id'}), 400
+
+    sim_portraits.delete_custom_portrait(sim_id)
+    saves_dir = current_saves_dir or load_saves_dir()
+    tray_dir = current_tray_dir or load_tray_dir()
+    fallback = sim_portraits.resolve_sim_portrait(
+        sim_id,
+        full_name=full_name,
+        household_name=hh_name,
+        saves_dir=saves_dir,
+        tray_dir=tray_dir,
+    )
+    portrait_info = None
+    if fallback:
+        portrait_info = {
+            'url': f"/api/saves/sim_portrait?sim_id={sim_id}&v={fallback['mtime']}",
+            'source': fallback['source'],
+            'isCustom': fallback['isCustom'],
+        }
+    return jsonify({'success': True, 'portrait': portrait_info})
 
 
 @app.route('/api/saves/progress')
@@ -10982,6 +11487,450 @@ def api_loading_screens_reveal():
         target = ('file', os.path.normpath(req_path))
     elif req_path and os.path.isdir(req_path):
         if (mods_d and loading_screens.is_subpath(req_path, mods_d)) or (lib_d and os.path.isdir(lib_d) and loading_screens.is_subpath(req_path, lib_d)):
+            target = ('dir', os.path.normpath(req_path))
+    if not target:
+        return jsonify({'success': False, 'error': 'Path not accessible'}), 404
+    try:
+        if os.name == 'nt':
+            if target[0] == 'file':
+                subprocess.Popen(f'explorer.exe /select,"{target[1]}"', shell=True)
+            else:
+                subprocess.Popen(f'explorer.exe "{target[1]}"', shell=True)
+        return jsonify({'success': True})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Main Menu Screen Manager & Creator API
+# ---------------------------------------------------------------------------
+
+def _mm_get_cfg_and_dirs():
+    cfg = load_config()
+    mods_d = current_mods_dir or load_mods_dir()
+    lib_d = (cfg.get('mainMenuScreensDir') or '').strip()
+    fav_set = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+    return cfg, mods_d, lib_d, fav_set
+
+
+def _mm_resolve_allowed_file(req_path: str):
+    if not req_path or not os.path.isfile(req_path):
+        return None
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    if mods_d and main_menu.is_subpath(req_path, mods_d):
+        return os.path.normpath(req_path)
+    if lib_d and os.path.isdir(lib_d) and main_menu.is_subpath(req_path, lib_d):
+        return os.path.normpath(req_path)
+    return None
+
+
+@app.route('/api/main_menu/progress', methods=['GET'])
+def api_main_menu_progress():
+    return jsonify({'success': True, **main_menu.get_scan_progress()})
+
+
+@app.route('/api/main_menu/status', methods=['GET'])
+def api_main_menu_status():
+    cfg, mods_d, lib_d, fav_set = _mm_get_cfg_and_dirs()
+    force = request.args.get('force', '0').lower() in ('1', 'true', 'yes')
+    lib_valid, lib_err = main_menu.validate_library_dir(lib_d, mods_d) if lib_d else (False, '')
+    main_menu.set_scan_progress(
+        running=True,
+        phase='scanning_mods',
+        processed=0,
+        total=0,
+        percent=5,
+        currentFile='',
+        foundCount=0,
+    )
+    try:
+        mods_end = 45 if lib_valid else 96
+        active_list = main_menu.scan_folder_main_menu_screens(
+            mods_d,
+            is_active=True,
+            favorites=fav_set,
+            force=force,
+            progress_phase='scanning_mods',
+            pct_start=5,
+            pct_end=mods_end,
+        )
+        lib_list = main_menu.scan_folder_main_menu_screens(
+            lib_d,
+            is_active=False,
+            favorites=fav_set,
+            force=force,
+            progress_phase='scanning_library',
+            pct_start=mods_end,
+            pct_end=98,
+        ) if lib_valid else []
+        g_dir = current_game_dir or load_game_dir()
+        tpl_ok = main_menu.has_vanilla_template(game_dir=g_dir)
+    finally:
+        main_menu.set_scan_progress(running=False, phase='done', percent=100, currentFile='')
+    return jsonify({
+        'success': True,
+        'modsDir': mods_d or '',
+        'libraryDir': lib_d if lib_valid else '',
+        'libraryDirRaw': lib_d,
+        'libraryDirError': lib_err if (lib_d and not lib_valid) else '',
+        'activeScreens': active_list,
+        'hasConflict': len(active_list) > 1,
+        'libraryScreens': lib_list,
+        'autoRotate': bool(cfg.get('mainMenuAutoRotate', False)),
+        'autoRotateFavOnly': bool(cfg.get('mainMenuAutoRotateFavOnly', False)),
+        'favorites': sorted(list(fav_set)),
+        'templateAvailable': tpl_ok,
+        'resolutions': [
+            {'id': k, 'w': v[0], 'h': v[1], 'aspect': v[2]}
+            for k, v in main_menu.RESOLUTION_PRESETS.items()
+        ],
+    })
+
+
+@app.route('/api/main_menu/set_dir', methods=['POST'])
+def api_main_menu_set_dir():
+    data = request.get_json(silent=True) or {}
+    path = (data.get('path') or '').strip()
+    mods_d = current_mods_dir or load_mods_dir()
+    ok, err = main_menu.validate_library_dir(path, mods_d)
+    if not ok:
+        return jsonify({'success': False, 'error': err}), 400
+    norm = os.path.normpath(path)
+    save_config(mainMenuScreensDir=norm)
+    return jsonify({'success': True, 'libraryDir': norm})
+
+
+@app.route('/api/main_menu/settings', methods=['POST'])
+def api_main_menu_settings():
+    data = request.get_json(silent=True) or {}
+    cfg = load_config()
+    updates = {}
+    if 'autoRotate' in data:
+        updates['mainMenuAutoRotate'] = bool(data.get('autoRotate'))
+    if 'autoRotateFavOnly' in data:
+        updates['mainMenuAutoRotateFavOnly'] = bool(data.get('autoRotateFavOnly'))
+    if 'toggleFavoriteName' in data:
+        fname = (data.get('toggleFavoriteName') or '').strip().lower()
+        favs = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+        if fname:
+            if fname in favs:
+                favs.discard(fname)
+            else:
+                favs.add(fname)
+        updates['mainMenuFavorites'] = sorted(list(favs))
+    if updates:
+        save_config(**updates)
+    return jsonify({'success': True, **updates})
+
+
+@app.route('/api/main_menu/preview', methods=['GET'])
+def api_main_menu_preview():
+    req_path = (request.args.get('path') or '').strip()
+    full = request.args.get('full', '0').lower() in ('1', 'true', 'yes')
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not accessible'}), 404
+    try:
+        out_path, _, _ = main_menu.get_preview_image_path(allowed, full=full)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Preview unavailable'}), 404
+        mime = 'image/png' if full else 'image/webp'
+        resp = send_file(out_path, mimetype=mime, conditional=True)
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return resp
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/main_menu/export_png', methods=['GET'])
+def api_main_menu_export_png():
+    req_path = (request.args.get('path') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        out_path, _, _ = main_menu.get_preview_image_path(allowed, full=True)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Image unavailable'}), 404
+        dl_name = os.path.splitext(os.path.basename(allowed))[0] + '.png'
+        return send_file(out_path, mimetype='image/png', as_attachment=True, download_name=dl_name)
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/main_menu/save_png_as', methods=['POST'])
+def api_main_menu_save_png_as():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        out_path, _, _ = main_menu.get_preview_image_path(allowed, full=True)
+        if not out_path or not os.path.isfile(out_path):
+            return jsonify({'success': False, 'error': 'Image unavailable'}), 404
+        dl_name = os.path.splitext(os.path.basename(allowed))[0] + '.png'
+        dialog_title = (data.get('dialogTitle') or '').strip() or 'Save image as PNG'
+        dest_path = ask_save_filename_dialog(
+            title=dialog_title,
+            initialfile=dl_name,
+            defaultextension='.png',
+        )
+        if not dest_path:
+            return jsonify({'success': False, 'canceled': True})
+        shutil.copy2(out_path, dest_path)
+        return jsonify({'success': True, 'destPath': os.path.normpath(dest_path)})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/main_menu/activate', methods=['POST'])
+def api_main_menu_activate():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'Файл главного экрана не найден.'}), 404
+    try:
+        res = main_menu.activate_main_menu_screen(allowed, mods_d, lib_d)
+        invalidate_tree_cache()
+        return jsonify({'success': True, **res})
+    except main_menu.MainMenuTemplateNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/deactivate', methods=['POST'])
+def api_main_menu_deactivate():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip() or None
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    try:
+        moved = main_menu.deactivate_main_menu_screen(mods_d, lib_d, active_path=req_path)
+        invalidate_tree_cache()
+        return jsonify({'success': True, 'movedToLibrary': moved})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/resolve_conflicts', methods=['POST'])
+def api_main_menu_resolve_conflicts():
+    data = request.get_json(silent=True) or {}
+    keep_path = (data.get('keepPath') or '').strip()
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    try:
+        moved = main_menu.resolve_conflicts(keep_path, mods_d, lib_d)
+        invalidate_tree_cache()
+        return jsonify({'success': True, 'movedToLibrary': moved})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/random', methods=['POST'])
+def api_main_menu_random():
+    data = request.get_json(silent=True) or {}
+    cfg, mods_d, lib_d, fav_set = _mm_get_cfg_and_dirs()
+    fav_only = bool(data.get('favOnly', cfg.get('mainMenuAutoRotateFavOnly', False)))
+    try:
+        chosen = main_menu.activate_random_main_menu_screen(mods_d, lib_d, favorites=fav_set, fav_only=fav_only)
+        if not chosen:
+            return jsonify({'success': False, 'error': 'В библиотеке нет других главных экранов.'}), 400
+        invalidate_tree_cache()
+        return jsonify({'success': True, 'chosen': chosen})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/create', methods=['POST'])
+def api_main_menu_create():
+    import base64
+    data = request.get_json(silent=True) or {}
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    g_dir = current_game_dir or load_game_dir()
+
+    img_bytes = None
+    media_rel = (data.get('mediaRelPath') or '').strip()
+    img_b64 = data.get('imageBase64') or ''
+    if media_rel:
+        full_m, _, _ = media.resolve_media_relpath(_get_media_dirs(), media_rel)
+        if full_m and os.path.isfile(full_m):
+            with open(full_m, 'rb') as f:
+                img_bytes = f.read()
+    elif img_b64:
+        if ',' in img_b64:
+            img_b64 = img_b64.split(',', 1)[1]
+        img_bytes = base64.b64decode(img_b64)
+
+    if not img_bytes:
+        return jsonify({'success': False, 'error': 'Изображение не передано.'}), 400
+
+    res_str = (data.get('resolution') or '1920x1080').strip().lower()
+    tw, th, _ = main_menu.RESOLUTION_PRESETS.get(res_str, (1920, 1080, '16:9'))
+
+    layout_opts = data.get('layoutOptions') if isinstance(data.get('layoutOptions'), dict) else {}
+
+    try:
+        res = main_menu.create_main_menu_screen(
+            image_bytes=img_bytes,
+            name=(data.get('name') or 'Custom_MainMenu').strip(),
+            mods_dir=mods_d,
+            lib_dir=lib_d,
+            game_dir=g_dir,
+            width=tw,
+            height=th,
+            fit_mode=(data.get('fitMode') or 'cover'),
+            zoom=float(data.get('zoom', 1.0)),
+            offset_x=float(data.get('offsetX', 0.0)),
+            offset_y=float(data.get('offsetY', 0.0)),
+            darken=float(data.get('darken', 0.0)),
+            left_gradient=float(data.get('leftGradient', 0.25)),
+            blur_radius=float(data.get('blurRadius', 0.0)),
+            vignette=float(data.get('vignette', 0.0)),
+            layout_options=layout_opts,
+            install_now=bool(data.get('installNow', False)),
+        )
+        if res.get('installed'):
+            invalidate_tree_cache()
+        return jsonify({'success': True, **res})
+    except main_menu.MainMenuTemplateNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/rebuild', methods=['POST'])
+def api_main_menu_rebuild():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    g_dir = current_game_dir or load_game_dir()
+    new_opts = data.get('layoutOptions') if isinstance(data.get('layoutOptions'), dict) else None
+    try:
+        res = main_menu.rebuild_main_menu_for_game_update(allowed, game_dir=g_dir, new_options=new_opts)
+        invalidate_tree_cache()
+        return jsonify({'success': True, **res})
+    except main_menu.MainMenuTemplateNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/edit', methods=['POST'])
+def api_main_menu_edit():
+    import base64
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    g_dir = current_game_dir or load_game_dir()
+
+    new_img_bytes = None
+    img_b64 = data.get('imageBase64') or ''
+    if img_b64:
+        if ',' in img_b64:
+            img_b64 = img_b64.split(',', 1)[1]
+        new_img_bytes = base64.b64decode(img_b64)
+
+    res_str = (data.get('resolution') or '1920x1080').strip().lower()
+    tw, th, _ = main_menu.RESOLUTION_PRESETS.get(res_str, (1920, 1080, '16:9'))
+    layout_opts = data.get('layoutOptions') if isinstance(data.get('layoutOptions'), dict) else None
+
+    try:
+        old_bn = os.path.basename(allowed).lower()
+        res = main_menu.update_main_menu_screen(
+            pkg_path=allowed,
+            game_dir=g_dir,
+            new_name=(data.get('name') or '').strip() or None,
+            new_image_bytes=new_img_bytes,
+            reencode_bg=bool(data.get('reencodeBg', False)),
+            width=tw,
+            height=th,
+            fit_mode=(data.get('fitMode') or 'cover'),
+            zoom=float(data.get('zoom', 1.0)),
+            offset_x=float(data.get('offsetX', 0.0)),
+            offset_y=float(data.get('offsetY', 0.0)),
+            darken=float(data.get('darken', 0.0)),
+            left_gradient=float(data.get('leftGradient', 0.0)),
+            blur_radius=float(data.get('blurRadius', 0.0)),
+            vignette=float(data.get('vignette', 0.0)),
+            layout_options=layout_opts,
+        )
+        new_bn = os.path.basename(res.get('path') or '').lower()
+        if new_bn and new_bn != old_bn:
+            cfg = load_config()
+            favs = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+            if old_bn in favs:
+                favs.discard(old_bn)
+                favs.add(new_bn)
+                save_config(mainMenuFavorites=sorted(list(favs)))
+        invalidate_tree_cache()
+        return jsonify({'success': True, **res})
+    except main_menu.MainMenuTemplateNotFoundError as exc:
+        return jsonify({'success': False, 'needGameDir': True, 'error': str(exc)}), 400
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/rename', methods=['POST'])
+def api_main_menu_rename():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    new_name = (data.get('newName') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        old_bn = os.path.basename(allowed).lower()
+        new_path = main_menu.rename_main_menu_screen(allowed, new_name)
+        new_bn = os.path.basename(new_path).lower()
+        cfg = load_config()
+        favs = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+        if old_bn in favs:
+            favs.discard(old_bn)
+            favs.add(new_bn)
+            save_config(mainMenuFavorites=sorted(list(favs)))
+        invalidate_tree_cache()
+        return jsonify({'success': True, 'path': new_path, 'name': os.path.basename(new_path)})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
+
+@app.route('/api/main_menu/delete', methods=['POST'])
+def api_main_menu_delete():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    allowed = _mm_resolve_allowed_file(req_path)
+    if not allowed:
+        return jsonify({'success': False, 'error': 'File not found'}), 404
+    try:
+        bn = os.path.basename(allowed).lower()
+        ok = main_menu.delete_main_menu_screen_to_trash(allowed)
+        cfg = load_config()
+        favs = {str(x).lower() for x in (cfg.get('mainMenuFavorites') or []) if x}
+        if bn in favs:
+            favs.discard(bn)
+            save_config(mainMenuFavorites=sorted(list(favs)))
+        invalidate_tree_cache()
+        return jsonify({'success': ok})
+    except Exception as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@app.route('/api/main_menu/reveal', methods=['POST'])
+def api_main_menu_reveal():
+    data = request.get_json(silent=True) or {}
+    req_path = (data.get('path') or '').strip()
+    _, mods_d, lib_d, _ = _mm_get_cfg_and_dirs()
+    target = None
+    if req_path and os.path.isfile(req_path) and _mm_resolve_allowed_file(req_path):
+        target = ('file', os.path.normpath(req_path))
+    elif req_path and os.path.isdir(req_path):
+        if (mods_d and main_menu.is_subpath(req_path, mods_d)) or (lib_d and os.path.isdir(lib_d) and main_menu.is_subpath(req_path, lib_d)):
             target = ('dir', os.path.normpath(req_path))
     if not target:
         return jsonify({'success': False, 'error': 'Path not accessible'}), 404
