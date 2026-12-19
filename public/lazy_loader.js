@@ -54,7 +54,108 @@
     };
   }
 
+  function closeAllSubmenus(exceptWrap) {
+    const wraps = document.querySelectorAll('#headerDropdownMenu .dropdown-submenu-wrap');
+    wraps.forEach((wrap) => {
+      if (wrap === exceptWrap) return;
+      wrap.classList.remove('is-open');
+      const trigger = wrap.querySelector('.dropdown-submenu-trigger');
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      const arrow = wrap.querySelector('.dropdown-submenu-arrow');
+      if (arrow) arrow.textContent = '▸';
+      const sub = wrap.querySelector('.dropdown-submenu');
+      if (sub) {
+        sub.classList.remove('open-left', 'open-right');
+        sub.style.top = '';
+      }
+    });
+  }
+
+  function positionSubmenu(wrap) {
+    const menu = document.getElementById('headerDropdownMenu');
+    const sub = wrap && wrap.querySelector('.dropdown-submenu');
+    const trigger = wrap && wrap.querySelector('.dropdown-submenu-trigger');
+    const arrow = wrap && wrap.querySelector('.dropdown-submenu-arrow');
+    if (!menu || !sub) return;
+
+    sub.classList.remove('open-left', 'open-right');
+    sub.style.top = '-6px';
+    wrap.classList.add('is-open');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+
+    const menuRect = menu.getBoundingClientRect();
+    const subRect = sub.getBoundingClientRect();
+    const spaceRight = window.innerWidth - menuRect.right;
+    const spaceLeft = menuRect.left;
+    const needed = (subRect.width || 250) + 14;
+
+    let openLeft = false;
+    if (spaceRight >= needed && spaceRight >= spaceLeft) {
+      openLeft = false;
+    } else if (spaceLeft >= needed && spaceLeft > spaceRight) {
+      openLeft = true;
+    } else {
+      openLeft = spaceLeft > spaceRight;
+    }
+
+    sub.classList.add(openLeft ? 'open-left' : 'open-right');
+    if (arrow) arrow.textContent = openLeft ? '◂' : '▸';
+
+    const adjustedRect = sub.getBoundingClientRect();
+    if (adjustedRect.bottom > window.innerHeight - 10) {
+      const cssZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const overflowPx = (adjustedRect.bottom - (window.innerHeight - 10)) / cssZoom;
+      sub.style.top = `${Math.round(-6 - overflowPx)}px`;
+    }
+  }
+
+  function bindHeaderSubmenus(headerDropdownMenu) {
+    if (!headerDropdownMenu || headerDropdownMenu._submenusBound) return;
+    headerDropdownMenu._submenusBound = true;
+
+    const wraps = headerDropdownMenu.querySelectorAll('.dropdown-submenu-wrap');
+    wraps.forEach((wrap) => {
+      let closeTimer = null;
+      const openSub = () => {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        closeAllSubmenus(wrap);
+        positionSubmenu(wrap);
+      };
+      const scheduleClose = () => {
+        if (closeTimer) clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => {
+          wrap.classList.remove('is-open');
+          const trigger = wrap.querySelector('.dropdown-submenu-trigger');
+          if (trigger) trigger.setAttribute('aria-expanded', 'false');
+          const arrow = wrap.querySelector('.dropdown-submenu-arrow');
+          if (arrow) arrow.textContent = '▸';
+          closeTimer = null;
+        }, 120);
+      };
+
+      wrap.addEventListener('mouseenter', openSub);
+      wrap.addEventListener('mouseleave', scheduleClose);
+
+      const trigger = wrap.querySelector('.dropdown-submenu-trigger');
+      if (trigger) {
+        trigger.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (wrap.classList.contains('is-open')) {
+            closeAllSubmenus();
+          } else {
+            openSub();
+          }
+        });
+      }
+    });
+  }
+
   function closeDropdownMenu() {
+    closeAllSubmenus();
     const { mainMenuBtn, brandLogoBtn, headerDropdownMenu } = getHeaderMenuElements();
     if (headerDropdownMenu) {
       headerDropdownMenu.style.display = 'none';
@@ -112,6 +213,7 @@
       if (mainMenuBtn) mainMenuBtn.classList.add('is-active');
     }
 
+    closeAllSubmenus();
     headerDropdownMenu.style.display = 'flex';
     headerDropdownMenu.style.flexDirection = 'column';
     headerDropdownMenu.style.zIndex = '10000050';
@@ -123,6 +225,7 @@
     if (headerDropdownMenu && headerDropdownMenu.parentElement !== document.body) {
       document.body.appendChild(headerDropdownMenu);
     }
+    bindHeaderSubmenus(headerDropdownMenu);
 
     if (mainMenuBtn) {
       mainMenuBtn.addEventListener('click', (e) => toggleDropdownMenu(e, mainMenuBtn));
@@ -182,13 +285,16 @@
     'vendor/TransformControls.js',
     'tattoo.js?v=20260907_1355',
   ]);
-  registerLazyFn('openModCheckerModal', ['modcheck.js?v=20261127_2225']);
-  registerLazyFn('openModCheckDeleteConfirmModal', ['modcheck.js?v=20261127_2225']);
+  registerLazyFn('openModCheckerModal', ['modcheck.js?v=20261214_1773']);
+  registerLazyFn('openModCheckDeleteConfirmModal', ['modcheck.js?v=20261214_1773']);
   registerLazyFn('openHighPolyModal', ['polyscan.js?v=20261102_v1350']);
+  registerLazyFn('openDefaultOverridesModal', ['overrides.js?v=20261214_1773']);
+  registerLazyFn('openMainMenuModal', ['main_menu.js?v=20261215_1784']);
+  registerLazyFn('openMainMenuCreatorForMedia', ['main_menu.js?v=20261215_1784']);
   registerLazyFn('openGameConfigModal', ['game_config.js']);
-  registerLazyFn('openGameCatalogModal', ['game_catalog.js?v=20261210_1738']);
-  registerLazyFn('openSaveDetailsModal', ['saves_manager.js?v=20261114_1400']);
-  registerLazyFn('openSaveContextMenu', ['saves_manager.js?v=20261114_1400']);
+  registerLazyFn('openGameCatalogModal', ['game_catalog.js?v=20261216_1795']);
+  registerLazyFn('openSaveDetailsModal', ['saves_genealogy.js?v=20261216_1792', 'saves_manager.js?v=20261216_1792']);
+  registerLazyFn('openSaveContextMenu', ['saves_genealogy.js?v=20261216_1792', 'saves_manager.js?v=20261216_1792']);
 
   // Pre-load lightweight fallbacks (overwritten once the corresponding module loads)
   window.closeSaveModal = function () {};
@@ -197,6 +303,9 @@
   };
   window.resetHighPolyCachedState = function () {
     try { localStorage.removeItem('zs_polyscan_last_scan'); } catch (e) {}
+  };
+  window.resetOverridesCachedState = function () {
+    try { localStorage.removeItem('zs_overrides_last_scan'); } catch (e) {}
   };
 
   window.lazyLoader = {

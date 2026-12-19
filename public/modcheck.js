@@ -66,6 +66,8 @@
   let backupSpaceDebounceTimer = null;
   let backupSpaceCheckState = { checked: false, enough: true, blocked: false, lastData: null };
   let modCheckDeleteConfigWarning = null;
+  let modCheckDeleteCustomFolderWarning = null;
+  let modCheckDeleteCustomFolderWarningText = null;
   let modCheckDeleteAllDuplicatesWarning = null;
   let modCheckDeleteAllDupsWarningHeading = null;
   let modCheckDeleteAllDupsWarningList = null;
@@ -834,6 +836,8 @@
     btnChangeModCheckBackupFolder = document.getElementById('btnChangeModCheckBackupFolder');
     modCheckBackupSpaceStatus = document.getElementById('modCheckBackupSpaceStatus');
     modCheckDeleteConfigWarning = document.getElementById('modCheckDeleteConfigWarning');
+    modCheckDeleteCustomFolderWarning = document.getElementById('modCheckDeleteCustomFolderWarning');
+    modCheckDeleteCustomFolderWarningText = document.getElementById('modCheckDeleteCustomFolderWarningText');
     modCheckDeleteAllDuplicatesWarning = document.getElementById('modCheckDeleteAllDuplicatesWarning');
     modCheckDeleteAllDupsWarningHeading = document.getElementById('modCheckDeleteAllDupsWarningHeading');
     modCheckDeleteAllDupsWarningList = document.getElementById('modCheckDeleteAllDupsWarningList');
@@ -5632,6 +5636,9 @@
     if (modCheckAutoDupOptionsCard) {
       modCheckAutoDupOptionsCard.style.display = 'none';
     }
+    if (modCheckDeleteCustomFolderWarning) {
+      modCheckDeleteCustomFolderWarning.style.display = 'none';
+    }
     setDeleteModalLoadingState(false);
     pendingDeleteItems = [];
     pendingDeleteCallback = null;
@@ -5744,6 +5751,30 @@
     const hasConfigs = pendingDeleteItems.some(i => i.is_config_file || (i.resource_type === 'Config'));
     if (modCheckDeleteConfigWarning) {
       modCheckDeleteConfigWarning.style.display = hasConfigs ? 'block' : 'none';
+    }
+
+    // Check if any items are located in user's curated Overrides folder
+    const customFolderItems = pendingDeleteItems.filter(i => Boolean(i.in_overrides_folder && i.overrides_folder_name));
+    if (modCheckDeleteCustomFolderWarning) {
+      if (customFolderItems.length > 0) {
+        const folderName = customFolderItems[0].overrides_folder_name;
+        modCheckDeleteCustomFolderWarning.style.display = 'block';
+        if (modCheckDeleteCustomFolderWarningText) {
+          modCheckDeleteCustomFolderWarningText.textContent = pendingDeleteItems.length === 1
+            ? t(
+                'overrides.delete_custom_folder_warn_single',
+                { folder: folderName },
+                `⚠️ Внимание! Этот мод находится в вашей выбранной папке Override-замен «Mods / ${folderName}». Убедитесь, что действительно хотите удалить мод из своей папки!`
+              )
+            : t(
+                'overrides.delete_custom_folder_warn_multi',
+                { count: customFolderItems.length, folder: folderName },
+                `⚠️ Внимание! Среди выбранных для удаления есть моды (${customFolderItems.length} шт.) из вашей папки Override-замен «Mods / ${folderName}». Они отмечены в списке ниже — вы можете исключить их кнопкой «×».`
+              );
+        }
+      } else {
+        modCheckDeleteCustomFolderWarning.style.display = 'none';
+      }
     }
 
     // Refresh backup folder display & checkbox
@@ -5953,8 +5984,22 @@
     }
 
     let catBadges = '';
+    const isCustomOverrides = Boolean(item.in_overrides_folder && item.overrides_folder_name);
+    if (isCustomOverrides) {
+      const customLabel = t(
+        'overrides.delete_custom_folder_badge',
+        { folder: item.overrides_folder_name },
+        `Ваша папка (${item.overrides_folder_name})`
+      );
+      const customTip = t(
+        'overrides.delete_custom_folder_warn_single',
+        { folder: item.overrides_folder_name },
+        `⚠️ Внимание! Этот мод находится в вашей выбранной папке Override-замен «Mods / ${item.overrides_folder_name}». Убедитесь, что действительно хотите удалить мод из своей папки!`
+      );
+      catBadges += `<span class="modcheck-delete-custom-folder-badge" title="${escapeHtml(customTip)}">⚠️ 📁 ${escapeHtml(customLabel)}</span> `;
+    }
     if (item.problemCategories && item.problemCategories.length > 0) {
-      catBadges = item.problemCategories.slice(0, 2).map(c => {
+      catBadges += item.problemCategories.slice(0, 2).map(c => {
         const isDupBadge = dupTooltip && /дубликат|duplicate/i.test(String(c));
         const titleAttr = isDupBadge ? ` title="${escapeHtml(dupTooltip)}"` : '';
         return `<span class="modcheck-delete-confirm-badge-cat"${titleAttr}>${escapeHtml(c)}</span>`;
@@ -5981,7 +6026,7 @@
       : '';
 
     return `
-      <div class="modcheck-delete-confirm-item${isDangerousDup ? ' is-dangerous-dup' : ''}" data-uid="${confirmUid}" data-norm-key="${escapeHtml(normKey)}">
+      <div class="modcheck-delete-confirm-item${isDangerousDup ? ' is-dangerous-dup' : ''}${isCustomOverrides ? ' is-custom-overrides-folder' : ''}" data-uid="${confirmUid}" data-norm-key="${escapeHtml(normKey)}">
         <span class="modcheck-delete-confirm-icon">${icon}</span>
         <div class="modcheck-delete-confirm-info">
           <div class="modcheck-delete-confirm-name-row">

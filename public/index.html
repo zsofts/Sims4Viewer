@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sims 4 Viewer by ZSka | CAS & BUILDBUY</title>
   <link rel="icon" type="image/x-icon" href="ico.ico">
-  <link rel="stylesheet" href="style.css?v=20261210_1738">
-  <link rel="stylesheet" href="saves.css?v=20261114_1220">
+  <link rel="stylesheet" href="style.css?v=20261216_1799">
+  <link rel="stylesheet" href="saves.css?v=20261216_1791">
   <link rel="stylesheet" href="media.css?v=20261124_1436">
   <script>
     // Early version loader to prevent any titlebar flash or outdated default
@@ -43,7 +43,7 @@
     } catch (e) { }
   </script>
   <!-- Internationalization (i18n) System -->
-  <script src="i18n.js?v=20261127_2225"></script>
+  <script src="i18n.js?v=20261219_1815"></script>
   <!-- Feature Flags & Edition Management System -->
   <script src="features.js"></script>
   <!-- Theme Management System -->
@@ -317,42 +317,78 @@
             <span class="dropdown-item-icon">🗂️</span>
             <span class="dropdown-item-title" data-i18n="menu.game_catalog">Каталог модов (CAS / BuildBuy)</span>
           </button>
-          <button class="dropdown-item" id="menuItemModChecker" type="button"
-            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openModCheckerModal && window.openModCheckerModal()">
-            <span class="dropdown-item-icon">🩺</span>
-            <span class="dropdown-item-title" data-i18n="menu.mod_checker">Диагностика модов</span>
-          </button>
-          <button class="dropdown-item" id="menuItemHighPolyScan" type="button"
-            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openHighPolyModal && window.openHighPolyModal()">
-            <span class="dropdown-item-icon">📐</span>
-            <span class="dropdown-item-title" data-i18n="menu.high_poly_finder">Поиск высокополигональных модов</span>
-          </button>
+          <div class="dropdown-submenu-wrap" id="menuSubDiagnosticsWrap">
+            <button class="dropdown-item dropdown-submenu-trigger" id="menuItemDiagnostics" type="button"
+              aria-haspopup="true" aria-expanded="false">
+              <span class="dropdown-item-icon">🩺</span>
+              <span class="dropdown-item-title" data-i18n="menu.diagnostics">Диагностика</span>
+              <span class="dropdown-submenu-arrow" aria-hidden="true">▸</span>
+            </button>
+            <div class="dropdown-submenu" id="menuSubDiagnostics" role="menu">
+              <button class="dropdown-item" id="menuItemModChecker" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openModCheckerModal && window.openModCheckerModal()">
+                <span class="dropdown-item-icon">🩺</span>
+                <span class="dropdown-item-title" data-i18n="menu.mod_checker">Диагностика модов</span>
+              </button>
+              <button class="dropdown-item" id="menuItemHighPolyScan" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openHighPolyModal && window.openHighPolyModal()">
+                <span class="dropdown-item-icon">📐</span>
+                <span class="dropdown-item-title" data-i18n="menu.high_poly_finder">Поиск высокополигональных модов</span>
+              </button>
+              <button class="dropdown-item" id="menuItemDefaultOverrides" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openDefaultOverridesModal && window.openDefaultOverridesModal()">
+                <span class="dropdown-item-icon">🧬</span>
+                <span class="dropdown-item-title" data-i18n="menu.default_overrides">Поиск дефолтных замен</span>
+              </button>
+            </div>
+          </div>
           <button class="dropdown-item" id="menuItemDeleteLocalthumbcache" type="button"
             onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openDeleteLocalthumbcacheModal && window.openDeleteLocalthumbcacheModal()">
             <span class="dropdown-item-icon">🗑️</span>
             <span class="dropdown-item-title" data-i18n="menu.delete_localthumbcache">Удалить localthumbcache</span>
           </button>
           <div class="dropdown-divider"></div>
-          <button class="dropdown-item" id="menuItemConfigPlumbob" type="button"
-            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('plumbob')">
-            <span class="dropdown-item-icon">💎</span>
-            <span class="dropdown-item-title" data-i18n="menu.config_plumbob">Конфиг игры Plumbob</span>
-          </button>
-          <button class="dropdown-item" id="menuItemConfigCamera" type="button"
-            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('camera')">
-            <span class="dropdown-item-icon">📷</span>
-            <span class="dropdown-item-title" data-i18n="menu.config_camera">Конфиг игры Camera</span>
-          </button>
-          <button class="dropdown-item" id="menuItemConfigVideoCamera" type="button"
-            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('videocamera')">
-            <span class="dropdown-item-icon">🎬</span>
-            <span class="dropdown-item-title" data-i18n="menu.config_videocamera">Конфиг игры VideoCamera</span>
-          </button>
+          <div class="dropdown-submenu-wrap" id="menuSubGameConfigsWrap">
+            <button class="dropdown-item dropdown-submenu-trigger" id="menuItemGameConfigs" type="button"
+              aria-haspopup="true" aria-expanded="false">
+              <span class="dropdown-item-icon">⚙️</span>
+              <span class="dropdown-item-title" data-i18n="menu.game_configs">Конфиги игры</span>
+              <span class="dropdown-submenu-arrow" aria-hidden="true">▸</span>
+            </button>
+            <div class="dropdown-submenu" id="menuSubGameConfigs" role="menu">
+              <button class="dropdown-item" id="menuItemConfigPlumbob" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('plumbob')">
+                <span class="dropdown-item-icon">💎</span>
+                <span class="dropdown-item-title" data-i18n="menu.config_plumbob">Конфиг игры Plumbob</span>
+              </button>
+              <button class="dropdown-item" id="menuItemConfigCamera" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('camera')">
+                <span class="dropdown-item-icon">📷</span>
+                <span class="dropdown-item-title" data-i18n="menu.config_camera">Конфиг игры Camera</span>
+              </button>
+              <button class="dropdown-item" id="menuItemConfigVideoCamera" type="button"
+                onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openGameConfigModal && window.openGameConfigModal('videocamera')">
+                <span class="dropdown-item-icon">🎬</span>
+                <span class="dropdown-item-title" data-i18n="menu.config_videocamera">Конфиг игры VideoCamera</span>
+              </button>
+            </div>
+          </div>
           <div class="dropdown-divider"></div>
+          <button class="dropdown-item" id="menuItemTattooStudio" type="button"
+            data-tier="public" data-feature="tattoo_studio"
+            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openTattooStudio && window.openTattooStudio()">
+            <span class="dropdown-item-icon">🎨</span>
+            <span class="dropdown-item-title" data-i18n="menu.tattoo_studio">Студия татуировок</span>
+          </button>
           <button class="dropdown-item" id="menuItemLoadingScreens" type="button"
             onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openLoadingScreensModal && window.openLoadingScreensModal()">
             <span class="dropdown-item-icon">🖼️</span>
             <span class="dropdown-item-title" data-i18n="menu.loading_screens">Менеджер загрузочных экранов</span>
+          </button>
+          <button class="dropdown-item" id="menuItemMainMenu" type="button"
+            onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openMainMenuModal && window.openMainMenuModal()">
+            <span class="dropdown-item-icon">🏠</span>
+            <span class="dropdown-item-title" data-i18n="menu.main_menu">Менеджер главного экрана</span>
           </button>
           <button class="dropdown-item" id="menuItemCreateMergePack" type="button"
             onclick="window.closeDropdownMenu && window.closeDropdownMenu(); window.openCreateMergePackModal && window.openCreateMergePackModal()">
@@ -378,7 +414,11 @@
     <aside class="sidebar">
       <div class="sidebar-header">
         <h3 data-i18n="folders.title">Папки</h3>
-        <div style="display: flex; align-items: center; gap: 6px;">
+        <div class="sidebar-header-actions" style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+          <button class="sidebar-action-btn sidebar-catalog-btn" id="btnSidebarGameCatalog" type="button"
+            data-i18n="folders.btn_mod_catalog" data-i18n-title="menu.game_catalog"
+            title="Каталог модов (CAS / BuildBuy)"
+            onclick="window.openGameCatalogModal && window.openGameCatalogModal()">Каталог модов</button>
           <!-- Folder Sort Dropdown -->
           <div class="folder-sort-wrap" style="position: relative;">
             <button class="sidebar-action-btn" id="btnFolderSort" title="Сортировка папок"
@@ -1563,7 +1603,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
             </svg>
-            <span data-i18n="settings.tab_cache">Настройки кеша</span>
+            <span data-i18n="settings.tab_cache">Настройки кэша</span>
           </button>
           <button type="button" class="settings-tab-btn" data-tab="tabSettingsTools">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1610,86 +1650,86 @@
 
           <!-- TAB 1: Настройки путей -->
           <div class="settings-tab-pane active" id="tabSettingsPaths">
-            <div class="settings-section">
-              <label for="modsPathInput" class="settings-label" data-i18n="settings.paths_mods">📁 Абсолютный путь к
-                папке The Sims 4 Mods:</label>
-              <div class="path-input-group">
+            <div class="paths-card">
+              <div class="paths-card-head">
+                <label for="modsPathInput" class="paths-card-title" data-i18n="settings.paths_mods">📁 Абсолютный путь к
+                  папке The Sims 4 Mods:</label>
+              </div>
+              <div class="path-input-group paths-input-row">
                 <input type="text" id="modsPathInput"
                   placeholder="C:\Users\...\Documents\Electronic Arts\The Sims 4\Mods" spellcheck="false">
-                <button class="btn-primary" id="browseFolderBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-primary" id="browseFolderBtn" data-i18n="settings.paths_browse">Обзор...</button>
               </div>
-              <div class="settings-status" id="settingsStatus"></div>
-              <div class="settings-presets" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
-                <span class="preset-title" data-i18n="settings.paths_quick_title">Быстрый выбор:</span>
-                <button class="btn-preset" id="presetDefaultBtn" data-i18n="settings.paths_preset_default">📁
+              <div class="paths-card-actions">
+                <button type="button" class="btn-preset paths-pill-btn" id="presetDefaultBtn" data-i18n="settings.paths_preset_default">📁
                   Стандартная папка EA</button>
-                <button type="button" class="btn-secondary" id="reindexModsBtn"
-                  style="align-self: flex-start; margin-top: 4px; font-size: calc(12px * var(--app-font-scale, 1)); font-weight: 600; padding: 6px 14px;"
+                <button type="button" class="btn-secondary paths-pill-btn" id="reindexModsBtn"
                   data-i18n="settings.paths_reindex_btn">🔄 Полная переиндексация модов</button>
               </div>
+              <div class="settings-status" id="settingsStatus"></div>
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <label for="trayPathInput" class="settings-label" data-i18n="settings.paths_tray">📁 Папка The Sims 4 Tray
-                (сохраненные семьи и участки):</label>
-              <div class="path-input-group">
+            <div class="paths-card">
+              <div class="paths-card-head">
+                <label for="trayPathInput" class="paths-card-title" data-i18n="settings.paths_tray">📁 Папка The Sims 4 Tray
+                  (сохраненные семьи и участки):</label>
+              </div>
+              <div class="path-input-group paths-input-row">
                 <input type="text" id="trayPathInput"
                   placeholder="C:\Users\...\Documents\Electronic Arts\The Sims 4\Tray" spellcheck="false">
-                <button class="btn-primary" id="browseTrayBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-primary" id="browseTrayBtn" data-i18n="settings.paths_browse">Обзор...</button>
               </div>
-              <div class="settings-hint" data-i18n="settings.paths_tray_hint">
+              <div class="paths-card-hint" data-i18n="settings.paths_tray_hint">
                 Папка, где игра The Sims 4 сохраняет библиотеки семей и участков (обычно рядом с Mods).
               </div>
-              <div class="settings-presets" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
-                <button class="btn-preset" id="presetDefaultTrayBtn" data-i18n="settings.paths_preset_tray">📁
+              <div class="paths-card-actions">
+                <button type="button" class="btn-preset paths-pill-btn" id="presetDefaultTrayBtn" data-i18n="settings.paths_preset_tray">📁
                   Стандартная папка Tray EA</button>
               </div>
               <div class="settings-status" id="trayStatus"></div>
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <label for="savesPathInput" class="settings-label" data-i18n="settings.paths_saves">💾 Папка The Sims 4
-                saves (сохранения игры):</label>
-              <div class="path-input-group">
+            <div class="paths-card">
+              <div class="paths-card-head">
+                <label for="savesPathInput" class="paths-card-title" data-i18n="settings.paths_saves">💾 Папка The Sims 4
+                  saves (сохранения игры):</label>
+              </div>
+              <div class="path-input-group paths-input-row">
                 <input type="text" id="savesPathInput"
                   placeholder="C:\Users\...\Documents\Electronic Arts\The Sims 4\saves" spellcheck="false">
-                <button class="btn-primary" id="browseSavesBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-primary" id="browseSavesBtn" data-i18n="settings.paths_browse">Обзор...</button>
               </div>
-              <div class="settings-hint" data-i18n="settings.paths_saves_hint">
+              <div class="paths-card-hint" data-i18n="settings.paths_saves_hint">
                 Папка, где игра The Sims 4 хранит файлы сохранений (.save и .ver0 - .ver4).
               </div>
-              <div class="settings-presets" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
-                <button class="btn-preset" id="presetDefaultSavesBtn" data-i18n="settings.paths_preset_saves">📁
+              <div class="paths-card-actions">
+                <button type="button" class="btn-preset paths-pill-btn" id="presetDefaultSavesBtn" data-i18n="settings.paths_preset_saves">📁
                   Стандартная папка сохранений EA</button>
               </div>
               <div class="settings-status" id="savesStatus"></div>
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <label for="gamePathInput" class="settings-label" data-i18n="settings.paths_game">🎮 Папка установленной
-                игры (для поиска мешей базовой игры):</label>
-              <div class="path-input-group">
+            <div class="paths-card">
+              <div class="paths-card-head">
+                <label for="gamePathInput" class="paths-card-title" data-i18n="settings.paths_game">🎮 Папка установленной
+                  игры (для поиска мешей базовой игры):</label>
+              </div>
+              <div class="path-input-group paths-input-row">
                 <input type="text" id="gamePathInput" placeholder="C:\Program Files (x86)\Origin Games\The Sims 4"
                   spellcheck="false">
-                <button class="btn-primary" id="browseGameBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-primary" id="browseGameBtn" data-i18n="settings.paths_browse">Обзор...</button>
               </div>
-              <div class="settings-hint" data-i18n="settings.paths_game_hint">
+              <div class="paths-card-hint" data-i18n="settings.paths_game_hint">
                 Многие моды не содержат меш — он лежит в паках игры или в моде-зависимости. Укажите папку с Data\Client;
                 индексируются и игра, и папка модов.
               </div>
-              <div class="index-row" style="margin-top: 10px;">
-                <button class="btn-primary" id="buildIndexBtn" data-i18n="settings.paths_build_index">🔍 Построить
+              <div class="paths-card-actions index-row">
+                <button type="button" class="btn-primary paths-pill-btn" id="buildIndexBtn" data-i18n="settings.paths_build_index">🔍 Построить
                   индекс</button>
-                <button class="btn-secondary" id="clearIndexBtn" data-i18n="settings.paths_clear_index">🗑️ Сбросить
+                <button type="button" class="btn-secondary paths-pill-btn" id="clearIndexBtn" data-i18n="settings.paths_clear_index">🗑️ Сбросить
                   индекс</button>
               </div>
-              <div class="index-progress" id="indexProgress" hidden style="margin-top: 10px;">
+              <div class="index-progress" id="indexProgress" hidden>
                 <div class="index-bar">
                   <div class="index-bar-fill" id="indexBarFill"></div>
                 </div>
@@ -1698,17 +1738,42 @@
               <div class="settings-status" id="indexStatus"></div>
             </div>
 
-            <div class="settings-divider"></div>
+            <div class="paths-card paths-card-backup">
+              <div class="paths-card-head">
+                <label for="backupPathInput" class="paths-card-title" data-i18n="settings.paths_backup">🛡️ Папка резервных копий (бэкап при удалении):</label>
+              </div>
+              <div class="path-input-group paths-input-row">
+                <input type="text" id="backupPathInput"
+                  data-i18n-placeholder="settings.paths_backup_placeholder"
+                  placeholder="Не выбрана — укажите папку для резервных копий" spellcheck="false">
+                <button type="button" class="btn-primary" id="browseBackupBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-secondary paths-clear-btn" id="clearBackupPathBtn"
+                  data-i18n-title="settings.paths_backup_clear_title"
+                  title="Очистить папку бэкапа">✕</button>
+              </div>
+              <div class="paths-card-hint" data-i18n="settings.paths_backup_hint">
+                Сюда сохраняются резервные копии удаляемых модов. Настройка синхронизирована со всеми окнами удаления и диагностики.
+              </div>
+              <div class="paths-card-actions">
+                <label class="paths-backup-toggle">
+                  <input type="checkbox" id="cbSettingsBackupDefault">
+                  <span data-i18n="settings.paths_backup_default_cb">Создавать резервную копию перед удалением по умолчанию</span>
+                </label>
+              </div>
+              <div class="settings-status" id="backupPathStatus"></div>
+            </div>
 
-            <div class="settings-section">
-              <label for="s4sPathInput" class="settings-label" data-i18n="settings.paths_s4s">🛠️ Путь к Sims 4 Studio
-                (папка или S4Studio.exe):</label>
-              <div class="path-input-group">
+            <div class="paths-card">
+              <div class="paths-card-head">
+                <label for="s4sPathInput" class="paths-card-title" data-i18n="settings.paths_s4s">🛠️ Путь к Sims 4 Studio
+                  (папка или S4Studio.exe):</label>
+              </div>
+              <div class="path-input-group paths-input-row">
                 <input type="text" id="s4sPathInput" placeholder="C:\Program Files (x86)\Sims 4 Studio\S4Studio.exe"
                   spellcheck="false">
-                <button class="btn-primary" id="browseS4SBtn" data-i18n="settings.paths_browse">Обзор...</button>
+                <button type="button" class="btn-primary" id="browseS4SBtn" data-i18n="settings.paths_browse">Обзор...</button>
               </div>
-              <div class="settings-hint" data-i18n="settings.paths_s4s_hint">
+              <div class="paths-card-hint" data-i18n="settings.paths_s4s_hint">
                 Позволяет открывать моды (.package) напрямую в Sims 4 Studio из контекстного меню карточки и из кнопки
                 под 3D окном.
               </div>
@@ -1795,6 +1860,7 @@
 
                 <button class="theme-action-btn quick-accent-btn" data-accent="reset" data-name="По теме"
                   style="padding: 4px 12px; border-radius: 14px;" title="Сбросить акцент на значение темы"
+                  data-i18n-title="settings.appearance_accent_reset_title"
                   data-i18n="settings.appearance_accent_reset">Сброс</button>
               </div>
             </div>
@@ -1802,152 +1868,92 @@
 
           <!-- TAB: Настройка интерфейса -->
           <div class="settings-tab-pane" id="tabSettingsInterface">
-            <div class="settings-section">
-              <div class="theme-section-title">
-                <span data-i18n="settings.interface_scale_title">🔍 Масштабирование интерфейса</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <div class="settings-block-head-left">
+                  <label for="uiScaleSlider" class="settings-block-title" data-i18n="settings.interface_scale_title">🔍 Масштабирование интерфейса</label>
+                  <span id="uiScaleValueBadge" class="settings-value-pill settings-value-accent">100%</span>
+                </div>
+                <button type="button" id="btnResetUiScale" class="theme-action-btn settings-reset-btn"
+                  title="Сбросить масштаб на стандартные 100%" data-i18n-title="settings.interface_scale_reset_tip">
+                  <span data-i18n="settings.interface_scale_reset_btn">Сброс (100%)</span>
+                </button>
               </div>
-              <p class="settings-section-desc"
-                style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-muted); margin: 6px 0 16px 0;"
-                data-i18n="settings.interface_scale_hint">
+              <div class="settings-block-hint" data-i18n="settings.interface_scale_hint">
                 Настройте масштаб элементов программы (текст, иконки, панели и окна). Изменения применяются мгновенно.
-              </p>
-
-              <div class="settings-control-card"
-                style="background: var(--bg-card, rgba(255,255,255,0.03)); border: 1px solid var(--border-color, rgba(255,255,255,0.1)); border-radius: 8px; padding: 16px;">
-                <div
-                  style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-                  <div style="display: flex; align-items: center; gap: 10px;">
-                    <label for="uiScaleSlider"
-                      style="font-size: calc(14px * var(--app-font-scale, 1)); font-weight: 500; color: var(--text-main);"
-                      data-i18n="settings.interface_scale_label">Масштаб окна:</label>
-                    <span id="uiScaleValueBadge"
-                      style="display: inline-block; padding: 2px 8px; background: var(--accent-color, #00FF99); color: #000; font-weight: 700; border-radius: 12px; font-size: calc(12px * var(--app-font-scale, 1)); min-width: 48px; text-align: center;">100%</span>
-                  </div>
-                  <button type="button" id="btnResetUiScale" class="theme-action-btn"
-                    style="padding: 4px 12px; font-size: calc(12px * var(--app-font-scale, 1));"
-                    title="Сбросить масштаб на стандартные 100%" data-i18n-title="settings.interface_scale_reset_tip">
-                    <span data-i18n="settings.interface_scale_reset_btn">Сброс (100%)</span>
-                  </button>
-                </div>
-
-                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
-                  <span style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted);">70%</span>
-                  <input type="range" id="uiScaleSlider" min="70" max="150" step="5" value="100"
-                    style="flex: 1; cursor: pointer; accent-color: var(--accent-color, #00FF99);">
-                  <span style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted);">150%</span>
-                </div>
-
-                <!-- Presets -->
-                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                  <span
-                    style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted); margin-right: 4px;"
-                    data-i18n="settings.interface_presets_label">Пресеты:</span>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="75">75%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="85">85%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="90">90%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="100">100%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="110">110%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="125">125%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="140">140%</button>
-                  <button type="button" class="ui-scale-preset-btn" data-scale="150">150%</button>
-                </div>
               </div>
-
-              <div
-                style="margin-top: 14px; font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted); line-height: 1.5;"
-                data-i18n="settings.interface_scale_shortcuts_hint">
+              <div class="settings-slider-row">
+                <span class="settings-slider-edge">70%</span>
+                <input type="range" id="uiScaleSlider" min="70" max="150" step="5" value="100">
+                <span class="settings-slider-edge">150%</span>
+              </div>
+              <div class="settings-presets-row">
+                <span class="settings-presets-lbl" data-i18n="settings.interface_presets_label">Пресеты:</span>
+                <button type="button" class="ui-scale-preset-btn" data-scale="75">75%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="85">85%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="90">90%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="100">100%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="110">110%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="125">125%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="140">140%</button>
+                <button type="button" class="ui-scale-preset-btn" data-scale="150">150%</button>
+              </div>
+              <div class="settings-block-footnote" data-i18n="settings.interface_scale_shortcuts_hint">
                 💡 Горячие клавиши: Ctrl + плюс / минус для изменения масштаба, Ctrl + 0 для сброса на 100%.
               </div>
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div class="theme-section-title">
-                <span data-i18n="settings.interface_fontsize_title">🔤 Размер шрифта</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <div class="settings-block-head-left">
+                  <label for="uiFontSizeSlider" class="settings-block-title" data-i18n="settings.interface_fontsize_title">🔤 Размер шрифта</label>
+                  <span id="uiFontSizeValueBadge" class="settings-value-pill settings-value-accent">13 px</span>
+                </div>
+                <button type="button" id="btnResetUiFontSize" class="theme-action-btn settings-reset-btn"
+                  title="Сбросить размер шрифта на стандартный (13 px)"
+                  data-i18n-title="settings.interface_fontsize_reset_tip">
+                  <span data-i18n="settings.interface_fontsize_reset_btn">Сброс (13 px)</span>
+                </button>
               </div>
-              <p class="settings-section-desc"
-                style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-muted); margin: 6px 0 16px 0;"
-                data-i18n="settings.interface_fontsize_hint">
-                Настройте базовый размер шрифта интерфейса программы. Изменения применяются мгновенно ко всем текстам и
-                панелям.
-              </p>
-
-              <div class="settings-control-card"
-                style="background: var(--bg-card, rgba(255,255,255,0.03)); border: 1px solid var(--border-color, rgba(255,255,255,0.1)); border-radius: 8px; padding: 16px;">
-                <div
-                  style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-                  <div style="display: flex; align-items: center; gap: 10px;">
-                    <label for="uiFontSizeSlider"
-                      style="font-size: calc(14px * var(--app-font-scale, 1)); font-weight: 500; color: var(--text-main);"
-                      data-i18n="settings.interface_fontsize_label">Размер шрифта:</label>
-                    <span id="uiFontSizeValueBadge"
-                      style="display: inline-block; padding: 2px 8px; background: var(--accent-color, #00FF99); color: #000; font-weight: 700; border-radius: 12px; font-size: calc(12px * var(--app-font-scale, 1)); min-width: 48px; text-align: center;">13
-                      px</span>
-                  </div>
-                  <button type="button" id="btnResetUiFontSize" class="theme-action-btn"
-                    style="padding: 4px 12px; font-size: calc(12px * var(--app-font-scale, 1));"
-                    title="Сбросить размер шрифта на стандартный (13 px)"
-                    data-i18n-title="settings.interface_fontsize_reset_tip">
-                    <span data-i18n="settings.interface_fontsize_reset_btn">Сброс (13 px)</span>
-                  </button>
-                </div>
-
-                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
-                  <span style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted);">11 px</span>
-                  <input type="range" id="uiFontSizeSlider" min="11" max="18" step="1" value="13"
-                    style="flex: 1; cursor: pointer; accent-color: var(--accent-color, #00FF99);">
-                  <span style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted);">18 px</span>
-                </div>
-
-                <!-- Presets -->
-                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                  <span
-                    style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted); margin-right: 4px;"
-                    data-i18n="settings.interface_presets_label">Пресеты:</span>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="11">11 px</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="12">12 px</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="13">13 px (<span
-                      data-i18n="settings.interface_default_badge">Дефолт</span>)</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="14">14 px</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="15">15 px</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="16">16 px</button>
-                  <button type="button" class="ui-fontsize-preset-btn" data-size="18">18 px</button>
-                </div>
+              <div class="settings-block-hint" data-i18n="settings.interface_fontsize_hint">
+                Настройте базовый размер шрифта интерфейса программы. Изменения применяются мгновенно ко всем текстам и панелям.
+              </div>
+              <div class="settings-slider-row">
+                <span class="settings-slider-edge">11 px</span>
+                <input type="range" id="uiFontSizeSlider" min="11" max="18" step="1" value="13">
+                <span class="settings-slider-edge">18 px</span>
+              </div>
+              <div class="settings-presets-row">
+                <span class="settings-presets-lbl" data-i18n="settings.interface_presets_label">Пресеты:</span>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="11">11 px</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="12">12 px</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="13">13 px (<span
+                    data-i18n="settings.interface_default_badge">Дефолт</span>)</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="14">14 px</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="15">15 px</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="16">16 px</button>
+                <button type="button" class="ui-fontsize-preset-btn" data-size="18">18 px</button>
               </div>
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div class="theme-section-title">
-                <span data-i18n="settings.interface_history_tab_title">📜 Экранная кнопка «История»</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <div class="settings-block-head-left">
+                  <span class="settings-block-title" data-i18n="settings.interface_history_tab_title">📜 Экранная кнопка «История»</span>
+                </div>
               </div>
-              <p class="settings-section-desc"
-                style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-muted); margin: 6px 0 16px 0;"
-                data-i18n="settings.interface_history_tab_hint">
+              <div class="settings-block-hint" data-i18n="settings.interface_history_tab_hint">
                 Настройка отображения и расположения экранной плавающей кнопки быстрого вызова истории действий.
-              </p>
-
-              <div class="settings-control-card"
-                style="background: var(--bg-card, rgba(255,255,255,0.03)); border: 1px solid var(--border-color, rgba(255,255,255,0.1)); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
-                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none;">
-                  <input type="checkbox" id="settingHistoryTabVisible" checked
-                    style="width: 18px; height: 18px; cursor: pointer; accent-color: var(--accent-color, #00FF99);">
-                  <span
-                    style="font-size: calc(14px * var(--app-font-scale, 1)); font-weight: 500; color: var(--text-main);"
-                    data-i18n="settings.interface_history_tab_visible">Отображать экранную кнопку «История»</span>
+              </div>
+              <div class="settings-history-row">
+                <label class="settings-history-check">
+                  <input type="checkbox" id="settingHistoryTabVisible" checked>
+                  <span data-i18n="settings.interface_history_tab_visible">Отображать экранную кнопку «История»</span>
                 </label>
-
-                <div
-                  style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border-color, rgba(255,255,255,0.08));">
-                  <label for="settingHistoryTabSide"
-                    style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-secondary, #ccc);"
-                    data-i18n="settings.interface_history_tab_side">Расположение кнопки и панели:</label>
-                  <select id="settingHistoryTabSide" class="settings-select"
-                    style="min-width: 200px; padding: 6px 12px; border-radius: 6px; background: var(--bg-surface, #1e1e24); border: 1px solid var(--border-glass, rgba(255,255,255,0.15)); color: var(--text-main, #fff); font-size: calc(13px * var(--app-font-scale, 1)); cursor: pointer;">
-                    <option value="right" data-i18n="settings.interface_history_side_right">Справа (по умолчанию)
-                    </option>
+                <div class="settings-history-side">
+                  <label for="settingHistoryTabSide" data-i18n="settings.interface_history_tab_side">Расположение кнопки и панели:</label>
+                  <select id="settingHistoryTabSide" class="settings-select">
+                    <option value="right" data-i18n="settings.interface_history_side_right">Справа (по умолчанию)</option>
                     <option value="left" data-i18n="settings.interface_history_side_left">Слева</option>
                   </select>
                 </div>
@@ -1987,75 +1993,54 @@
             </div>
           </div>
 
-          <!-- TAB 4: Настройки кеша -->
+          <!-- TAB 4: Настройки кэша -->
           <div class="settings-tab-pane" id="tabSettingsCache">
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.cache_tex_label">🖼️ Кэш 3D
-                  текстур:</label>
-                <span id="cacheSizeLabel"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">100
-                  MB</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="cacheSizeSlider" class="settings-block-title" data-i18n="settings.cache_tex_label">🖼️ Кэш 3D текстур:</label>
+                <span id="cacheSizeLabel" class="settings-value-pill">100 MB</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.cache_tex_hint">
+              <div class="settings-block-hint" data-i18n="settings.cache_tex_hint">
                 Ограничение размера папки кэша для быстрой загрузки текстур 3D моделей.
               </div>
-              <input type="range" id="cacheSizeSlider" min="50" max="1000" step="50" value="100" style="width: 100%;">
+              <input type="range" id="cacheSizeSlider" class="settings-range" min="50" max="1000" step="50" value="100">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.cache_thumb_label">🎴 Кэш
-                  миниатюр (карточек):</label>
-                <span id="thumbCacheSizeLabel"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">300
-                  MB</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="thumbCacheSizeSlider" class="settings-block-title" data-i18n="settings.cache_thumb_label">🎴 Кэш миниатюр (карточек):</label>
+                <span id="thumbCacheSizeLabel" class="settings-value-pill">300 MB</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.cache_thumb_hint">
+              <div class="settings-block-hint" data-i18n="settings.cache_thumb_hint">
                 Ограничение размера папки кэша для миниатюр предпросмотра модов.
               </div>
-              <input type="range" id="thumbCacheSizeSlider" min="50" max="500" step="10" value="300"
-                style="width: 100%;">
+              <input type="range" id="thumbCacheSizeSlider" class="settings-range" min="50" max="500" step="10" value="300">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.cache_mesh_label">📐 Кэш
-                  3D-мешей:</label>
-                <span id="meshCacheSizeLabel"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">100
-                  MB</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="meshCacheSizeSlider" class="settings-block-title" data-i18n="settings.cache_mesh_label">📐 Кэш 3D-мешей:</label>
+                <span id="meshCacheSizeLabel" class="settings-value-pill">100 MB</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.cache_mesh_hint">
+              <div class="settings-block-hint" data-i18n="settings.cache_mesh_hint">
                 Ограничение размера папки кэша для оптимизированной 3D геометрии.
               </div>
-              <input type="range" id="meshCacheSizeSlider" min="50" max="500" step="10" value="100"
-                style="width: 100%;">
+              <input type="range" id="meshCacheSizeSlider" class="settings-range" min="50" max="500" step="10" value="100">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div class="index-row"
-                style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-                <button class="btn-secondary" id="openCacheLocationBtn"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px;"
+            <div class="settings-block-card">
+              <div class="settings-cache-actions">
+                <button type="button" class="btn-secondary settings-cache-btn" id="openCacheLocationBtn"
                   title="Открыть папку с кэшем в проводнике" data-i18n-title="settings.cache_open_location">
                   📁 <span data-i18n="settings.cache_open_location">Открыть расположение</span>
                 </button>
-                <button class="btn-secondary" id="clearCacheBtn"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px;"
+                <button type="button" class="btn-secondary settings-cache-btn" id="clearCacheBtn"
                   title="Очистить временные текстуры, миниатюры и 3D-меши"
                   data-i18n-title="settings.cache_btn_clean_temp">
                   🗑️ <span id="clearCacheBtnText" data-i18n="settings.cache_clear_media">Очистить кэш медиа</span>
                   (<span id="currentCacheSize">...</span>)
                 </button>
-                <button class="btn-danger" id="clearAllCacheBtn"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px;"
+                <button type="button" class="btn-danger settings-cache-btn" id="clearAllCacheBtn"
                   title="Полностью удалить всю папку .cache (включая базу данных и все превью)"
                   data-i18n-title="settings.cache_clear_all">
                   💥 <span id="clearAllCacheBtnText" data-i18n="settings.cache_clear_all">Очистить весь кэш</span>
@@ -2066,110 +2051,145 @@
 
           <!-- TAB: Инструменты -->
           <div class="settings-tab-pane" id="tabSettingsTools">
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.tools_modcheck_title">🩺
-                  Диагностика и проверка модов:</label>
+            <div class="settings-tools-grid">
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_game_catalog_title">🗂️ Каталог модов:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_game_catalog_hint">
+                    Единый обзор всех модов CAS и Build/Buy по игровым разделам, категориям, комнатам и цветам.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenGameCatalogFromSettings">
+                  🗂️ <span data-i18n="settings.tools_game_catalog_btn">Каталог модов</span>
+                </button>
               </div>
-              <div class="settings-hint" style="margin-bottom: 12px; line-height: 1.5;"
-                data-i18n="settings.tools_modcheck_hint">
-                Комплексная проверка папки Mods на дубликаты, конфликты, поврежденные файлы, отсутствующие меши и
-                мусорные архивы/файлы.
+
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_create_pack_title">📦 Создать пак:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_create_pack_hint">
+                    Объединение нескольких .package модов в один общий Merge-пак с сохранением всех ресурсов.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenCreateMergePackFromSettings">
+                  📦 <span data-i18n="settings.tools_create_pack_btn">Создать пак</span>
+                </button>
               </div>
-              <div>
-                <button type="button" class="btn-primary" id="btnOpenModCheckFromSettings"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600;">
+
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_modcheck_title">🩺 Диагностика и проверка модов:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_modcheck_hint">
+                    Комплексная проверка папки Mods на дубликаты, конфликты, поврежденные файлы, отсутствующие меши и мусорные архивы/файлы.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenModCheckFromSettings">
                   🩺 <span data-i18n="settings.tools_modcheck_btn">Диагностика модов</span>
                 </button>
               </div>
-            </div>
 
-            <div class="settings-divider" style="margin: 20px 0;"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.tools_high_poly_title">📐
-                  Поиск высокополигональных модов:</label>
-              </div>
-              <div class="settings-hint" style="margin-bottom: 12px; line-height: 1.5;"
-                data-i18n="settings.tools_high_poly_hint">
-                Сканирование 3D-моделей CAS и Build/Buy во всех модах и Merge-паках для выявления перегруженных
-                полигонами мешей, вызывающих лаги и падение FPS.
-              </div>
-              <div>
-                <button type="button" class="btn-primary" id="btnOpenHighPolyFromSettings"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600;">
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_high_poly_title">📐 Поиск высокополигональных модов:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_high_poly_hint">
+                    Сканирование 3D-моделей CAS и Build/Buy во всех модах и Merge-паках для выявления перегруженных полигонами мешей, вызывающих лаги и падение FPS.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenHighPolyFromSettings">
                   📐 <span data-i18n="settings.tools_high_poly_btn">Поиск высокополигональных модов</span>
                 </button>
               </div>
-            </div>
 
-            <div class="settings-divider" style="margin: 20px 0;"></div>
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_overrides_title">🧬 Поиск дефолтных замен:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_overrides_hint">
+                    Поиск модов Override / Default Replacement, заменяющих базовые игровые тела, ноги, глаза и объекты, а также конфликтов между ними.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenOverridesFromSettings">
+                  🧬 <span data-i18n="settings.tools_overrides_btn">Поиск дефолтных замен</span>
+                </button>
+              </div>
 
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.tools_game_config_title">🎮
-                  Конфигурации игры The Sims 4:</label>
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_loading_screens_title">🖼️ Менеджер загрузочных экранов:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_loading_screens_hint">
+                    Создание собственных загрузочных экранов, случайная ротация и управление сохранёнными экранами.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenLoadingScreensFromSettings">
+                  🖼️ <span data-i18n="settings.tools_loading_screens_btn">Менеджер загрузочных экранов</span>
+                </button>
               </div>
-              <div class="settings-hint" style="margin-bottom: 12px; line-height: 1.5;"
-                data-i18n="settings.tools_game_config_hint">
-                Редактирование игровых конфигурационных файлов (Default.ini, Camera.ini, VideoCamera.ini): цвет и
-                прозрачность пламбоба, параметры и скорость камеры.
+
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_main_menu_title">🏠 Менеджер главного меню:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_main_menu_hint">
+                    Настройка фона, логотипа, меню и скрытие рекламных баннеров на главном экране The Sims 4.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenMainMenuFromSettings">
+                  🏠 <span data-i18n="settings.tools_main_menu_btn">Менеджер главного меню</span>
+                </button>
               </div>
-              <div>
-                <button type="button" class="btn-primary" id="btnOpenGameConfigFromSettings"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600;">
+
+              <div class="settings-block-card settings-tool-card" data-tier="public" data-feature="tattoo_studio">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_tattoo_title">🎨 Тату студия:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_tattoo_hint">
+                    Редактор для рисования, нанесения на манекен и экспорта пользовательских татуировок в .package.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenTattooStudioFromSettings">
+                  🎨 <span data-i18n="settings.tools_tattoo_btn">Тату студия</span>
+                </button>
+              </div>
+
+              <div class="settings-block-card settings-tool-card">
+                <div class="settings-tool-card-top">
+                  <div class="settings-block-title" data-i18n="settings.tools_game_config_title">🎮 Конфигурации игры The Sims 4:</div>
+                  <div class="settings-block-hint" data-i18n="settings.tools_game_config_hint">
+                    Редактирование игровых конфигурационных файлов (Default.ini, Camera.ini, VideoCamera.ini): цвет и прозрачность пламбоба, параметры и скорость камеры.
+                  </div>
+                </div>
+                <button type="button" class="btn-primary settings-tool-card-btn" id="btnOpenGameConfigFromSettings">
                   🎮 <span data-i18n="settings.tools_game_config_btn">Конфигурации игры The Sims 4</span>
                 </button>
               </div>
             </div>
 
-            <div class="settings-divider" style="margin: 20px 0;"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;"
-                  data-i18n="settings.tools_localthumbcache_title">🖼️ Игровой кэш превью (localthumbcache):</label>
+            <div class="settings-block-card settings-tool-cache-card">
+              <div class="settings-block-head">
+                <span class="settings-block-title" data-i18n="settings.tools_localthumbcache_title">🖼️ Игровой кэш превью (localthumbcache):</span>
                 <span id="localthumbcacheStatusBadge" class="tools-status-badge">...</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 12px; line-height: 1.5;"
-                data-i18n="settings.tools_localthumbcache_hint">
-                Файл localthumbcache.package генерируется игрой The Sims 4 и содержит кэш миниатюр CAS и объектов
-                строительства. Со временем он разрастается и может содержать устаревшие или поврежденные превью.
-                Удаление безопасно: игра автоматически создаст новый чистый файл при следующем запуске.
+              <div class="settings-block-hint" data-i18n="settings.tools_localthumbcache_hint">
+                Файл localthumbcache.package генерируется игрой The Sims 4 и содержит кэш миниатюр CAS и объектов строительства. Со временем он разрастается и может содержать устаревшие или поврежденные превью. Удаление безопасно: игра автоматически создаст новый чистый файл при следующем запуске.
               </div>
 
-              <!-- Information Card -->
-              <div class="tools-info-card"
-                style="background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 10px; padding: 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px;">
-                <div
-                  style="display: flex; justify-content: space-between; align-items: center; font-size: calc(13px * var(--app-font-scale, 1));">
-                  <span style="color: var(--text-muted);" data-i18n="settings.tools_localthumbcache_file">Файл:</span>
-                  <span id="localthumbcachePathDisplay"
-                    style="font-family: monospace; font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-main); word-break: break-all; max-width: 70%; text-align: right;">...</span>
+              <div class="tools-info-card">
+                <div class="tools-info-row">
+                  <span class="tools-info-lbl" data-i18n="settings.tools_localthumbcache_file">Файл:</span>
+                  <span id="localthumbcachePathDisplay" class="tools-info-val tools-info-path">...</span>
                 </div>
-                <div
-                  style="display: flex; justify-content: space-between; align-items: center; font-size: calc(13px * var(--app-font-scale, 1));">
-                  <span style="color: var(--text-muted);" data-i18n="settings.tools_localthumbcache_size">Размер на
-                    диске:</span>
-                  <span id="localthumbcacheSizeDisplay" style="font-weight: 700; color: var(--accent-cyan);">...</span>
+                <div class="tools-info-row">
+                  <span class="tools-info-lbl" data-i18n="settings.tools_localthumbcache_size">Размер на диске:</span>
+                  <span id="localthumbcacheSizeDisplay" class="tools-info-val tools-info-accent">...</span>
                 </div>
-                <div
-                  style="display: flex; justify-content: space-between; align-items: center; font-size: calc(13px * var(--app-font-scale, 1));">
-                  <span style="color: var(--text-muted);" data-i18n="settings.tools_localthumbcache_entries">Содержит
-                    миниатюр:</span>
-                  <span id="localthumbcacheEntriesDisplay" style="font-weight: 600; color: #fff;">...</span>
+                <div class="tools-info-row">
+                  <span class="tools-info-lbl" data-i18n="settings.tools_localthumbcache_entries">Содержит миниатюр:</span>
+                  <span id="localthumbcacheEntriesDisplay" class="tools-info-val">...</span>
                 </div>
               </div>
 
-              <!-- Action buttons -->
-              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <button type="button" class="btn-danger" id="btnOpenDeleteLocalthumbcacheModal"
-                  style="padding: 9px 18px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; box-shadow: 0 4px 14px rgba(239, 68, 68, 0.25);">
+              <div class="settings-cache-actions">
+                <button type="button" class="btn-danger settings-cache-btn" id="btnOpenDeleteLocalthumbcacheModal">
                   🗑️ <span data-i18n="settings.tools_delete_localthumbcache_btn">Удалить localthumbcache.package</span>
                 </button>
-                <button type="button" class="btn-secondary" id="btnRefreshLocalthumbcacheInfo"
-                  style="padding: 9px 14px; display: inline-flex; align-items: center; gap: 6px;"
+                <button type="button" class="btn-secondary settings-cache-btn" id="btnRefreshLocalthumbcacheInfo"
                   title="Обновить информацию" data-i18n-title="app.btn_rescan">
                   🔄 <span data-i18n="settings.tools_refresh_info_btn">Обновить</span>
                 </button>
@@ -2332,79 +2352,60 @@
 
           <!-- TAB 4: Уведомления -->
           <div class="settings-tab-pane" id="tabSettingsNotifications">
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.notify_font_size">🔤 Размер
-                  шрифта уведомления:</label>
-                <span id="toastFontSizeValue"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">13
-                  px</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="toastFontSizeSlider" class="settings-block-title" data-i18n="settings.notify_font_size">🔤 Размер шрифта уведомления:</label>
+                <span id="toastFontSizeValue" class="settings-value-pill">13 px</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.notify_font_hint">
+              <div class="settings-block-hint" data-i18n="settings.notify_font_hint">
                 Размер текста во всплывающих уведомлениях.
               </div>
-              <input type="range" id="toastFontSizeSlider" min="11" max="20" step="1" value="13" style="width: 100%;">
+              <input type="range" id="toastFontSizeSlider" class="settings-range" min="11" max="20" step="1" value="13">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.notify_width">📐 Ширина окна
-                  уведомления:</label>
-                <span id="toastWidthValue"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">340
-                  px</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="toastWidthSlider" class="settings-block-title" data-i18n="settings.notify_width">📐 Ширина окна уведомления:</label>
+                <span id="toastWidthValue" class="settings-value-pill">340 px</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.notify_width_hint">
+              <div class="settings-block-hint" data-i18n="settings.notify_width_hint">
                 Ширина всплывающего уведомления в правом нижнем углу.
               </div>
-              <input type="range" id="toastWidthSlider" min="240" max="480" step="10" value="340" style="width: 100%;">
+              <input type="range" id="toastWidthSlider" class="settings-range" min="240" max="480" step="10" value="340">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.notify_opacity">👁️
-                  Прозрачность окна:</label>
-                <span id="toastOpacityValue"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">90
-                  %</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="toastOpacitySlider" class="settings-block-title" data-i18n="settings.notify_opacity">👁️ Прозрачность окна:</label>
+                <span id="toastOpacityValue" class="settings-value-pill">90 %</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.notify_opacity_hint">
+              <div class="settings-block-hint" data-i18n="settings.notify_opacity_hint">
                 Степень прозрачности всплывающего окна (эффект матового стекла).
               </div>
-              <input type="range" id="toastOpacitySlider" min="30" max="100" step="5" value="90" style="width: 100%;">
+              <input type="range" id="toastOpacitySlider" class="settings-range" min="30" max="100" step="5" value="90">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <label class="settings-label" style="margin-bottom: 0;" data-i18n="settings.notify_duration">⏱️
-                  Длительность показа:</label>
-                <span id="toastDurationValue"
-                  style="font-size: calc(13px * var(--app-font-scale, 1)); color: var(--accent-cyan); font-weight: bold;">4
-                  сек</span>
+            <div class="settings-block-card">
+              <div class="settings-block-head">
+                <label for="toastDurationSlider" class="settings-block-title" data-i18n="settings.notify_duration">⏱️ Длительность показа:</label>
+                <span id="toastDurationValue" class="settings-value-pill">4 сек</span>
               </div>
-              <div class="settings-hint" style="margin-bottom: 10px;" data-i18n="settings.notify_duration_hint">
+              <div class="settings-block-hint" data-i18n="settings.notify_duration_hint">
                 Сколько секунд уведомление отображается на экране перед автоматическим исчезновением.
               </div>
-              <input type="range" id="toastDurationSlider" min="1" max="15" step="1" value="4" style="width: 100%;">
+              <input type="range" id="toastDurationSlider" class="settings-range" min="1" max="15" step="1" value="4">
             </div>
 
-            <div class="settings-divider"></div>
-
-            <div class="settings-section" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-              <button type="button" class="btn-primary" id="btnTestToast"
-                style="padding: 8px 16px; display: inline-flex; align-items: center; gap: 6px;">
-                <span data-i18n="settings.notify_test_btn">🔔 Проверить уведомление</span>
-              </button>
-              <button type="button" class="btn-secondary" id="btnResetToastSettings" style="padding: 8px 16px;"
-                data-i18n="settings.notify_reset_btn">
-                Сбросить по умолчанию
-              </button>
+            <div class="settings-block-card">
+              <div class="settings-cache-actions">
+                <button type="button" class="btn-primary settings-cache-btn" id="btnTestToast">
+                  <span data-i18n="settings.notify_test_btn">🔔 Проверить уведомление</span>
+                </button>
+                <button type="button" class="btn-secondary settings-cache-btn" id="btnResetToastSettings"
+                  data-i18n="settings.notify_reset_btn">
+                  Сбросить по умолчанию
+                </button>
+              </div>
             </div>
           </div>
 
@@ -5917,7 +5918,7 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <!-- Disable Mods Confirmation Modal -->
-  <div class="modal-overlay" id="disableConfirmModal" style="z-index: 10000000; display: none;">
+  <div class="modal-overlay" id="disableConfirmModal" style="z-index: 10000160; display: none;">
     <div class="settings-card" style="max-width: 520px;">
       <div class="settings-header">
         <div style="display: flex; align-items: center; gap: 8px;">
@@ -5930,7 +5931,7 @@
         <div
           style="font-size: calc(14px * var(--app-font-scale, 1)); font-weight: 600; color: #fff; margin-bottom: 6px;"
           id="disableConfirmTitle" data-i18n="modal_disable.heading">Вы точно хотите выключить эти моды?</div>
-        <div
+        <div id="disableConfirmWarning"
           style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--accent-pink, #ff6b8b); margin-bottom: 14px; line-height: 1.4;"
           data-i18n="modal_disable.warning">(Если выключите они не появятся в игре, нужно будет включить их через
           программу, что бы они появились в игре)</div>
@@ -6534,7 +6535,7 @@
   </div>
 
   <!-- Move Mod(s) to Folder Modal -->
-  <div class="modal-overlay" id="modMoveModal" style="z-index: 10000000; display: none;">
+  <div class="modal-overlay" id="modMoveModal" style="z-index: 10000030; display: none;">
     <div class="settings-card mod-move-modal-card" style="max-width: 560px; width: 94%;">
       <div class="settings-header">
         <h2 id="modMoveModalTitle" data-i18n="modal_move_mods.title_single">📁 Перемещение мода</h2>
@@ -6666,7 +6667,7 @@
 
   <!-- Delete Mod Confirm Modal -->
   <div class="modal-overlay" id="deleteModConfirmModal" style="z-index: 10000060;">
-    <div class="settings-card" style="max-width: 450px; text-align: center;">
+    <div class="settings-card" style="max-width: 520px; width: 92%; text-align: center;">
       <div class="settings-header">
         <h2 data-i18n="modal_del_mod.title">⚠️ Подтверждение удаления мода</h2>
         <button class="close-modal-btn" id="closeDeleteModModalBtn">&times;</button>
@@ -6676,7 +6677,21 @@
           data-i18n="modal_del_mod.text">Вы точно
           хотите удалить выбранные моды из пака? Это безвозвратное действие (перезапись файла).</p>
         <div id="deleteModName"
-          style="background: rgba(255,50,50,0.1); border: 1px solid rgba(255,50,50,0.3); padding: 12px; border-radius: 6px; font-weight: 500; word-break: break-all; color: #ff6b6b; margin-bottom: 24px; max-height: 200px; overflow-y: auto; text-align: left;">
+          style="background: rgba(255,50,50,0.1); border: 1px solid rgba(255,50,50,0.3); padding: 12px; border-radius: 6px; font-weight: 500; word-break: break-all; color: #ff6b6b; margin-bottom: 14px; max-height: 200px; overflow-y: auto; text-align: left;">
+        </div>
+        <div id="mainDeleteBackupBox" class="gc-delete-backup-box" style="text-align: left; margin-bottom: 18px;">
+          <label class="gc-delete-backup-label">
+            <input type="checkbox" id="cbMainDeleteBackup">
+            <span data-i18n="modcheck.delete_backup_checkbox">Создавать резервную копию перед удалением (в безопасную папку)</span>
+          </label>
+          <div id="mainDeleteBackupFolderWrap" class="gc-delete-backup-folder-row">
+            <span class="gc-delete-backup-folder-lbl" data-i18n="modcheck.delete_backup_folder_label">Папка бэкапа:</span>
+            <span id="mainDeleteBackupFolderPath" class="gc-delete-backup-path" data-i18n="modcheck.delete_backup_not_selected">(Не выбрана — нажмите кнопку выбора)</span>
+            <button type="button" id="btnMainDeleteChangeBackupFolder" class="btn-secondary gc-delete-backup-btn"
+              data-i18n="modcheck.delete_backup_change_folder"
+              data-i18n-title="modcheck.delete_backup_change_folder_title"
+              title="Выбрать другую папку для сохранения резервных копий">Выбрать папку</button>
+          </div>
         </div>
         <div style="display: flex; gap: 12px; justify-content: center;">
           <button class="btn-secondary" id="btnCancelDeleteMod" style="min-width: 120px;"
@@ -7513,7 +7528,9 @@
             <button type="button" class="theme-action-btn lang-chip" data-cat="viewer3d"
               data-i18n="settings.lang_category_viewer3d"
               style="padding: 4px 8px; font-size: calc(11px * var(--app-font-scale, 1));">3D Превью</button>
-            style="padding: 4px 8px; font-size: calc(11px * var(--app-font-scale, 1));">Тату Студия</button>
+            <button type="button" class="theme-action-btn lang-chip" data-cat="tattoo"
+              data-i18n="settings.lang_category_tattoo"
+              style="padding: 4px 8px; font-size: calc(11px * var(--app-font-scale, 1));">Тату Студия</button>
             <button type="button" class="theme-action-btn lang-chip" data-cat="settings"
               data-i18n="settings.lang_category_settings"
               style="padding: 4px 8px; font-size: calc(11px * var(--app-font-scale, 1));">Настройки</button>
@@ -8931,8 +8948,8 @@
   <script src="vendor/GLTFLoader.js"></script>
   <script src="vendor/BufferGeometryUtils.js"></script>
   <script src="vendor/SkeletonUtils.js"></script>
-  <script src="app.js?v=20261127_2025"></script>
-  <script src="lazy_loader.js?v=20261209_1736"></script>
+  <script src="app.js?v=20261218_1811"></script>
+  <script src="lazy_loader.js?v=20261216_1795"></script>
   <script src="updater.js"></script>
   <script src="activity.js"></script>
 
@@ -9748,6 +9765,10 @@
               <span data-i18n="saves.tab_households">👨‍👩‍👧‍👦 Все семьи</span>
               <span id="saveHouseholdsCountBadge" class="save-tab-badge">0</span>
             </button>
+            <button type="button" class="save-nav-btn" id="btnSaveTabGenealogy" data-tab="genealogy">
+              <span data-i18n="saves.tab_genealogy">🌳 Генеалогическое древо</span>
+              <span id="saveGenealogyCountBadge" class="save-tab-badge">0</span>
+            </button>
             <button type="button" class="save-nav-btn" id="btnSaveTabWorlds" data-tab="worlds">
               <span data-i18n="saves.tab_worlds">🌍 Города и участки</span>
               <span id="saveWorldsCountBadge" class="save-tab-badge">0</span>
@@ -9997,6 +10018,103 @@
             <div class="save-versions-timeline-wrapper">
               <div class="save-versions-list" id="saveVersionsList">
                 <!-- Dynamically populated version cards -->
+              </div>
+            </div>
+          </div>
+
+          <!-- PANE 7: Genealogy / Family Tree -->
+          <div id="savePaneGenealogy" class="save-pane" style="display: none;">
+            <div class="sg-layout">
+              <!-- Left Column: Households & Dynasties List -->
+              <div class="sg-families-panel">
+                <div class="sg-families-controls">
+                  <div class="sg-search-box">
+                    <span>🔍</span>
+                    <input type="text" id="sgFamilySearchInput" placeholder="Поиск семьи или сима..."
+                      data-i18n-placeholder="saves.gen_search_families" spellcheck="false">
+                  </div>
+                  <div class="sg-filter-row">
+                    <select id="sgFamilyFilter" class="select-pill">
+                      <option value="all" data-i18n="saves.gen_filter_all">Все семьи</option>
+                      <option value="has_tree" data-i18n="saves.gen_filter_has_tree">С древом / связями</option>
+                      <option value="dynasties" data-i18n="saves.gen_filter_dynasties">Династии (2+ пок.)</option>
+                      <option value="played" data-i18n="saves.gen_filter_played">Играемые</option>
+                    </select>
+                    <select id="sgFamilySort" class="select-pill">
+                      <option value="dynasty" data-i18n="saves.gen_sort_dynasty">Сначала старые династии</option>
+                      <option value="active" data-i18n="saves.gen_sort_active">Сначала активная и играемые</option>
+                      <option value="name" data-i18n="saves.gen_sort_name">По названию (А-Я)</option>
+                      <option value="size" data-i18n="saves.gen_sort_size">По размеру клана</option>
+                    </select>
+                  </div>
+                  <div id="sgDynastySummary" class="sg-dynasty-summary" style="display: none;"></div>
+                </div>
+                <div id="sgFamiliesList" class="sg-families-list"></div>
+              </div>
+
+              <!-- Right Column: Interactive Family Tree Canvas -->
+              <div class="sg-canvas-panel">
+                <div class="sg-toolbar">
+                  <div class="sg-toolbar-title-group">
+                    <div class="sg-tree-title" id="sgTreeTitle" data-i18n="saves.tab_genealogy">🌳 Генеалогическое древо</div>
+                    <div class="sg-tree-meta" id="sgTreeMeta"></div>
+                  </div>
+                  <div class="sg-toolbar-actions">
+                    <div class="sg-segmented">
+                      <button type="button" class="sg-seg-btn active" id="sgModeClanBtn" data-i18n="saves.gen_mode_clan">Полный клан</button>
+                      <button type="button" class="sg-seg-btn" id="sgModeFocusBtn" data-i18n="saves.gen_mode_focus">От сима (как в игре)</button>
+                    </div>
+                    <div class="sg-sim-search-wrap">
+                      <input type="text" id="sgSimSearchInput" placeholder="Найти сима на древе..."
+                        data-i18n-placeholder="saves.gen_search_sim" spellcheck="false">
+                    </div>
+                    <label class="sg-pets-toggle" title="Показывать питомцев семьи">
+                      <input type="checkbox" id="sgTogglePets" checked>
+                      <span data-i18n="saves.gen_toggle_pets">Питомцы</span>
+                    </label>
+                    <div class="sg-zoom-group">
+                      <button type="button" class="sg-tool-btn" id="sgZoomOut" title="Уменьшить">−</button>
+                      <span class="sg-zoom-label" id="sgZoomLabel">100%</span>
+                      <button type="button" class="sg-tool-btn" id="sgZoomIn" title="Увеличить">+</button>
+                      <button type="button" class="sg-tool-btn sg-tool-text" id="sgZoomFit" data-i18n="saves.gen_zoom_fit">Вместить</button>
+                    </div>
+                    <div class="sg-export-group">
+                      <button type="button" class="sg-tool-btn sg-tool-text" id="sgExportPngBtn" title="Экспорт PNG">🖼️ <span data-i18n="saves.gen_export_png">PNG</span></button>
+                      <button type="button" class="sg-tool-btn sg-tool-text" id="sgExportSvgBtn" title="Экспорт SVG">📐 <span data-i18n="saves.gen_export_svg">SVG</span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sg-viewport-wrap" id="sgViewportWrap">
+                  <div class="sg-viewport" id="sgViewport">
+                    <div class="sg-stage" id="sgStage">
+                      <svg class="sg-edges-svg" id="sgEdgesSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+                      <div class="sg-nodes-layer" id="sgNodesLayer"></div>
+                    </div>
+                  </div>
+
+                  <div class="sg-empty-state" id="sgEmptyState">
+                    <div class="sg-empty-icon">🌳</div>
+                    <div class="sg-empty-text" data-i18n="saves.gen_empty_select">Выберите семью слева, чтобы построить генеалогическое древо</div>
+                  </div>
+
+                  <div class="sg-legend" id="sgLegend">
+                    <span class="sg-legend-item"><i class="sg-leg-line spouse"></i> <span data-i18n="saves.gen_legend_spouse">Супруги</span></span>
+                    <span class="sg-legend-item"><i class="sg-leg-line fiance"></i> <span data-i18n="saves.gen_legend_fiance">Помолвка</span></span>
+                    <span class="sg-legend-item"><i class="sg-leg-line coparent"></i> <span data-i18n="saves.gen_legend_coparent">Общий ребёнок</span></span>
+                    <span class="sg-legend-item"><i class="sg-leg-dot ghost"></i> <span data-i18n="saves.gen_legend_ghost">Призрак / Умер</span></span>
+                    <span class="sg-legend-item"><i class="sg-leg-dot external"></i> <span data-i18n="saves.gen_legend_external">Другая семья</span></span>
+                  </div>
+
+                  <div class="sg-controls-hint" data-i18n="saves.gen_hint_controls">Колёсико — зум • ЛКМ — перемещение • Клик по симу — родство и инспектор • Двойной клик — центр древа</div>
+
+                  <div class="sg-minimap-wrap" id="sgMinimapWrap" style="display: none;">
+                    <canvas id="sgMinimapCanvas" width="184" height="118"></canvas>
+                  </div>
+
+                  <aside class="sg-inspector-drawer" id="sgInspectorDrawer" style="display: none;"></aside>
+                  <input type="file" id="sgPortraitFileInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" style="display: none;">
+                </div>
               </div>
             </div>
           </div>
@@ -10502,12 +10620,27 @@
         </div>
 
         <div id="householdDeleteModInfoBox"
-          style="background: rgba(255, 50, 50, 0.08); border: 1px solid rgba(255, 50, 50, 0.25); padding: 12px; border-radius: 8px; word-break: break-all; color: #ff8585; margin-bottom: 22px; text-align: left; font-size: calc(12px * var(--app-font-scale, 1)); line-height: 1.5;">
+          style="background: rgba(255, 50, 50, 0.08); border: 1px solid rgba(255, 50, 50, 0.25); padding: 12px; border-radius: 8px; word-break: break-all; color: #ff8585; margin-bottom: 14px; text-align: left; font-size: calc(12px * var(--app-font-scale, 1)); line-height: 1.5;">
           <div id="householdDeleteModFileName"
             style="font-weight: 700; font-size: calc(13px * var(--app-font-scale, 1)); color: var(--text-main, #ffffff); margin-bottom: 4px;">
           </div>
           <div id="householdDeleteModFilePath"
             style="font-family: monospace; color: var(--text-muted); font-size: calc(11px * var(--app-font-scale, 1));">
+          </div>
+        </div>
+
+        <div id="hhDeleteBackupBox" class="gc-delete-backup-box" style="text-align: left; margin-bottom: 18px;">
+          <label class="gc-delete-backup-label">
+            <input type="checkbox" id="cbHhDeleteBackup">
+            <span data-i18n="modcheck.delete_backup_checkbox">Создавать резервную копию перед удалением (в безопасную папку)</span>
+          </label>
+          <div id="hhDeleteBackupFolderWrap" class="gc-delete-backup-folder-row">
+            <span class="gc-delete-backup-folder-lbl" data-i18n="modcheck.delete_backup_folder_label">Папка бэкапа:</span>
+            <span id="hhDeleteBackupFolderPath" class="gc-delete-backup-path" data-i18n="modcheck.delete_backup_not_selected">(Не выбрана — нажмите кнопку выбора)</span>
+            <button type="button" id="btnHhDeleteChangeBackupFolder" class="btn-secondary gc-delete-backup-btn"
+              data-i18n="modcheck.delete_backup_change_folder"
+              data-i18n-title="modcheck.delete_backup_change_folder_title"
+              title="Выбрать другую папку для сохранения резервных копий">Выбрать папку</button>
           </div>
         </div>
 
@@ -10898,6 +11031,12 @@
           <span data-i18n="modcheck.config_warning_in_delete">⚠️ Внимание: среди выбранных файлов есть
             конфигурационные
             файлы модов (настройки). Их удаление сбросит настройки мода в игре!</span>
+        </div>
+
+        <!-- Warning for mods located inside user's curated Overrides folder -->
+        <div id="modCheckDeleteCustomFolderWarning"
+          style="display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.65); border-radius: 8px; padding: 10px 14px; font-size: calc(12.5px * var(--app-font-scale, 1)); color: #fef3c7; line-height: 1.45;">
+          <span id="modCheckDeleteCustomFolderWarningText">⚠️ Внимание: выбранный мод находится в вашей папке Override-замен!</span>
         </div>
 
         <!-- Warning when both original and duplicate are selected -->
@@ -11551,6 +11690,435 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- Default Overrides Finder Context Menu -->
+  <div class="context-menu" id="defaultOverridesContextMenu"
+    style="display: none; position: fixed !important; z-index: 10000105;">
+    <div class="context-menu-header" id="ctxOverridesHeader" style="display: none;"></div>
+    <div class="context-menu-item" id="ctxOverridesView3D">
+      <span id="ctxOverridesView3DText" data-i18n="overrides.ctx_view_mod">Посмотреть мод</span>
+    </div>
+    <div class="context-menu-item" id="ctxOverridesToggleDisable">
+      <span class="ctx-icon" id="ctxOverridesToggleIcon">⏸️</span>
+      <span id="ctxOverridesToggleText" data-i18n="overrides.ctx_disable">Отключить мод</span>
+    </div>
+    <div class="context-menu-item" id="ctxOverridesMove">
+      <span class="ctx-icon">📁</span>
+      <span data-i18n="overrides.ctx_move">Переместить в папку...</span>
+    </div>
+    <div class="context-menu-item" id="ctxOverridesOpenFolder">
+      <span class="ctx-icon">📂</span>
+      <span data-i18n="modcheck.ctx_open_folder">Показать в проводнике</span>
+    </div>
+    <div class="context-menu-item" id="ctxOverridesCopyPath">
+      <span class="ctx-icon">📋</span>
+      <span data-i18n="modcheck.ctx_copy_path">Скопировать путь к файлу</span>
+    </div>
+    <div class="context-menu-divider"></div>
+    <div class="context-menu-item danger" id="ctxOverridesDelete">
+      <span class="ctx-icon">🗑️</span>
+      <span id="ctxOverridesDeleteText" data-i18n="polyscan.ctx_delete_mod">Удалить</span>
+    </div>
+  </div>
+
+  <!-- Default Replacements / Overrides Finder Modal -->
+  <div class="modal-overlay" id="defaultOverridesModal"
+    style="display: none; z-index: 10000013; backdrop-filter: blur(16px);">
+    <div class="settings-card save-modal-card mod-checker-modal-card overrides-modal-card">
+      <div class="settings-header save-modal-header">
+        <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+          <span style="font-size: calc(26px * var(--app-font-scale, 1));">🧬</span>
+          <div style="min-width: 0;">
+            <h2 id="overridesModalTitle"
+              style="margin: 0; font-size: calc(18px * var(--app-font-scale, 1)); font-weight: 700;"
+              data-i18n="overrides.modal_title">Поиск дефолтных замен</h2>
+            <div id="overridesModalSubtitle"
+              style="font-size: calc(12px * var(--app-font-scale, 1)); color: var(--text-muted); margin-top: 2px;"
+              data-i18n="overrides.modal_subtitle">Обнаружение дефолтных замен ресурсов игры (CAS, тела, глаза, объекты) и конфликтов загрузки</div>
+          </div>
+        </div>
+        <div id="overridesHeaderSummary" class="modcheck-header-summary"></div>
+        <div class="save-header-actions" style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
+          <span id="overridesLastScanTime" class="modcheck-last-time" style="display: none; margin-right: 2px;"></span>
+          <button type="button" class="tool-btn high-poly-guide-toggle-btn" id="btnOverridesToggleGuide"
+            title="Справка по дефолтным заменам" data-i18n-title="overrides.btn_guide_toggle_title">
+            <span class="guide-toggle-bulb">💡</span>
+          </button>
+          <button type="button" class="btn-primary" id="btnOverridesStart"
+            style="padding: 6px 14px; font-size: calc(12px * var(--app-font-scale, 1)); font-weight: 600; display: flex; align-items: center; gap: 6px;">
+            <span>▶</span> <span data-i18n="overrides.btn_start">Начать поиск</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btnOverridesCancel"
+            style="display: none; padding: 6px 14px; font-size: calc(12px * var(--app-font-scale, 1)); font-weight: 600; background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #f87171; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; line-height: 1;">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"
+              style="display: inline-block; vertical-align: middle; flex-shrink: 0;">
+              <rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect>
+            </svg>
+            <span data-i18n="modcheck.btn_cancel">Остановить</span>
+          </button>
+          <button type="button" class="maximize-modal-btn" id="btnOverridesMaximize" title="Развернуть"
+            data-i18n-title="household.btn_maximize">
+            <svg class="icon-maximize" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+            </svg>
+            <svg class="icon-restore" style="display:none;" width="13" height="13" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 2v3H2M11 2v3h3M5 14v-3H2M11 14v-3h3" />
+            </svg>
+          </button>
+          <button type="button" class="close-modal-btn" id="btnCloseOverridesModal">&times;</button>
+        </div>
+      </div>
+
+      <div class="mod-checker-body overrides-body">
+        <!-- Progress Bar -->
+        <div class="mod-checker-progress-wrap" id="overridesProgressWrap" style="display: none;">
+          <div class="mod-checker-progress-bar">
+            <div class="mod-checker-progress-fill" id="overridesProgressFill" style="width: 0%;"></div>
+          </div>
+          <div class="mod-checker-progress-status">
+            <span id="overridesProgressStage" data-i18n="overrides.stage_scanning">Сканирование модов на дефолтные замены...</span>
+            <span id="overridesProgressFile" class="mod-checker-progress-filename"></span>
+            <span id="overridesProgressFilesCount" class="mod-checker-progress-files-count"
+              style="display: none; align-items: center; white-space: nowrap; flex-shrink: 0; font-size: calc(11.5px * var(--app-font-scale, 1));"></span>
+            <span id="overridesProgressPercent"
+              style="font-weight: 700; font-family: monospace; flex-shrink: 0;">0%</span>
+          </div>
+        </div>
+
+        <!-- Warning if Game Index not ready -->
+        <div class="overrides-warn-banner overrides-no-index-warn" id="overridesNoGameIndexWarn" style="display: none;">
+          <span>⚠️</span>
+          <span data-i18n="overrides.no_game_index_warn">База игровых ресурсов не построена или не указан путь к игре — точное определение Game Override ограничено. Проверьте путь к игре в настройках.</span>
+        </div>
+
+        <!-- Guide Panel (collapsed by default) -->
+        <div class="high-poly-guide-panel overrides-guide-panel" id="overridesGuidePanel" style="display: none;">
+          <div class="overrides-guide-grid">
+            <div class="high-poly-guide-card">
+              <div class="high-poly-guide-card-head">
+                <span class="guide-icon">🛡️</span>
+                <div>
+                  <div class="guide-title" data-i18n="overrides.guide_tier1_title">Типы обнаружения (Game Override и По названию)</div>
+                  <div class="guide-ea-ref" data-i18n="overrides.guide_tier1_desc">Game Override находит точные замены по игровому ID (TGI) из базы игры. Раздел «По названию» собирает все моды и Merge-паки, где в имени файла встречается Override, DEFAULT или Replacement (кроме Non-Default).</div>
+                </div>
+              </div>
+            </div>
+            <div class="high-poly-guide-card">
+              <div class="high-poly-guide-card-head">
+                <span class="guide-icon">⚔️</span>
+                <div>
+                  <div class="guide-title" data-i18n="overrides.guide_tier2_title">Конфликты и приоритет загрузки</div>
+                  <div class="guide-ea-ref" data-i18n="overrides.guide_tier2_desc">Если два мода заменяют один ресурс, в The Sims 4 побеждает загруженный первым (по Priority в Resource.cfg и алфавиту папок/файлов). «👑 В приоритете» работает в игре, «⬇️ Перекрыт» — игнорируется. Отключённые (.packageoff) не конфликтуют.</div>
+                </div>
+              </div>
+            </div>
+            <div class="high-poly-guide-card">
+              <div class="high-poly-guide-card-head">
+                <span class="guide-icon">📂</span>
+                <div>
+                  <div class="guide-title" data-i18n="overrides.guide_tier3_title">Ваша папка и действия ПКМ</div>
+                  <div class="guide-ea-ref" data-i18n="overrides.guide_tier3_desc">Укажите свою папку с отобранными заменами, чтобы сразу видеть лишние дефолты из чужих сборок или симов. Правой кнопкой по строке: Посмотреть мод, Включить/Выключить, Перенести в папку, Открыть в проводнике или Удалить.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="high-poly-guide-card overrides-guide-cats-card">
+            <div class="high-poly-guide-card-head">
+              <span class="guide-icon">🗂️</span>
+              <div style="width: 100%;">
+                <div class="guide-title" data-i18n="overrides.guide_sections_title">Подробное описание всех разделов (категорий)</div>
+                <div class="overrides-guide-cat-list">
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_eyes">👁️ Глаза</span>
+                    <span data-i18n="overrides.guide_cat_eyes_desc">— дефолтные замены стандартных глаз EA (цвета глаз симов, сверхов, CAS-палитры глаз).</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_body_feet">🦶 Тело / Ноги</span>
+                    <span data-i18n="overrides.guide_cat_body_feet_desc">— дефолтные замены 3D-мешей тела, стоп/ног, верхней/нижней nude-части и формы ступней.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_skin_details">✨ Кожа / Детали</span>
+                    <span data-i18n="overrides.guide_cat_skin_details_desc">— дефолтные скинтоны, текстуры кожи, оверлеи лица/тела, зубы, родинки, веснушки и детали внешности.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_hair_lashes">💇 Волосы / Ресницы</span>
+                    <span data-i18n="overrides.guide_cat_hair_lashes_desc">— дефолтные замены и удаление (No Lashes) стандартных ресниц EA, бровей, бород и причёсок игры.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_pets">🐾 Питомцы</span>
+                    <span data-i18n="overrides.guide_cat_pets_desc">— дефолтные замены глаз, шерсти, тела и текстур для кошек, собак, лошадей и оборотней/животных.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_cas_other">👗 Прочий CAS</span>
+                    <span data-i18n="overrides.guide_cat_cas_other_desc">— замены прочих элементов CAS: стандартной одежды, слайдеров/пресетов тела и лица, деформеров и т.п.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_objects_world">🪑 Объекты / Мир</span>
+                    <span data-i18n="overrides.guide_cat_objects_world_desc">— замены 3D-моделей и текстур мебели, декора, предметов мира, освещения, неба/воды и CAS-фона.</span>
+                  </div>
+                  <div class="overrides-guide-cat-item">
+                    <span class="overrides-guide-cat-name" data-i18n="overrides.cat_name_candidate">🏷️ По названию</span>
+                    <span data-i18n="overrides.guide_cat_name_candidate_desc">— все моды и Merge-паки, в имени файла которых встречается «Override», «DEFAULT» или «Replacement» (исключая Non-Default).</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- User Curated Overrides Folder Selector -->
+        <div class="overrides-folder-bar">
+          <div class="overrides-folder-bar-main">
+            <div class="overrides-folder-bar-top">
+              <span class="overrides-folder-icon">📂</span>
+              <span class="overrides-folder-label" data-i18n="overrides.folder_label">Папка ваших Override-замен:</span>
+              <span class="overrides-folder-current-pill" id="overridesCustomFolderValue">Не задана</span>
+            </div>
+            <div class="overrides-folder-desc" data-i18n="overrides.folder_desc">
+              Если у вас есть папка, куда вы складываете отобранные Override / DEFAULT замены — укажите её: в списке будет наглядно видно, что ваше отобранное, а что затерялось в других папках (например, со скачанными симами).
+            </div>
+          </div>
+          <div class="overrides-folder-bar-actions">
+            <button type="button" class="theme-action-btn overrides-folder-pick-btn" id="btnOverridesPickFolder">
+              <span>📁</span>
+              <span data-i18n="overrides.btn_pick_folder">Выбрать папку</span>
+            </button>
+            <button type="button" class="theme-action-btn overrides-folder-reset-btn" id="btnOverridesResetFolder"
+              style="display: none;" title="Сбросить выбранную папку" data-i18n-title="overrides.btn_reset_folder_title">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Hero Stats Banner -->
+        <div class="mod-checker-hero-stats overrides-hero-stats no-custom-folder" id="overridesHeroStats">
+          <div class="mod-checker-stat-card is-total" data-ov-filter="all"
+            title="Показать все найденные дефолтные замены и сбросить быстрые фильтры"
+            data-i18n-title="overrides.stat_total_tip">
+            <div class="stat-icon">🧬</div>
+            <div class="stat-data">
+              <div class="stat-num" id="statOverridesTotal">0</div>
+              <div class="stat-lbl" data-i18n="overrides.stat_total">Всего находок</div>
+            </div>
+          </div>
+          <div class="mod-checker-stat-card is-critical" data-ov-filter="conflicts"
+            title="Показать только активные моды, которые перезаписывают одинаковые ресурсы игры и конфликтуют друг с другом"
+            data-i18n-title="overrides.stat_conflicts_tip">
+            <div class="stat-icon">⚔️</div>
+            <div class="stat-data">
+              <div class="stat-num" id="statOverridesConflicts">0</div>
+              <div class="stat-lbl" data-i18n="overrides.stat_conflicts">Конфликты</div>
+            </div>
+          </div>
+          <div class="mod-checker-stat-card is-warning is-ov-outside" id="cardOverridesOutside" data-ov-filter="outside" style="display: none;">
+            <div class="stat-icon">📁</div>
+            <div class="stat-data">
+              <div class="stat-num" id="statOverridesOutside">0</div>
+              <div class="stat-lbl" id="lblOverridesOutsideCard">Вне вашей папки</div>
+            </div>
+          </div>
+          <div class="mod-checker-stat-card is-ov-game" data-ov-filter="game_override"
+            title="Точные замены ресурсов игры EA/Maxis, найденные по совпадению игровых ID (TGI) с базой игры"
+            data-i18n-title="overrides.stat_game_tip">
+            <div class="stat-icon">🛡️</div>
+            <div class="stat-data">
+              <div class="stat-num" id="statOverridesGame">0</div>
+              <div class="stat-lbl" data-i18n="overrides.stat_game">Game Override</div>
+            </div>
+          </div>
+          <div class="mod-checker-stat-card is-ov-name" data-ov-filter="name_candidate"
+            title="Все моды, в имени файла которых встречается «Override», «DEFAULT» или «Replacement» (исключая Non-Default)"
+            data-i18n-title="overrides.name_filter_tooltip">
+            <div class="stat-icon">🏷️</div>
+            <div class="stat-data">
+              <div class="stat-num" id="statOverridesName">0</div>
+              <div class="stat-lbl" data-i18n="overrides.stat_name">По названию</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filter Toolbar Row 1: Search + Kind Tabs + Batch Delete -->
+        <div class="mod-checker-toolbar overrides-toolbar">
+          <div class="save-search-box" style="flex: 1; max-width: 340px;">
+            <span>🔍</span>
+            <input type="text" id="overridesSearchInput" placeholder="Поиск по имени файла, папке, имени ресурса или TGI..."
+              data-i18n-placeholder="overrides.search_placeholder">
+          </div>
+          <div class="overrides-folder-filter-wrap" id="overridesFolderFilterWrap"
+            title="Выберите папку, чтобы показать дефолтные замены только из неё"
+            data-i18n-title="overrides.folder_filter_tip">
+            <span class="overrides-folder-filter-icon">📁</span>
+            <select id="overridesFolderFilterSelect" class="overrides-folder-filter-select">
+              <option value="" data-i18n="overrides.folder_filter_all">Все папки</option>
+            </select>
+          </div>
+          <div class="mod-checker-filter-tabs" id="overridesKindTabs">
+            <button type="button" class="mod-checker-tab-btn overrides-kind-btn active" data-kind="all"
+              title="Показать все найденные дефолтные замены (и точные по ID игры, и по названию файла)"
+              data-i18n-title="overrides.tab_all_tip">
+              <span data-i18n="overrides.tab_all">Все</span>
+              <span class="tab-badge" id="ovTabBadgeAll">0</span>
+            </button>
+            <button type="button" class="mod-checker-tab-btn overrides-kind-btn" data-kind="game_override"
+              title="Точные замены ресурсов игры EA/Maxis, найденные по совпадению игровых ID (TGI) с базой игры"
+              data-i18n-title="overrides.stat_game_tip">
+              <span>🛡️</span>
+              <span data-i18n="overrides.tab_game">Game Override</span>
+              <span class="tab-badge" id="ovTabBadgeGame">0</span>
+            </button>
+            <button type="button" class="mod-checker-tab-btn overrides-kind-btn" data-kind="name_candidate"
+              title="Все моды, в имени файла которых встречается «Override», «DEFAULT» или «Replacement» (исключая Non-Default)"
+              data-i18n-title="overrides.name_filter_tooltip">
+              <span>🏷️</span>
+              <span data-i18n="overrides.tab_name">По названию</span>
+              <span class="tab-badge" id="ovTabBadgeName">0</span>
+            </button>
+          </div>
+          <div style="display: flex; gap: 8px; margin-left: auto; align-items: center;">
+            <button type="button" class="btn-primary" id="btnOverridesBatchDelete"
+              style="display: none; padding: 5px 12px; font-size: calc(11px * var(--app-font-scale, 1)); background: #ef4444; border-color: #ef4444;">
+              <span>🗑️</span> <span data-i18n="modcheck.btn_batch_delete">Удалить выбранные</span> <span
+                id="overridesBatchDeleteBadge">(0)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Toolbar Row 2: Category Chips + Quick Toggle Pills -->
+        <div class="mod-checker-subtoolbar overrides-subtoolbar">
+          <div class="mod-subfilter-chips" id="overridesCategoryChips">
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip active" data-cat="all"
+              title="Показать дефолтные замены из всех категорий без фильтрации по разделу"
+              data-i18n-title="overrides.cat_all_tip"
+              data-i18n="overrides.cat_all">Все категории</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="eyes"
+              title="Дефолтные замены стандартных глаз EA (цвета глаз симов и сверхов)"
+              data-i18n-title="overrides.cat_eyes_tip"
+              data-i18n="overrides.cat_eyes">👁️ Глаза</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="body_feet"
+              title="Дефолтные замены 3D-мешей тела, стоп/ног и nude-частей"
+              data-i18n-title="overrides.cat_body_feet_tip"
+              data-i18n="overrides.cat_body_feet">🦶 Тело / Ноги</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="skin_details"
+              title="Дефолтные скинтоны, текстуры кожи, оверлеи, зубы, родинки и веснушки"
+              data-i18n-title="overrides.cat_skin_details_tip"
+              data-i18n="overrides.cat_skin_details">✨ Кожа / Детали</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="hair_lashes"
+              title="Дефолтные замены и удаление (No Lashes) стандартных ресниц EA, бровей, бород и причёсок"
+              data-i18n-title="overrides.cat_hair_lashes_tip"
+              data-i18n="overrides.cat_hair_lashes">💇 Волосы / Ресницы</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="pets"
+              title="Дефолтные замены глаз, шерсти и текстур для кошек, собак, лошадей и оборотней"
+              data-i18n-title="overrides.cat_pets_tip"
+              data-i18n="overrides.cat_pets">🐾 Питомцы</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="cas_other"
+              title="Прочие замены CAS: стандартная одежда, слайдеры, пресеты тела/лица и деформеры"
+              data-i18n-title="overrides.cat_cas_other_tip"
+              data-i18n="overrides.cat_cas_other">👗 Прочий CAS</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="objects_world"
+              title="Дефолтные замены мебели, декора, 3D-объектов мира, освещения и текстур окружения"
+              data-i18n-title="overrides.cat_objects_world_tip"
+              data-i18n="overrides.cat_objects_world">🪑 Объекты / Мир</button>
+            <button type="button" class="mod-subfilter-chip overrides-cat-chip" data-cat="name_candidate"
+              title="Все моды, в имени файла которых встречается «Override», «DEFAULT» или «Replacement» (исключая Non-Default)"
+              data-i18n-title="overrides.name_filter_tooltip"
+              data-i18n="overrides.cat_name_candidate">🏷️ По названию</button>
+          </div>
+          <div class="overrides-toggle-pills">
+            <label class="overrides-toggle-pill" id="pillOverridesOnlyOutside" style="display: none;">
+              <input type="checkbox" id="cbOverridesOnlyOutside">
+              <span id="lblOverridesOnlyOutsidePill">Вне вашей папки</span>
+            </label>
+            <label class="overrides-toggle-pill"
+              title="Оставить только активные моды, у которых есть конфликт по общим игровым ID (TGI) с другими модами"
+              data-i18n-title="overrides.filter_only_conflicts_tip">
+              <input type="checkbox" id="cbOverridesOnlyConflicts">
+              <span data-i18n="overrides.filter_only_conflicts">Только конфликты</span>
+            </label>
+            <label class="overrides-toggle-pill"
+              title="Скрыть из таблицы отключённые моды с расширением .packageoff"
+              data-i18n-title="overrides.filter_hide_disabled_tip">
+              <input type="checkbox" id="cbOverridesHideDisabled">
+              <span data-i18n="overrides.filter_hide_disabled">Скрыть выкл.</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Name Match Keyword Sub-Filter Bar (visible only when "По названию" is active) -->
+        <div class="mod-checker-subtoolbar overrides-name-kw-bar" id="overridesNameKeywordBar" style="display: none;">
+          <span class="overrides-name-kw-label" data-i18n="overrides.name_kw_label">🏷️ Показывать по слову:</span>
+          <div class="mod-subfilter-chips" id="overridesNameKeywordChips">
+            <button type="button" class="mod-subfilter-chip overrides-kw-chip active" data-kw="all">
+              <span data-i18n="overrides.name_kw_all">Все</span>
+              <span class="overrides-kw-count" id="ovKwBadgeAll">0</span>
+            </button>
+            <button type="button" class="mod-subfilter-chip overrides-kw-chip" data-kw="override"
+              title="Показать только моды, в названии файла которых есть слово «Override»"
+              data-i18n-title="overrides.name_kw_override_tip">
+              <span>Override</span>
+              <span class="overrides-kw-count" id="ovKwBadgeOverride">0</span>
+            </button>
+            <button type="button" class="mod-subfilter-chip overrides-kw-chip" data-kw="default"
+              title="Показать только моды, в названии файла которых есть слово «DEFAULT» (без Non-Default)"
+              data-i18n-title="overrides.name_kw_default_tip">
+              <span>DEFAULT</span>
+              <span class="overrides-kw-count" id="ovKwBadgeDefault">0</span>
+            </button>
+            <button type="button" class="mod-subfilter-chip overrides-kw-chip" data-kw="replacement"
+              title="Показать только моды, в названии файла которых есть слово «Replacement»"
+              data-i18n-title="overrides.name_kw_replacement_tip">
+              <span>Replacement</span>
+              <span class="overrides-kw-count" id="ovKwBadgeReplacement">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Results Table Wrapper -->
+        <div class="save-cc-table-wrapper mod-checker-table-wrapper" id="overridesTableWrapper">
+          <div style="padding: 48px 20px; text-align: center; color: var(--text-dim);">
+            <div style="font-size: calc(36px * var(--app-font-scale, 1)); margin-bottom: 12px;">🧬</div>
+            <div
+              style="font-size: calc(15px * var(--app-font-scale, 1)); font-weight: 600; color: var(--text-main); margin-bottom: 6px;"
+              data-i18n="overrides.initial_title">Поиск дефолтных замен еще не запускался</div>
+            <div
+              style="font-size: calc(12.5px * var(--app-font-scale, 1)); max-width: 540px; margin: 0 auto 18px; line-height: 1.5; color: var(--text-muted);"
+              data-i18n="overrides.initial_desc">
+              Нажмите «Начать поиск», чтобы просканировать моды и Merge-паки и найти все дефолтные замены ресурсов игры и конфликты между ними.
+            </div>
+            <button type="button" class="btn-primary" id="btnOverridesInitialStart"
+              style="padding: 8px 20px; font-size: calc(13px * var(--app-font-scale, 1)); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; margin: 0 auto;">
+              <span>▶</span> <span data-i18n="overrides.btn_start">Начать поиск</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Pagination Toolbar -->
+        <div class="mod-checker-pagination-bar" id="overridesPaginationBar" style="display: none;">
+          <div class="mod-checker-pagination-info" id="overridesPaginationInfo">
+            Показано 1–50 из 0
+          </div>
+          <div class="mod-checker-pagination-controls" id="overridesPaginationControls">
+            <button type="button" class="btn-pagination-nav" id="btnOverridesPagePrev" title="Предыдущая страница"
+              data-i18n-title="modcheck.page_prev">◀</button>
+            <div class="mod-checker-page-numbers" id="overridesPageNumbers"></div>
+            <button type="button" class="btn-pagination-nav" id="btnOverridesPageNext" title="Следующая страница"
+              data-i18n-title="modcheck.page_next">▶</button>
+          </div>
+          <div class="mod-checker-page-size-wrap">
+            <span data-i18n="modcheck.page_size_label">На странице:</span>
+            <select id="overridesPageSizeSelect" class="mod-checker-page-size-select">
+              <option value="25">25</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+              <option value="all" data-i18n="modcheck.page_size_all">Все</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
 
@@ -12896,6 +13464,741 @@
     </div>
   </div>
 
+  <!-- Main Menu Manager Modal -->
+  <div id="mainMenuModal" class="modal-overlay" style="display: none; z-index: 10000041;">
+    <div class="modal-content ls-modal-content">
+      <div class="modal-header ls-modal-header">
+        <div class="ls-header-title-wrap">
+          <span class="ls-header-icon">🏠</span>
+          <h2 id="mmModalTitle" data-i18n="main_menu.title">Менеджер главного экрана игры</h2>
+        </div>
+        <div class="ls-header-actions">
+          <button type="button" class="btn-primary ls-btn-create" id="btnMmOpenCreator">
+            <span>➕</span>
+            <span data-i18n="main_menu.btn_create">Создать свой</span>
+          </button>
+          <button type="button" class="tool-btn" id="btnMmRandom" title="Случайный главный экран из библиотеки"
+            data-i18n-title="main_menu.btn_random_title">
+            <span>🎲</span>
+            <span data-i18n="main_menu.btn_random">Случайный</span>
+          </button>
+          <button type="button" class="icon-btn" id="btnMmRefresh" title="Обновить" data-i18n-title="app.btn_rescan">↻</button>
+          <button type="button" class="close-modal-btn" id="btnCloseMmModal">&times;</button>
+        </div>
+      </div>
+
+      <div class="ls-toolbar">
+        <div class="ls-folder-group">
+          <span class="ls-folder-label" data-i18n="main_menu.library_folder_label">Папка библиотеки (не в Mods):</span>
+          <span class="ls-folder-path" id="mmFolderPath"></span>
+          <button type="button" class="tool-btn" id="btnMmSelectFolder" data-i18n="main_menu.btn_choose_folder">📁 Выбрать папку</button>
+          <button type="button" class="icon-btn" id="btnMmOpenFolder" title="Открыть в Проводнике"
+            data-i18n-title="main_menu.btn_open_folder" style="display: none;">📂</button>
+        </div>
+        <div class="ls-auto-rotate-group">
+          <label class="ls-checkbox-pill" title="Автоматически менять главный экран на случайный после каждого выхода из The Sims 4"
+            data-i18n-title="main_menu.auto_rotate_title">
+            <input type="checkbox" id="chkMmAutoRotate">
+            <span data-i18n="main_menu.auto_rotate_label">🔄 Менять после выхода из игры</span>
+          </label>
+          <label class="ls-checkbox-pill ls-checkbox-sub" id="wrapMmAutoFavOnly"
+            title="Выбирать случайный экран только среди избранных"
+            data-i18n-title="main_menu.auto_rotate_fav_title">
+            <input type="checkbox" id="chkMmAutoRotateFavOnly">
+            <span data-i18n="main_menu.auto_rotate_fav_label">⭐ Только избранные</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="mmConflictBanner" class="ls-conflict-banner" style="display: none;"></div>
+
+      <div id="mmLoadingBarWrap" class="ls-loading-bar-wrap" style="display: none;">
+        <div class="ls-loading-bar-head">
+          <span class="ls-loading-spinner"></span>
+          <span id="mmLoadingStatusText" class="ls-loading-status-text" data-i18n="main_menu.loading_scanning">Сканирование модов главного экрана...</span>
+          <span id="mmLoadingCountText" class="ls-loading-count-text"></span>
+          <span id="mmLoadingPercent" class="ls-loading-percent">0%</span>
+        </div>
+        <div class="ls-loading-track">
+          <div id="mmLoadingProgressFill" class="ls-loading-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="ls-modal-body" id="mmModalBody">
+        <div class="ls-section">
+          <div class="ls-section-head">
+            <h3 data-i18n="main_menu.active_section_title">Действующий главный экран (в Mods)</h3>
+            <span class="ls-section-badge" id="mmActiveCountBadge">0</span>
+          </div>
+          <div id="mmActiveContainer" class="ls-active-container"></div>
+        </div>
+
+        <div class="ls-section">
+          <div class="ls-section-head ls-library-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 data-i18n="main_menu.library_section_title">Доступные главные экраны (библиотека)</h3>
+              <span class="ls-section-badge" id="mmLibCountBadge">0</span>
+            </div>
+            <div class="ls-library-controls">
+              <div class="ls-filter-pills">
+                <button type="button" class="ls-filter-pill mm-filter-pill active" data-mm-filter="all" data-i18n="main_menu.filter_all">Все</button>
+                <button type="button" class="ls-filter-pill mm-filter-pill" data-mm-filter="favorites" data-i18n="main_menu.filter_fav">⭐ Избранное</button>
+                <button type="button" class="ls-filter-pill mm-filter-pill" data-mm-filter="ultrawide" data-i18n="main_menu.filter_ultrawide">🖥️ 21:9</button>
+                <button type="button" class="ls-filter-pill mm-filter-pill" data-mm-filter="standalone" data-i18n="main_menu.filter_standalone">🛠️ Автономные</button>
+              </div>
+              <input type="text" id="mmSearchInput" class="ls-search-input"
+                placeholder="Поиск по названию..." data-i18n-placeholder="main_menu.search_placeholder">
+            </div>
+          </div>
+          <div id="mmLibraryGrid" class="ls-library-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Full Preview Modal -->
+  <div id="mainMenuPreviewModal" class="modal-overlay" style="display: none; z-index: 10000071;">
+    <div class="modal-content ls-preview-dialog mm-preview-dialog">
+      <div class="modal-header ls-preview-header">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+          <span class="ls-status-pill" id="mmPrevStatusPill">Mods</span>
+          <h3 id="mmPrevTitle" class="ls-prev-title">—</h3>
+        </div>
+        <div class="ls-preview-header-actions">
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnMmPrevFav" title="В избранное" data-i18n-title="main_menu.btn_fav">🤍</button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnMmToggleSimOverlay" title="Показать или скрыть макет интерфейса Sims 4"
+            data-i18n-title="main_menu.btn_mock_overlay_title">
+            <span>👁️</span>
+            <span id="mmToggleMockLabel" data-i18n="main_menu.btn_hide_mock">Скрыть макет</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnMmPrevRebuild" style="display: none;"
+            title="Пересобрать пакет на основе свежего UI.package установленной игры (после патча Sims 4)"
+            data-i18n-title="main_menu.btn_rebuild_title">
+            <span>🔄</span>
+            <span data-i18n="main_menu.btn_rebuild">Обновить под игру</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-pill-btn" id="btnMmPrevExportPng" title="Сохранить картинку как PNG" data-i18n-title="main_menu.btn_export_png">
+            <span>💾</span>
+            <span data-i18n="loading_screens.btn_export_png_short">PNG</span>
+          </button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnMmPrevRename" title="Переименовать" data-i18n-title="loading_screens.btn_rename">✏️</button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn" id="btnMmPrevReveal" title="Показать в папке" data-i18n-title="loading_screens.btn_open_folder">📂</button>
+          <button type="button" class="tool-btn ls-hdr-icon-btn media-lb-danger-btn" id="btnMmPrevDelete" title="Удалить в корзину" data-i18n-title="loading_screens.btn_delete">🗑️</button>
+          <button type="button" class="maximize-modal-btn" id="btnMmPrevMaximize" title="Развернуть на весь экран" data-i18n-title="household.btn_maximize">
+            <svg class="icon-maximize" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+            </svg>
+            <svg class="icon-restore" style="display:none;" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 2v3H2M11 2v3h3M5 14v-3H2M11 14v-3h3" />
+            </svg>
+          </button>
+          <button type="button" class="close-modal-btn" id="btnCloseMmPreview" title="Закрыть (Esc)" data-i18n-title="loading_screens.btn_close_esc">&times;</button>
+        </div>
+      </div>
+
+      <div class="ls-preview-stage" id="mmPreviewStage">
+        <img id="mmPreviewImg" class="ls-preview-img" alt="Main Menu Preview">
+        <div id="mmPreviewLoader" class="ls-preview-loader" style="display: none;">
+          <span class="spinner"></span>
+        </div>
+        <div id="mmPrevBasePlaceholder" class="mm-base-stage-placeholder" style="display: none;">
+          <div style="font-size: 42px;">🏠</div>
+          <div style="font-weight: 700; font-size: 16px;" data-i18n="main_menu.base_no_image_title">Пакет интерфейса без встроенного фона</div>
+          <div style="font-size: 12.5px; opacity: 0.8;" data-i18n="main_menu.base_no_image_desc">Этот мод заменяет интерфейс главного экрана (GameEntryLauncher.gfx), а фон подключает отдельно.</div>
+        </div>
+        <div id="mmSimOverlay" class="mm-sim-overlay" style="display: none;">
+          <div class="mm-hud-canvas">
+            <div class="mm-mock-divider" data-mm-el="divider"></div>
+            <div class="mm-mock-logo" data-mm-el="logo" data-mm-block="logo">
+              <svg class="mm-mock-plumbob" viewBox="0 0 24 38" aria-hidden="true">
+                <polygon points="12,1 22,19 12,37 2,19" fill="#4ade80" stroke="rgba(255,255,255,0.65)" stroke-width="1.5"/>
+              </svg>
+              <span class="mm-mock-logo-text">THE SIMS 4</span>
+            </div>
+            <div class="mm-mock-tabs" data-mm-el="tabs" data-mm-block="tabs">
+              <div class="mm-mock-tabs-bar">
+                <span class="mm-mock-tab is-active" data-i18n="main_menu.mock_tab_home">Главная</span>
+                <span class="mm-mock-tab" data-i18n="main_menu.mock_tab_events">События</span>
+                <span class="mm-mock-tab" data-i18n="main_menu.mock_tab_store">Магазин</span>
+              </div>
+            </div>
+            <div class="mm-mock-profile" data-mm-el="profile" data-mm-block="profile">
+              <div class="mm-mock-profile-pill">
+                <span class="mm-mock-profile-dot"></span>
+                <span class="mm-mock-profile-name">Simmer</span>
+              </div>
+              <span class="mm-mock-icon-btn" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              </span>
+              <span class="mm-mock-icon-btn" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </span>
+            </div>
+            <div class="mm-mock-nav" data-mm-el="nav" data-mm-block="nav">
+              <div class="mm-mock-hh-info">
+                <div class="mm-mock-hh-welcome" data-i18n="main_menu.mock_welcome">С возвращением</div>
+                <div class="mm-mock-hh-name" data-i18n="main_menu.mock_household_name">Семья Гот</div>
+                <div class="mm-mock-hh-funds">§ 20 000</div>
+              </div>
+              <div class="mm-mock-btn is-play">▶ <span data-i18n="main_menu.mock_play">Продолжить</span></div>
+              <div class="mm-mock-nav-group is-primary">
+                <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_new_game">Новая игра</div>
+                <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_load_game">Загрузить игру</div>
+                <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_scenarios">Сценарии</div>
+                <div class="mm-mock-btn is-large is-trial" data-mm-el="promo" data-i18n="main_menu.mock_promo">🔥 Акции / Наборы</div>
+              </div>
+              <div class="mm-mock-nav-group is-secondary">
+                <div class="mm-mock-btn is-small" data-i18n="main_menu.mock_options">Настройки</div>
+                <div class="mm-mock-btn is-small" data-i18n="main_menu.mock_exit">Выйти из игры</div>
+              </div>
+            </div>
+            <div class="mm-mock-hero" data-mm-el="hero" data-mm-block="hero">
+              <div class="mm-mock-hero-card">
+                <svg class="mm-mock-hero-svg" viewBox="0 0 360 280" fill="currentColor" aria-hidden="true">
+                  <circle cx="115" cy="64" r="24"/><path d="M74 148c0-25 18-42 41-42s41 17 41 42v62h-16v58H90v-58H74v-62z"/>
+                  <circle cx="185" cy="52" r="26"/><path d="M140 138c0-27 20-46 45-46s45 19 45 46v70h-17v62h-56v-62h-17v-70z"/>
+                  <circle cx="252" cy="72" r="22"/><path d="M214 152c0-23 17-38 38-38s38 15 38 38v56h-15v60h-46v-60h-15v-56z"/>
+                </svg>
+                <div class="mm-mock-hero-label" data-i18n="main_menu.mock_household">Семья на экране</div>
+              </div>
+            </div>
+            <div class="mm-mock-news" data-mm-el="news">
+              <div class="mm-mock-news-card">
+                <div class="mm-mock-news-title" data-i18n="main_menu.mock_news_title">Новости и реклама EA</div>
+                <div class="mm-mock-news-line"></div>
+                <div class="mm-mock-news-line is-short"></div>
+              </div>
+              <div class="mm-mock-news-card">
+                <div class="mm-mock-news-title" data-i18n="main_menu.mock_news_title">Новости и реклама EA</div>
+                <div class="mm-mock-news-line"></div>
+                <div class="mm-mock-news-line is-short"></div>
+              </div>
+              <div class="mm-mock-popup-badge" data-mm-el="popups" data-i18n="main_menu.mock_popup_badge">💬 Всплывающий баннер</div>
+            </div>
+            <div class="mm-mock-version" data-mm-el="version" data-mm-block="version">v1.113.297.1020</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ls-preview-footer">
+        <div class="ls-prev-meta" id="mmPrevMeta">—</div>
+        <div class="ls-prev-buttons">
+          <button type="button" class="btn-primary ls-btn-activate" id="btnMmPrevActivate" style="display: none;">
+            <span>✅</span>
+            <span data-i18n="main_menu.btn_set_primary">Установить как основной</span>
+          </button>
+          <button type="button" class="tool-btn" id="btnMmPrevDeactivate" style="display: none;">
+            <span>↩️</span>
+            <span data-i18n="loading_screens.btn_deactivate">Убрать из Mods</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Custom Main Menu Screen Modal -->
+  <div id="mainMenuCreatorModal" class="modal-overlay" style="display: none; z-index: 10000081;">
+    <div class="modal-content ls-creator-dialog mm-creator-dialog">
+      <div class="modal-header ls-creator-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span>🎨</span>
+          <h3 id="mmCreatorHeaderTitle" data-i18n="main_menu.creator_title">Создать свой главный экран</h3>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnCloseMmCreator">&times;</button>
+      </div>
+
+      <div class="ls-creator-body">
+        <div class="ls-creator-left">
+          <div class="ls-creator-stage" id="mmCreatorDropZone">
+            <canvas id="mmCreatorCanvas" width="960" height="540"></canvas>
+            <div class="ls-creator-empty" id="mmCreatorEmpty">
+              <div style="font-size:38px;">🏠</div>
+              <div class="ls-creator-empty-title" data-i18n="loading_screens.creator_drop_title">Перетащите картинку сюда или нажмите для выбора</div>
+              <div class="ls-creator-empty-sub" data-i18n="loading_screens.creator_drop_sub">PNG, JPG, WebP, BMP • Рекомендуется 1920×1080 (16:9) или 2560×1080 / 3440×1440 (21:9)</div>
+            </div>
+            <div id="mmCreatorSimOverlay" class="mm-sim-overlay">
+              <div class="mm-hud-canvas">
+                <div class="mm-mock-divider" data-mm-el="divider"></div>
+                <div class="mm-mock-logo" data-mm-el="logo" data-mm-block="logo">
+                  <svg class="mm-mock-plumbob" viewBox="0 0 24 38" aria-hidden="true">
+                    <polygon points="12,1 22,19 12,37 2,19" fill="#4ade80" stroke="rgba(255,255,255,0.65)" stroke-width="1.5"/>
+                  </svg>
+                  <span class="mm-mock-logo-text">THE SIMS 4</span>
+                </div>
+                <div class="mm-mock-tabs" data-mm-el="tabs" data-mm-block="tabs">
+                  <div class="mm-mock-tabs-bar">
+                    <span class="mm-mock-tab is-active" data-i18n="main_menu.mock_tab_home">Главная</span>
+                    <span class="mm-mock-tab" data-i18n="main_menu.mock_tab_events">События</span>
+                    <span class="mm-mock-tab" data-i18n="main_menu.mock_tab_store">Магазин</span>
+                  </div>
+                </div>
+                <div class="mm-mock-profile" data-mm-el="profile" data-mm-block="profile">
+                  <div class="mm-mock-profile-pill">
+                    <span class="mm-mock-profile-dot"></span>
+                    <span class="mm-mock-profile-name">Simmer</span>
+                  </div>
+                  <span class="mm-mock-icon-btn" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  </span>
+                  <span class="mm-mock-icon-btn" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </span>
+                </div>
+                <div class="mm-mock-nav" data-mm-el="nav" data-mm-block="nav">
+                  <div class="mm-mock-hh-info">
+                    <div class="mm-mock-hh-welcome" data-i18n="main_menu.mock_welcome">С возвращением</div>
+                    <div class="mm-mock-hh-name" data-i18n="main_menu.mock_household_name">Семья Гот</div>
+                    <div class="mm-mock-hh-funds">§ 20 000</div>
+                  </div>
+                  <div class="mm-mock-btn is-play">▶ <span data-i18n="main_menu.mock_play">Продолжить</span></div>
+                  <div class="mm-mock-nav-group is-primary">
+                    <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_new_game">Новая игра</div>
+                    <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_load_game">Загрузить игру</div>
+                    <div class="mm-mock-btn is-large" data-i18n="main_menu.mock_scenarios">Сценарии</div>
+                    <div class="mm-mock-btn is-large is-trial" data-mm-el="promo" data-i18n="main_menu.mock_promo">🔥 Акции / Наборы</div>
+                  </div>
+                  <div class="mm-mock-nav-group is-secondary">
+                    <div class="mm-mock-btn is-small" data-i18n="main_menu.mock_options">Настройки</div>
+                    <div class="mm-mock-btn is-small" data-i18n="main_menu.mock_exit">Выйти из игры</div>
+                  </div>
+                </div>
+                <div class="mm-mock-hero" data-mm-el="hero" data-mm-block="hero">
+                  <div class="mm-mock-hero-card">
+                    <svg class="mm-mock-hero-svg" viewBox="0 0 360 280" fill="currentColor" aria-hidden="true">
+                      <circle cx="115" cy="64" r="24"/><path d="M74 148c0-25 18-42 41-42s41 17 41 42v62h-16v58H90v-58H74v-62z"/>
+                      <circle cx="185" cy="52" r="26"/><path d="M140 138c0-27 20-46 45-46s45 19 45 46v70h-17v62h-56v-62h-17v-70z"/>
+                      <circle cx="252" cy="72" r="22"/><path d="M214 152c0-23 17-38 38-38s38 15 38 38v56h-15v60h-46v-60h-15v-56z"/>
+                    </svg>
+                    <div class="mm-mock-hero-label" data-i18n="main_menu.mock_household">Семья на экране</div>
+                  </div>
+                </div>
+                <div class="mm-mock-news" data-mm-el="news">
+                  <div class="mm-mock-news-card">
+                    <div class="mm-mock-news-title" data-i18n="main_menu.mock_news_title">Новости и реклама EA</div>
+                    <div class="mm-mock-news-line"></div>
+                    <div class="mm-mock-news-line is-short"></div>
+                  </div>
+                  <div class="mm-mock-news-card">
+                    <div class="mm-mock-news-title" data-i18n="main_menu.mock_news_title">Новости и реклама EA</div>
+                    <div class="mm-mock-news-line"></div>
+                    <div class="mm-mock-news-line is-short"></div>
+                  </div>
+                  <div class="mm-mock-popup-badge" data-mm-el="popups" data-i18n="main_menu.mock_popup_badge">💬 Всплывающий баннер</div>
+                </div>
+                <div class="mm-mock-version" data-mm-el="version" data-mm-block="version">v1.113.297.1020</div>
+              </div>
+            </div>
+            <input type="file" id="mmCreatorFileInput" accept="image/*" style="display: none;">
+          </div>
+          <div class="ls-creator-stage-bar">
+            <button type="button" class="tool-btn" id="btnMmCreatorChooseFile" data-i18n="loading_screens.creator_choose_img">📁 Выбрать картинку</button>
+            <button type="button" class="tool-btn" id="btnMmCreatorCenter" data-i18n="loading_screens.creator_reset_pos">🎯 По центру</button>
+            <label class="ls-checkbox-pill" style="margin-left:auto;">
+              <input type="checkbox" id="chkMmCreatorSimOverlay" checked>
+              <span data-i18n="main_menu.creator_show_mock">👁️ Макет меню поверх фона</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="ls-creator-right mm-creator-right">
+          <div class="mm-creator-tabs" id="mmCreatorTabs">
+            <button type="button" class="mm-creator-tab active" data-mm-tab="bg" data-i18n="main_menu.tab_bg">🖼️ Фон</button>
+            <button type="button" class="mm-creator-tab" data-mm-tab="elements" data-i18n="main_menu.tab_elements">🧩 Элементы</button>
+            <button type="button" class="mm-creator-tab" data-mm-tab="layout" data-i18n="main_menu.tab_layout">📐 Макет</button>
+            <button type="button" class="mm-creator-tab" data-mm-tab="style" data-i18n="main_menu.tab_style">🎨 Стиль</button>
+          </div>
+
+          <div class="mm-creator-scroll">
+            <!-- Tab 1: Background -->
+            <div class="mm-creator-pane active" data-mm-pane="bg">
+              <div class="ls-form-group">
+                <label for="mmCreatorName" data-i18n="loading_screens.creator_name_label">Название файла (.package)</label>
+                <input type="text" id="mmCreatorName" class="ls-text-input" placeholder="My_Main_Menu"
+                  data-i18n-placeholder="main_menu.creator_name_placeholder">
+              </div>
+
+              <div class="ls-form-group">
+                <label for="mmCreatorRes" data-i18n="loading_screens.creator_res_label">Разрешение и формат</label>
+                <select id="mmCreatorRes" class="ls-select-input">
+                  <option value="1920x1080">1920×1080 (16:9 Full HD)</option>
+                  <option value="2560x1440">2560×1440 (16:9 2K QHD)</option>
+                  <option value="3840x2160">3840×2160 (16:9 4K UHD)</option>
+                  <option value="2560x1080">2560×1080 (21:9 UltraWide FHD)</option>
+                  <option value="3440x1440">3440×1440 (21:9 UltraWide QHD)</option>
+                </select>
+              </div>
+
+              <div class="ls-form-group">
+                <label for="mmCreatorFitMode" data-i18n="loading_screens.creator_fit_label">Режим размещения</label>
+                <select id="mmCreatorFitMode" class="ls-select-input">
+                  <option value="cover" data-i18n="loading_screens.creator_fit_cover">Заполнить экран (Cover)</option>
+                  <option value="contain_blur" data-i18n="loading_screens.creator_fit_blur">Вписать целиком + размытие краёв</option>
+                </select>
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmCreatorZoom" data-i18n="loading_screens.creator_zoom_label">Масштаб</label>
+                  <span id="mmCreatorZoomVal">100%</span>
+                </div>
+                <input type="range" id="mmCreatorZoom" min="100" max="250" value="100" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmCreatorDarken" data-i18n="loading_screens.creator_darken_label">Затемнение фона</label>
+                  <span id="mmCreatorDarkenVal">0%</span>
+                </div>
+                <input type="range" id="mmCreatorDarken" min="0" max="60" value="0" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmCreatorGradient" data-i18n="main_menu.creator_left_gradient_label">Левый градиент (под кнопки меню)</label>
+                  <span id="mmCreatorGradientVal">25%</span>
+                </div>
+                <input type="range" id="mmCreatorGradient" min="0" max="80" value="25" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmCreatorBlur" data-i18n="main_menu.creator_blur_label">Размытие фона (Blur)</label>
+                  <span id="mmCreatorBlurVal">0 px</span>
+                </div>
+                <input type="range" id="mmCreatorBlur" min="0" max="12" value="0" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmCreatorVignette" data-i18n="main_menu.creator_vignette_label">Виньетка по краям</label>
+                  <span id="mmCreatorVignetteVal">0%</span>
+                </div>
+                <input type="range" id="mmCreatorVignette" min="0" max="60" value="0" step="1">
+              </div>
+            </div>
+
+            <!-- Tab 2: HUD Elements -->
+            <div class="mm-creator-pane" data-mm-pane="elements">
+              <div class="ls-form-group ls-plumbob-box mm-elements-box">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <label style="margin:0;" data-i18n="main_menu.creator_elements_label">🧩 Элементы главного экрана</label>
+                  <div class="mm-layout-presets" id="mmCreatorLayoutPresets">
+                    <button type="button" class="mm-preset-btn active" data-mm-preset="clean" data-i18n="main_menu.preset_clean">✨ Без рекламы</button>
+                    <button type="button" class="mm-preset-btn" data-mm-preset="minimal" data-i18n="main_menu.preset_minimal">🖼️ Минимализм</button>
+                    <button type="button" class="mm-preset-btn" data-mm-preset="bg_only" data-i18n="main_menu.preset_bg_only">🏠 Только фон</button>
+                  </div>
+                </div>
+                <div class="mm-options-list">
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideNews" checked><span data-i18n="main_menu.opt_hide_news">Скрыть новости и рекламные плитки EA</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHidePopups" checked><span data-i18n="main_menu.opt_hide_popups">Скрыть всплывающие окна и баннеры при входе</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHidePromo" checked><span data-i18n="main_menu.opt_hide_promo">Скрыть кнопки акций / пробных наборов и оповещения</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideHero"><span data-i18n="main_menu.opt_hide_hero">Скрыть портрет семьи</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideTabs"><span data-i18n="main_menu.opt_hide_tabs">Скрыть верхние вкладки (Магазин / События)</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideProfile"><span data-i18n="main_menu.opt_hide_profile">Скрыть имя профиля EA вверху</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideVersion"><span data-i18n="main_menu.opt_hide_version">Скрыть текст версии игры внизу</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideLogo"><span data-i18n="main_menu.opt_hide_logo">Скрыть логотип The Sims 4</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptHideBtnEffects"><span data-i18n="main_menu.opt_hide_btn_effects">Скрыть частицы, тени и блики на кнопках</span></label>
+                  <label class="ls-pb-check-row"><input type="checkbox" id="mmOptApplyToStore"><span data-i18n="main_menu.opt_apply_store">Применить этот же фон ко вкладке Магазин</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: HUD Block Layout (Position & Size) -->
+            <div class="mm-creator-pane" data-mm-pane="layout">
+              <div class="mm-layout-hint" data-i18n="main_menu.layout_drag_hint">Перетаскивайте блоки мышкой на макете или настройте ползунками:</div>
+              <div class="mm-block-pills" id="mmLayoutBlockPills">
+                <button type="button" class="mm-block-pill active" data-mm-block-btn="nav" data-i18n="main_menu.block_nav">☰ Меню</button>
+                <button type="button" class="mm-block-pill" data-mm-block-btn="logo" data-i18n="main_menu.block_logo">🏷️ Логотип</button>
+                <button type="button" class="mm-block-pill" data-mm-block-btn="hero" data-i18n="main_menu.block_hero">👤 Семья</button>
+                <button type="button" class="mm-block-pill" data-mm-block-btn="tabs" data-i18n="main_menu.block_tabs">📑 Вкладки</button>
+                <button type="button" class="mm-block-pill" data-mm-block-btn="profile" data-i18n="main_menu.block_profile">🪪 Профиль</button>
+                <button type="button" class="mm-block-pill" data-mm-block-btn="version" data-i18n="main_menu.block_version">ℹ️ Версия</button>
+              </div>
+
+              <div class="ls-plumbob-box mm-elements-box">
+                <div class="ls-form-group">
+                  <div class="ls-slider-row">
+                    <label for="mmLayoutOffX" data-i18n="main_menu.layout_offset_x">Смещение по горизонтали (X)</label>
+                    <span id="mmLayoutOffXVal">0%</span>
+                  </div>
+                  <input type="range" id="mmLayoutOffX" min="-50" max="50" value="0" step="1">
+                </div>
+
+                <div class="ls-form-group">
+                  <div class="ls-slider-row">
+                    <label for="mmLayoutOffY" data-i18n="main_menu.layout_offset_y">Смещение по вертикали (Y)</label>
+                    <span id="mmLayoutOffYVal">0%</span>
+                  </div>
+                  <input type="range" id="mmLayoutOffY" min="-40" max="40" value="0" step="1">
+                </div>
+
+                <div class="ls-form-group">
+                  <div class="ls-slider-row">
+                    <label for="mmLayoutScale" data-i18n="main_menu.layout_scale">Размер блока</label>
+                    <span id="mmLayoutScaleVal">100%</span>
+                  </div>
+                  <input type="range" id="mmLayoutScale" min="60" max="140" value="100" step="1">
+                </div>
+
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="tool-btn" id="btnMmResetBlock" data-i18n="main_menu.btn_reset_block">↺ Сбросить блок</button>
+                  <button type="button" class="tool-btn" id="btnMmResetLayout" data-i18n="main_menu.btn_reset_layout">↺ Сбросить весь макет</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Text & Button Design -->
+            <div class="mm-creator-pane" data-mm-pane="style">
+              <div class="ls-form-group ls-plumbob-box mm-elements-box">
+                <label data-i18n="main_menu.style_presets_label">✨ Готовые стили интерфейса</label>
+                <div class="mm-layout-presets" id="mmStylePresets">
+                  <button type="button" class="mm-preset-btn active" data-mm-style-preset="default" data-i18n="main_menu.style_preset_default">Стандарт</button>
+                  <button type="button" class="mm-preset-btn" data-mm-style-preset="glass" data-i18n="main_menu.style_preset_glass">Тёмное стекло</button>
+                  <button type="button" class="mm-preset-btn" data-mm-style-preset="minimal" data-i18n="main_menu.style_preset_minimal">Минимализм</button>
+                  <button type="button" class="mm-preset-btn" data-mm-style-preset="neon" data-i18n="main_menu.style_preset_neon">Неон / Контур</button>
+                  <button type="button" class="mm-preset-btn" data-mm-style-preset="light" data-i18n="main_menu.style_preset_light">Светлый</button>
+                </div>
+              </div>
+
+              <div class="ls-form-group">
+                <label for="mmStyleBtnDesign" data-i18n="main_menu.btn_design_label">Дизайн кнопок</label>
+                <select id="mmStyleBtnDesign" class="ls-select-input">
+                  <option value="default" data-i18n="main_menu.btn_design_default">Стандартный (Sims 4)</option>
+                  <option value="rounded" data-i18n="main_menu.btn_design_rounded">Скруглённые прямоугольники</option>
+                  <option value="pill" data-i18n="main_menu.btn_design_pill">Капсулы (Pill)</option>
+                  <option value="sharp" data-i18n="main_menu.btn_design_sharp">Строгие углы</option>
+                  <option value="outline" data-i18n="main_menu.btn_design_outline">Контурные (с рамкой)</option>
+                  <option value="minimal" data-i18n="main_menu.btn_design_minimal">Без фона (только текст)</option>
+                </select>
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmStyleBtnSize" data-i18n="main_menu.btn_size_label">Размер кнопок меню</label>
+                  <span id="mmStyleBtnSizeVal">100%</span>
+                </div>
+                <input type="range" id="mmStyleBtnSize" min="60" max="140" value="100" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmStyleTextSize" data-i18n="main_menu.text_size_label">Размер текста</label>
+                  <span id="mmStyleTextSizeVal">100%</span>
+                </div>
+                <input type="range" id="mmStyleTextSize" min="75" max="135" value="100" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmStyleBtnOpacity" data-i18n="main_menu.btn_opacity_label">Прозрачность кнопок</label>
+                  <span id="mmStyleBtnOpacityVal">78%</span>
+                </div>
+                <input type="range" id="mmStyleBtnOpacity" min="0" max="100" value="78" step="1">
+              </div>
+
+              <div class="ls-form-group">
+                <div class="ls-slider-row">
+                  <label for="mmStyleBorderWidth" data-i18n="main_menu.btn_border_width_label">Толщина рамки кнопок</label>
+                  <span id="mmStyleBorderWidthVal">1.0 px</span>
+                </div>
+                <input type="range" id="mmStyleBorderWidth" min="0" max="4" value="1" step="0.5">
+              </div>
+
+              <div class="ls-form-group ls-plumbob-box mm-elements-box">
+                <label data-i18n="main_menu.colors_section_label">🎨 Цвета кнопок и текста</label>
+                <div class="mm-color-grid">
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_play_btn">Кнопка «Играть»</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="play_btn_color" value="#22c55e">
+                      <span class="mm-color-status" data-mm-color-status="play_btn_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="play_btn_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_menu_btn">Кнопки меню и вкладок</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="menu_btn_color" value="#0f172a">
+                      <span class="mm-color-status" data-mm-color-status="menu_btn_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="menu_btn_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_btn_border">Рамка кнопок</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="btn_border_color" value="#38bdf8">
+                      <span class="mm-color-status" data-mm-color-status="btn_border_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="btn_border_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_play_text">Текст «Играть»</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="play_text_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="play_text_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="play_text_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_menu_text">Текст меню и семьи</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="menu_text_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="menu_text_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="menu_text_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_tabs_text">Текст вкладок</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="tabs_text_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="tabs_text_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="tabs_text_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_profile_text">Имя профиля</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="profile_text_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="profile_text_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="profile_text_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_version_text">Текст версии игры</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="version_text_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="version_text_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="version_text_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                  <div class="mm-color-row">
+                    <span class="mm-color-label" data-i18n="main_menu.col_logo">Логотип The Sims 4</span>
+                    <div class="mm-color-controls">
+                      <input type="color" class="mm-color-input" data-mm-color="logo_color" value="#ffffff">
+                      <span class="mm-color-status" data-mm-color-status="logo_color" data-i18n="main_menu.color_auto">Авто</span>
+                      <button type="button" class="mm-color-reset" data-mm-color-reset="logo_color" title="Сбросить" data-i18n-title="main_menu.reset_color">&times;</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ls-creator-actions mm-creator-actions">
+            <button type="button" class="tool-btn" id="btnMmCreatorSaveLib" data-i18n="loading_screens.creator_btn_save_lib">💾 Сохранить в библиотеку</button>
+            <button type="button" class="btn-primary" id="btnMmCreatorSaveInstall" data-i18n="loading_screens.creator_btn_save_install">✅ Создать и установить в Mods</button>
+            <button type="button" class="btn-primary" id="btnMmCreatorSaveEdit" style="display: none; grid-column: 1 / -1;" data-i18n="main_menu.creator_btn_save_edit">💾 Сохранить изменения</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Context Menu -->
+  <div id="mmContextMenu" class="context-menu" style="display: none; position: fixed; z-index: 100000105;"></div>
+
+  <!-- Main Menu Rename Modal -->
+  <div id="mmRenameModal" class="modal-overlay" style="display: none; z-index: 10000090;">
+    <div class="settings-card" style="max-width: 440px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">✏️</span>
+          <h2 data-i18n="main_menu.rename_modal_title">Переименование главного экрана</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnMmRenameClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <label style="display: flex; flex-direction: column; gap: 6px;">
+          <span style="font-size: 13px; color: var(--text-muted);" data-i18n="loading_screens.rename_prompt">Введите новое название (без .package):</span>
+          <input type="text" id="mmRenameInput" class="ls-text-input">
+        </label>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnMmRenameCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnMmRenameSave" data-i18n="common.save">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Delete Confirm Modal -->
+  <div id="mmDeleteConfirmModal" class="modal-overlay" style="display: none; z-index: 10000090;">
+    <div class="settings-card" style="max-width: 480px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🗑️</span>
+          <h2 data-i18n="main_menu.delete_modal_title">Удаление главного экрана</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnMmDeleteClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 10px;">
+        <div id="mmDeleteHeading" style="font-size: 14px; font-weight: 600; color: var(--text-main, #f8fafc); word-break: break-word;"></div>
+        <div style="font-size: 12.5px; line-height: 1.45; color: var(--text-muted, #94a3b8);" data-i18n="loading_screens.delete_modal_hint">
+          Файл будет перемещён в Корзину Windows — при необходимости его можно будет восстановить.
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+          <button type="button" class="btn-secondary" id="btnMmDeleteCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-danger" id="btnMmDeleteConfirm"
+            style="background: #dc2626; border-color: #ef4444; color: #fff; font-weight: 600;"
+            data-i18n="media.btn_delete">Удалить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Need Library Folder Modal -->
+  <div id="mmNeedFolderModal" class="modal-overlay" style="display: none; z-index: 10000095;">
+    <div class="settings-card" style="max-width: 500px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📁</span>
+          <h2 data-i18n="main_menu.need_folder_title">Выберите папку для главных экранов</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnMmNeedFolderClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-main, #f8fafc);" data-i18n="main_menu.need_folder_desc">
+          Чтобы управлять заменами и сохранять свои главные экраны, укажите отдельную папку библиотеки.
+        </div>
+        <div class="ls-need-folder-warn">
+          <span style="font-size: 16px; flex-shrink: 0;">⚠️</span>
+          <span data-i18n="main_menu.need_folder_warn">Важно: папка обязательно должна находиться ВНЕ папки Mods (в Mods одновременно должен быть только один активный мод главного экрана).</span>
+        </div>
+        <div id="mmNeedFolderErr" class="ls-need-folder-err" style="display: none;"></div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnMmNeedFolderCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnMmNeedFolderChoose" data-i18n="loading_screens.need_folder_btn_choose">📁 Выбрать папку</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu Need Game Directory Modal -->
+  <div id="mmNeedGameDirModal" class="modal-overlay" style="display: none; z-index: 10000096;">
+    <div class="settings-card" style="max-width: 520px; width: 92%;">
+      <div class="settings-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🎮</span>
+          <h2 data-i18n="loading_screens.need_game_dir_title">Укажите папку установленной игры</h2>
+        </div>
+        <button type="button" class="close-modal-btn" id="btnMmNeedGameDirClose">&times;</button>
+      </div>
+      <div class="settings-body" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-main, #f8fafc);" data-i18n="main_menu.need_game_dir_desc">
+          Для автономной сборки главного экрана нужен базовый шаблон из файла игры UI.package (в папке установки The Sims 4).
+        </div>
+        <div class="ls-need-folder-warn">
+          <span style="font-size: 16px; flex-shrink: 0;">ℹ️</span>
+          <span data-i18n="loading_screens.need_game_dir_hint">Выберите корневую папку установки The Sims 4, внутри которой есть папка Data\Client (не папку Документы\The Sims 4).</span>
+        </div>
+        <div id="mmNeedGameDirErr" class="ls-need-folder-err" style="display: none;"></div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+          <button type="button" class="btn-secondary" id="btnMmNeedGameDirCancel" data-i18n="common.cancel">Отмена</button>
+          <button type="button" class="btn-primary" id="btnMmNeedGameDirChoose" data-i18n="loading_screens.need_game_dir_btn_choose">🎮 Выбрать папку игры</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Game Catalog Modal (CAS / BuildBuy Category Browser) -->
   <div id="gameCatalogModal" class="modal-overlay" style="display: none; z-index: 10000009;">
     <div class="gc-dialog">
@@ -12920,6 +14223,14 @@
           </div>
         </div>
         <div class="gc-header-actions">
+          <button type="button" class="tool-btn gc-bulk-delete-btn" id="btnGcBulkDelete" style="display: none;">
+            🗑️ Удалить (0)
+          </button>
+          <button type="button" class="tool-btn gc-edit-mode-btn" id="btnGcEditMode"
+            title="Включить режим редактирования (выбор файлов, Shift для диапазона)"
+            data-i18n-title="viewer3d.btn_mode_edit_title">
+            <span data-i18n="viewer3d.btn_mode_toggle">Режим редактирования</span>
+          </button>
           <div class="gc-diag-menu-wrap" id="gcDiagMenuWrap">
             <button type="button" class="tool-btn" id="btnGcDiagMenu" aria-haspopup="true" aria-expanded="false">
               <span data-i18n="catalog.btn_diagnostics">Диагностика</span>
@@ -12931,6 +14242,9 @@
               </button>
               <button type="button" class="gc-diag-item" id="btnGcDiagHighPoly">
                 <span data-i18n="menu.high_poly_finder">Поиск высокополигональных модов</span>
+              </button>
+              <button type="button" class="gc-diag-item" id="btnGcDiagOverrides">
+                <span data-i18n="menu.default_overrides">Поиск дефолтных замен</span>
               </button>
             </div>
           </div>
@@ -13083,7 +14397,7 @@
 
   <!-- Game Catalog Delete Confirmation Modal -->
   <div id="gcDeleteConfirmModal" class="modal-overlay" style="display: none; z-index: 10000045;">
-    <div class="settings-card" style="max-width: 470px; width: 92%;">
+    <div class="settings-card" style="max-width: 520px; width: 92%;">
       <div class="settings-header">
         <div style="display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 18px;">🗑️</span>
@@ -13093,12 +14407,26 @@
       </div>
       <div class="settings-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
         <div id="gcDeleteModalDesc" style="font-size: 13.5px; line-height: 1.5;" data-i18n="catalog.delete_modal_desc">
-          Этот .package файл будет удалён с диска безвозвратно:
+          Этот .package файл будет перемещён в Корзину Windows:
         </div>
         <div id="gcDeleteFileName" class="gc-delete-fname"></div>
         <div id="gcDeleteMergeWarn" class="ls-need-folder-warn" style="display: none;">
           <span style="font-size: 16px; flex-shrink: 0;">⚠️</span>
           <span data-i18n="catalog.delete_merge_warn">Внимание: этот предмет находится внутри объединённого Merge-пака! Будет удалён весь файл пака.</span>
+        </div>
+        <div class="gc-delete-backup-box">
+          <label class="gc-delete-backup-label">
+            <input type="checkbox" id="cbGcBackupBeforeDelete">
+            <span data-i18n="modcheck.delete_backup_checkbox">Создавать резервную копию перед удалением (в безопасную папку)</span>
+          </label>
+          <div id="gcBackupFolderWrap" class="gc-delete-backup-folder-row">
+            <span class="gc-delete-backup-folder-lbl" data-i18n="modcheck.delete_backup_folder_label">Папка бэкапа:</span>
+            <span id="gcBackupFolderPath" class="gc-delete-backup-path" data-i18n="modcheck.delete_backup_not_selected">(Не выбрана — нажмите кнопку выбора)</span>
+            <button type="button" id="btnGcChangeBackupFolder" class="btn-secondary gc-delete-backup-btn"
+              data-i18n="modcheck.delete_backup_change_folder"
+              data-i18n-title="modcheck.delete_backup_change_folder_title"
+              title="Выбрать другую папку для сохранения резервных копий">Выбрать папку</button>
+          </div>
         </div>
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
           <button type="button" class="btn-secondary" id="btnGcDeleteCancel" data-i18n="common.cancel">Отмена</button>

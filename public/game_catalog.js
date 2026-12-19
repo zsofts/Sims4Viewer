@@ -73,11 +73,14 @@
     const btnLoadMore = document.getElementById('btnGcLoadMore');
 
     const ctxMenu = document.getElementById('gcContextMenu');
+    const btnEditMode = document.getElementById('btnGcEditMode');
+    const btnBulkDelete = document.getElementById('btnGcBulkDelete');
     const diagMenuWrap = document.getElementById('gcDiagMenuWrap');
     const btnDiagMenu = document.getElementById('btnGcDiagMenu');
     const diagDropdown = document.getElementById('gcDiagDropdown');
     const btnDiagModCheck = document.getElementById('btnGcDiagModCheck');
     const btnDiagHighPoly = document.getElementById('btnGcDiagHighPoly');
+    const btnDiagOverrides = document.getElementById('btnGcDiagOverrides');
     const deleteModal = document.getElementById('gcDeleteConfirmModal');
     const btnDeleteClose = document.getElementById('btnGcDeleteClose');
     const btnDeleteCancel = document.getElementById('btnGcDeleteCancel');
@@ -86,6 +89,13 @@
     const deleteMergeWarnEl = document.getElementById('gcDeleteMergeWarn');
     const deleteModalTitleEl = document.getElementById('gcDeleteModalTitle');
     const deleteModalDescEl = document.getElementById('gcDeleteModalDesc');
+    const cbDeleteBackup = document.getElementById('cbGcBackupBeforeDelete');
+    const deleteBackupFolderWrap = document.getElementById('gcBackupFolderWrap');
+    const deleteBackupFolderPathEl = document.getElementById('gcBackupFolderPath');
+    const btnDeleteChangeBackupFolder = document.getElementById('btnGcChangeBackupFolder');
+
+    const BACKUP_FOLDER_KEY = 'modcheck_backup_folder';
+    const BACKUP_ENABLED_KEY = 'modcheck_backup_before_delete';
 
     const tt = (k, params, fb) => (window.t ? window.t(k, params, fb) : (fb || k));
     const esc = (s) => String(s || '')
@@ -128,6 +138,10 @@
       searchDebounce: null,
       scrollSaveTimer: null,
       pendingDeleteItem: null,
+      pendingDeleteItems: [],
+      isEditMode: false,
+      selectedIds: new Set(),
+      shiftAnchorIdx: -1,
       folderNeedsRefresh: false,
       showAllDisabled: false,
       disabledTotal: 0,
@@ -397,6 +411,85 @@
 
     function hideCardTooltip() {
       if (cardTooltipEl) cardTooltipEl.style.display = 'none';
+    }
+
+    function updateBulkDeleteBtn() {
+      if (!btnBulkDelete) return;
+      const count = state.selectedIds.size;
+      const label = tt('grid.btn_delete_selected_count', { count }, `🗑️ Удалить (${count})`);
+      btnBulkDelete.textContent = label;
+      btnBulkDelete.style.display = (state.isEditMode && count > 0) ? 'inline-flex' : 'none';
+    }
+
+    function clearEditSelection() {
+      state.selectedIds.clear();
+      state.shiftAnchorIdx = -1;
+      if (itemsGrid) {
+        itemsGrid.querySelectorAll('.gc-card.is-checked').forEach(el => {
+          el.classList.remove('is-checked');
+        });
+      }
+      updateBulkDeleteBtn();
+    }
+
+    function toggleEditMode(enable = null) {
+      state.isEditMode = (enable !== null) ? Boolean(enable) : !state.isEditMode;
+      if (btnEditMode) {
+        btnEditMode.classList.toggle('active', state.isEditMode);
+        const span = btnEditMode.querySelector('span');
+        if (span) {
+          const key = state.isEditMode ? 'viewer3d.btn_mode_view' : 'viewer3d.btn_mode_toggle';
+          span.setAttribute('data-i18n', key);
+          span.textContent = state.isEditMode
+            ? tt('viewer3d.btn_mode_view', {}, 'Режим просмотра')
+            : tt('viewer3d.btn_mode_toggle', {}, 'Режим редактирования');
+        }
+        const titleKey = state.isEditMode ? 'viewer3d.btn_mode_view_title' : 'viewer3d.btn_mode_edit_title';
+        btnEditMode.setAttribute('data-i18n-title', titleKey);
+        btnEditMode.title = state.isEditMode
+          ? tt('viewer3d.btn_mode_view_title', {}, 'Переключиться в обычный режим просмотра')
+          : tt('viewer3d.btn_mode_edit_title', {}, 'Включить режим редактирования (выбор файлов, Shift для диапазона)');
+      }
+      if (itemsGrid) {
+        itemsGrid.classList.toggle('edit-mode', state.isEditMode);
+      }
+      if (!state.isEditMode) {
+        clearEditSelection();
+      } else {
+        updateBulkDeleteBtn();
+      }
+    }
+
+    function handleEditCardSelection(idx, isShiftKey) {
+      const item = state.items[idx];
+      if (!item || !item.id) return;
+
+      if (isShiftKey && state.shiftAnchorIdx >= 0 && state.shiftAnchorIdx < state.items.length) {
+        const anchorItem = state.items[state.shiftAnchorIdx];
+        const selectAction = anchorItem ? state.selectedIds.has(anchorItem.id) : true;
+        const start = Math.min(state.shiftAnchorIdx, idx);
+        const end = Math.max(state.shiftAnchorIdx, idx);
+        for (let i = start; i <= end; i++) {
+          const cur = state.items[i];
+          if (!cur || !cur.id) continue;
+          if (selectAction) state.selectedIds.add(cur.id);
+          else state.selectedIds.delete(cur.id);
+          if (itemsGrid) {
+            const cEl = itemsGrid.querySelector(`.gc-card[data-gc-idx="${i}"]`);
+            if (cEl) cEl.classList.toggle('is-checked', selectAction);
+          }
+        }
+      } else {
+        const nowChecked = !state.selectedIds.has(item.id);
+        if (nowChecked) state.selectedIds.add(item.id);
+        else state.selectedIds.delete(item.id);
+        state.shiftAnchorIdx = idx;
+        if (itemsGrid) {
+          const cEl = itemsGrid.querySelector(`.gc-card[data-gc-idx="${idx}"]`);
+          if (cEl) cEl.classList.toggle('is-checked', nowChecked);
+        }
+      }
+      updateBulkDeleteBtn();
     }
 
     function hideContextMenu() {
@@ -1136,6 +1229,7 @@
       const isRestoreInitial = !append && state.pendingRestore && !opts.skipRestore;
       const offset = append ? state.items.length : 0;
       if (!append && itemsGrid) {
+        clearEditSelection();
         itemsGrid.innerHTML = `<div class="gc-grid-status"><span class="spinner"></span> ${esc(tt('catalog.loading_items', {}, 'Загрузка модов...'))}</div>`;
       }
       let fetchSucceeded = false;
@@ -1180,6 +1274,74 @@
       }
     }
 
+    function buildMissingTexBadgeHtml() {
+      const tip = tt(
+        'card.missing_texture_tooltip',
+        {},
+        'У мода отсутствует текстура (Diffuse) — в игре может отображаться с ошибкой (бело-красная сетка со знаками вопроса)'
+      );
+      return `<span class="gc-card-missing-tex-badge" title="${esc(tip)}" data-i18n-title="card.missing_texture_tooltip" aria-label="${esc(tip)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5L1.5 21h21L12 2.5zm0 5.6l6.7 11.4H5.3L12 8.1zm-1.1 3.7v4.7h2.2v-4.7h-2.2zm0 5.8v2h2.2v-2h-2.2z"/></svg></span>`;
+    }
+
+    function applyMissingTexBadgeToCatalog(relPath, isMissing) {
+      const normTarget = String(relPath || '').replace(/\\/g, '/').trim().toLowerCase();
+      if (!normTarget || !itemsGrid) return;
+      const flag = Boolean(isMissing);
+      state.items.forEach((it, idx) => {
+        if (!it || it.isMerged) return;
+        const rp = String(it.relPath || '').replace(/\\/g, '/').trim().toLowerCase();
+        if (rp !== normTarget) return;
+        it.hasMissingTexture = flag;
+        const cardEl = itemsGrid.querySelector(`.gc-card[data-gc-idx="${idx}"]`);
+        if (!cardEl) return;
+        const thumbEl = cardEl.querySelector('.gc-card-thumb');
+        if (!thumbEl) return;
+        const existing = thumbEl.querySelector('.gc-card-missing-tex-badge');
+        if (flag && !existing) {
+          thumbEl.insertAdjacentHTML('beforeend', buildMissingTexBadgeHtml());
+        } else if (!flag && existing) {
+          existing.remove();
+        }
+      });
+    }
+
+    function scheduleCatalogMissingTextureCheck(itemsList) {
+      if (!Array.isArray(itemsList) || itemsList.length === 0) return;
+      const paths = [];
+      const seen = new Set();
+      for (const it of itemsList) {
+        if (!it || it.section !== 'CAS' || it.isMerged || !it.relPath) continue;
+        if (it.hasMissingTexture !== undefined) continue;
+        const norm = String(it.relPath).replace(/\\/g, '/').trim().toLowerCase();
+        if (!norm || seen.has(norm)) continue;
+        seen.add(norm);
+        paths.push(it.relPath);
+        if (paths.length >= 200) break;
+      }
+      if (paths.length === 0) return;
+
+      fetch('/api/folder/missing_textures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths }),
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(res => {
+          if (!res || !res.success) return;
+          const missSet = new Set((res.missing || []).map(x => String(x || '').replace(/\\/g, '/').trim().toLowerCase()));
+          const checkedSet = new Set(paths.map(x => String(x || '').replace(/\\/g, '/').trim().toLowerCase()));
+          state.items.forEach(it => {
+            if (!it || it.isMerged || !it.relPath) return;
+            const norm = String(it.relPath).replace(/\\/g, '/').trim().toLowerCase();
+            if (checkedSet.has(norm) && it.hasMissingTexture === undefined) {
+              it.hasMissingTexture = missSet.has(norm);
+            }
+          });
+          missSet.forEach(normRp => applyMissingTexBadgeToCatalog(normRp, true));
+        })
+        .catch(() => { });
+    }
+
     function thumbUrlFor(item) {
       const params = new URLSearchParams({ path: item.relPath || '' });
       if (item.isMerged && item.subIndex !== null && item.subIndex !== undefined) {
@@ -1193,6 +1355,7 @@
 
     function buildCardHtml(item, idx) {
       const active = state.selectedItemId === item.id;
+      const checked = state.isEditMode && state.selectedIds.has(item.id);
       const disCls = item.isDisabled ? 'is-disabled' : '';
       const secCls = item.section === 'BuildBuy' ? 'is-bb' : 'is-cas';
       const folderDir = (item.relPath || '').includes('/') ? item.relPath.split('/').slice(0, -1).join('/') : '/';
@@ -1208,10 +1371,12 @@
         : (item.bbCats && item.bbCats[0] ? tt(`catalog.bb.${item.bbCats[0].split(':')[1]}`, {}, item.bbCats[0].split(':')[1]) : '');
 
       return `
-        <div class="gc-card ${secCls} ${active ? 'active' : ''} ${disCls}" data-gc-idx="${idx}" tabindex="-1">
+        <div class="gc-card ${secCls} ${active ? 'active' : ''} ${checked ? 'is-checked' : ''} ${disCls}" data-gc-idx="${idx}" tabindex="-1">
           <div class="gc-card-thumb">
+            <span class="gc-edit-checkbox" aria-hidden="true"></span>
             <img src="${thumbUrlFor(item)}" loading="lazy" alt="" onerror="this.src='/default_thumb.png'">
             <div class="gc-card-badges-top">${badges.join('')}</div>
+            ${item.hasMissingTexture ? buildMissingTexBadgeHtml() : ''}
           </div>
           <div class="gc-card-body">
             <div class="gc-card-title">${esc(item.displayName || item.fileName)}</div>
@@ -1229,7 +1394,15 @@
         const idx = Number(cardEl.dataset.gcIdx);
         const item = state.items[idx];
         if (!item) return;
-        cardEl.addEventListener('click', () => selectAndPreviewItem(item));
+        cardEl.addEventListener('click', (e) => {
+          if (state.isEditMode) {
+            handleEditCardSelection(idx, e.shiftKey);
+            if (e.shiftKey || (e.target && e.target.closest && e.target.closest('.gc-edit-checkbox'))) {
+              return;
+            }
+          }
+          selectAndPreviewItem(item);
+        });
         cardEl.addEventListener('contextmenu', (e) => showContextMenu(e, item));
         cardEl.addEventListener('mouseenter', (e) => showCardTooltip(e, item));
         cardEl.addEventListener('mousemove', (e) => positionCardTooltip(e));
@@ -1245,6 +1418,7 @@
         } else {
           itemsGrid.innerHTML = state.items.map((it, idx) => buildCardHtml(it, idx)).join('');
           bindCardEvents(itemsGrid);
+          scheduleCatalogMissingTextureCheck(state.items);
         }
         if (itemsScroll && !opts.preserveScroll) itemsScroll.scrollTop = 0;
       } else if (newlyAdded.length > 0) {
@@ -1255,6 +1429,7 @@
         while (frag.firstElementChild) {
           itemsGrid.appendChild(frag.firstElementChild);
         }
+        scheduleCatalogMissingTextureCheck(newlyAdded);
       }
       if (loadMoreWrap) loadMoreWrap.style.display = state.hasMore ? 'flex' : 'none';
     }
@@ -1345,7 +1520,7 @@
       }
     }
 
-    async function toggleItemEnabled(item) {
+    async function executeToggleItemEnabled(item) {
       if (!item || !item.relPath) return;
       try {
         const res = await fetch('/api/package/toggle_enabled', {
@@ -1396,9 +1571,49 @@
       }
     }
 
+    async function toggleItemEnabled(item) {
+      if (!item || !item.relPath) return;
+      const pathLower = String(item.relPath || '').toLowerCase();
+      const isDisabling = !item.isDisabled && !pathLower.endsWith('.packageoff') && !pathLower.endsWith('.ts4scriptoff');
+      const isMergedPack = Boolean(item.isMerged);
+      if (isDisabling && isMergedPack) {
+        const packName = item.fileName || String(item.relPath).split(/[\\/]/).pop() || '';
+        const subName = item.subName || item.displayName || packName;
+        const title = tt('modal_disable.merge_pack_title', {}, 'Этот мод находится в Merge-паке. Выключить весь Merge-пак?');
+        const warning = tt(
+          'modal_disable.merge_pack_warning',
+          { submod: subName, pack: packName },
+          `Внимание: мод «${subName}» находится внутри Merge-пака «${packName}». Отключить отдельный мод внутри пака нельзя — будет выключен весь Merge-пак целиком, и все моды внутри него перестанут загружаться в игре.`
+        );
+        if (typeof window.openMergePackDisableConfirmModal === 'function') {
+          window.openMergePackDisableConfirmModal({
+            relPath: item.relPath,
+            packName,
+            subName,
+            title,
+            warning,
+            fallbackSize: Number(item.packSize) || 0,
+            onConfirm: () => executeToggleItemEnabled(item),
+          });
+        } else if (typeof window.openDisableConfirmModal === 'function') {
+          window.openDisableConfirmModal(
+            title,
+            [{ name: packName, relPath: item.relPath, size: Number(item.packSize) || 0 }],
+            () => executeToggleItemEnabled(item),
+            { warning }
+          );
+        } else if (window.confirm(`${title}\n\n${warning}`)) {
+          await executeToggleItemEnabled(item);
+        }
+        return;
+      }
+      await executeToggleItemEnabled(item);
+    }
+
     function openDeleteConfirm(item) {
       if (!item || !deleteModal) return;
       state.pendingDeleteItem = item;
+      state.pendingDeleteItems = [item];
       const isMergedSub = Boolean(item.isMerged);
       if (deleteModalTitleEl) {
         const titleKey = isMergedSub ? 'catalog.delete_submod_title' : 'catalog.delete_modal_title';
@@ -1417,17 +1632,134 @@
           {},
           isMergedSub
             ? 'Выбранный мод будет удалён только из этого Merge-пака (остальные моды в паке сохранятся):'
-            : 'Этот .package файл будет удалён с диска безвозвратно:'
+            : 'Этот .package файл будет перемещён в Корзину Windows:'
         );
       }
       if (deleteFileNameEl) {
+        deleteFileNameEl.classList.remove('is-bulk-list');
         deleteFileNameEl.textContent = isMergedSub
           ? `${item.subName || item.displayName || ''}  (${item.fileName || item.relPath})`
           : (item.fileName || item.relPath);
       }
+      if (btnDeleteConfirm) {
+        btnDeleteConfirm.setAttribute('data-i18n', 'catalog.btn_confirm_delete');
+        btnDeleteConfirm.textContent = tt('catalog.btn_confirm_delete', {}, 'Удалить файл');
+      }
       if (deleteMergeWarnEl) {
         deleteMergeWarnEl.style.display = 'none';
       }
+      syncGcBackupUi();
+      deleteModal.style.display = 'flex';
+      if (typeof window.bringModalToFront === 'function') {
+        window.bringModalToFront(deleteModal);
+      }
+    }
+
+    async function chooseGcBackupFolder() {
+      let folder = null;
+      const promptTitle = tt('modcheck.prompt_select_backup_folder', {}, 'Укажите папку для сохранения резервных копий удаляемых модов:');
+      try {
+        if (window.electronAPI && typeof window.electronAPI.selectFolder === 'function') {
+          folder = await window.electronAPI.selectFolder({ title: promptTitle });
+        }
+      } catch (e) {
+        console.warn('[GameCatalog] selectFolder failed, fallback to prompt:', e);
+      }
+      if (!folder && (!window.electronAPI || typeof window.electronAPI.selectFolder !== 'function')) {
+        const cur = localStorage.getItem(BACKUP_FOLDER_KEY) || '';
+        folder = window.prompt(promptTitle, cur);
+      }
+      if (folder && folder.trim()) {
+        const cleanPath = folder.trim();
+        localStorage.setItem(BACKUP_FOLDER_KEY, cleanPath);
+        return cleanPath;
+      }
+      return null;
+    }
+
+    function syncGcBackupUi() {
+      const savedFolder = (localStorage.getItem(BACKUP_FOLDER_KEY) || '').trim();
+      const pref = localStorage.getItem(BACKUP_ENABLED_KEY);
+      const isEnabled = pref === 'true' && Boolean(savedFolder);
+      if (cbDeleteBackup) cbDeleteBackup.checked = isEnabled;
+      if (deleteBackupFolderPathEl) {
+        if (savedFolder) {
+          deleteBackupFolderPathEl.textContent = savedFolder;
+          deleteBackupFolderPathEl.title = savedFolder;
+        } else {
+          const notSelectedText = tt('modcheck.delete_backup_not_selected', {}, '(Не выбрана — нажмите кнопку выбора)');
+          deleteBackupFolderPathEl.textContent = notSelectedText;
+          deleteBackupFolderPathEl.title = '';
+        }
+      }
+      if (deleteBackupFolderWrap) {
+        deleteBackupFolderWrap.classList.toggle('is-dimmed', !isEnabled);
+      }
+    }
+
+    function openBulkDeleteConfirm() {
+      if (!deleteModal || state.selectedIds.size === 0) return;
+      const items = state.items.filter(it => it && it.id && state.selectedIds.has(it.id));
+      if (items.length === 0) return;
+      if (items.length === 1) {
+        openDeleteConfirm(items[0]);
+        return;
+      }
+
+      state.pendingDeleteItem = items[0];
+      state.pendingDeleteItems = items;
+
+      const fileSet = new Set();
+      let mergedCount = 0;
+      items.forEach(it => {
+        if (it.isMerged) mergedCount++;
+        else if (it.relPath) fileSet.add(String(it.relPath).replace(/\\/g, '/').trim().toLowerCase());
+      });
+      const filesCount = fileSet.size;
+      const totalCount = items.length;
+
+      if (deleteModalTitleEl) {
+        deleteModalTitleEl.removeAttribute('data-i18n');
+        deleteModalTitleEl.textContent = tt('catalog.delete_bulk_title', { count: totalCount }, `Удалить выбранные моды (${totalCount})?`);
+      }
+      if (deleteModalDescEl) {
+        deleteModalDescEl.removeAttribute('data-i18n');
+        if (filesCount > 0 && mergedCount > 0) {
+          deleteModalDescEl.textContent = tt(
+            'catalog.delete_bulk_desc_mixed',
+            { files: filesCount, merged: mergedCount },
+            `Отдельные файлы (${filesCount}) будут перемещены в Корзину Windows, а моды из Merge-паков (${mergedCount}) будут удалены только из паков:`
+          );
+        } else if (mergedCount > 0) {
+          deleteModalDescEl.textContent = tt(
+            'catalog.delete_bulk_desc_merged',
+            {},
+            'Выбранные моды будут удалены из соответствующих Merge-паков (остальные моды в паках сохранятся):'
+          );
+        } else {
+          deleteModalDescEl.textContent = tt(
+            'catalog.delete_bulk_desc_files',
+            {},
+            'Выбранные .package файлы будут перемещены в Корзину Windows:'
+          );
+        }
+      }
+      if (deleteFileNameEl) {
+        deleteFileNameEl.classList.add('is-bulk-list');
+        deleteFileNameEl.innerHTML = items.map(it => {
+          const title = esc(it.isMerged ? (it.subName || it.displayName || it.fileName) : (it.fileName || it.relPath));
+          const meta = it.isMerged ? ` <span class="gc-delete-bulk-pack">(${esc(it.fileName || it.relPath)})</span>` : '';
+          return `<div class="gc-delete-bulk-row">${it.isMerged ? '📦' : '📄'} <span>${title}${meta}</span></div>`;
+        }).join('');
+      }
+      if (btnDeleteConfirm) {
+        btnDeleteConfirm.removeAttribute('data-i18n');
+        btnDeleteConfirm.textContent = tt('catalog.btn_confirm_delete_bulk', { count: totalCount }, `Удалить (${totalCount})`);
+      }
+      if (deleteMergeWarnEl) {
+        deleteMergeWarnEl.style.display = 'none';
+      }
+      syncGcBackupUi();
       deleteModal.style.display = 'flex';
       if (typeof window.bringModalToFront === 'function') {
         window.bringModalToFront(deleteModal);
@@ -1436,40 +1768,155 @@
 
     function closeDeleteConfirm() {
       state.pendingDeleteItem = null;
+      state.pendingDeleteItems = [];
       if (deleteModal) deleteModal.style.display = 'none';
     }
 
     async function executeDelete() {
-      const item = state.pendingDeleteItem;
-      if (!item || !item.relPath) return;
-      const targetPath = item.relPath;
-      const isMergedSub = Boolean(item.isMerged);
-      const subName = item.subName || item.displayName || '';
-      if (btnDeleteConfirm) btnDeleteConfirm.disabled = true;
-      try {
-        const url = isMergedSub ? '/api/package/delete_mod' : '/api/package/delete_file';
-        const payload = isMergedSub
-          ? { path: targetPath, mod_name: subName, sub_index: item.subIndex }
-          : { path: targetPath };
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!data || !data.success) {
-          if (typeof window.showToast === 'function') window.showToast((data && data.error) || 'Error', 'error');
+      const itemsToDelete = (Array.isArray(state.pendingDeleteItems) && state.pendingDeleteItems.length > 0)
+        ? state.pendingDeleteItems
+        : (state.pendingDeleteItem ? [state.pendingDeleteItem] : []);
+      if (itemsToDelete.length === 0) return;
+
+      let backupDir = '';
+      if (cbDeleteBackup && cbDeleteBackup.checked) {
+        backupDir = (localStorage.getItem(BACKUP_FOLDER_KEY) || '').trim();
+        if (!backupDir) {
+          backupDir = (await chooseGcBackupFolder()) || '';
+          syncGcBackupUi();
+        }
+        if (!backupDir) {
+          if (typeof window.showToast === 'function') {
+            window.showToast(
+              tt('catalog.toast_backup_folder_required', {}, 'Укажите папку для резервной копии или снимите галочку бэкапа'),
+              'warning'
+            );
+          }
           return;
         }
-        closeDeleteConfirm();
-        state.folderNeedsRefresh = true;
-        if (state.selectedItem && (state.selectedItem.id === item.id || (!isMergedSub && state.selectedItem.relPath === targetPath))) {
-          state.selectedItem = null;
-          state.selectedItemId = '';
+      }
+
+      if (btnDeleteConfirm) btnDeleteConfirm.disabled = true;
+      let deletedCount = 0;
+      let failedCount = 0;
+      let firstError = '';
+      const deletedStandalonePaths = new Set();
+      const deletedItemIds = new Set();
+
+      try {
+        const standaloneMap = new Map();
+        const mergedGroups = new Map();
+        itemsToDelete.forEach(it => {
+          if (!it || !it.relPath) return;
+          const norm = String(it.relPath).replace(/\\/g, '/').trim().toLowerCase();
+          if (it.isMerged) {
+            if (!mergedGroups.has(norm)) {
+              mergedGroups.set(norm, { relPath: it.relPath, items: [] });
+            }
+            mergedGroups.get(norm).items.push(it);
+          } else if (!standaloneMap.has(norm)) {
+            standaloneMap.set(norm, { item: it, count: 1 });
+          } else {
+            standaloneMap.get(norm).count++;
+          }
+        });
+
+        for (const [norm, entry] of standaloneMap.entries()) {
+          try {
+            const payload = { path: entry.item.relPath };
+            if (backupDir) payload.backup_dir = backupDir;
+            const res = await fetch('/api/package/delete_file', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (data && data.success) {
+              deletedCount += entry.count;
+              deletedStandalonePaths.add(norm);
+              itemsToDelete.forEach(it => {
+                if (!it.isMerged && String(it.relPath || '').replace(/\\/g, '/').trim().toLowerCase() === norm && it.id) {
+                  deletedItemIds.add(it.id);
+                }
+              });
+            } else {
+              if (!firstError && data && data.error) firstError = data.error;
+              failedCount += entry.count;
+            }
+          } catch (e) {
+            if (!firstError) firstError = String(e);
+            failedCount += entry.count;
+          }
         }
+
+        for (const grp of mergedGroups.values()) {
+          const modNames = [];
+          const subIndices = [];
+          grp.items.forEach(it => {
+            const nm = it.subName || it.displayName || '';
+            if (nm) modNames.push(nm);
+            if (it.subIndex !== null && it.subIndex !== undefined && it.subIndex !== '') {
+              subIndices.push(Number(it.subIndex));
+            }
+          });
+          const payload = {
+            path: grp.relPath,
+            mod_names: modNames,
+          };
+          if (backupDir) payload.backup_dir = backupDir;
+          if (subIndices.length === grp.items.length && subIndices.length > 0) {
+            payload.sub_indices = subIndices;
+          }
+          try {
+            const res = await fetch('/api/package/delete_mod', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (data && data.success) {
+              deletedCount += grp.items.length;
+              grp.items.forEach(it => {
+                if (it.id) deletedItemIds.add(it.id);
+              });
+            } else {
+              if (!firstError && data && data.error) firstError = data.error;
+              failedCount += grp.items.length;
+            }
+          } catch (e) {
+            if (!firstError) firstError = String(e);
+            failedCount += grp.items.length;
+          }
+        }
+
+        const singleItem = itemsToDelete.length === 1 ? itemsToDelete[0] : null;
+        closeDeleteConfirm();
+        if (deletedCount > 0) {
+          state.folderNeedsRefresh = true;
+          deletedItemIds.forEach(id => state.selectedIds.delete(id));
+          updateBulkDeleteBtn();
+          if (state.selectedItem) {
+            const selNorm = String(state.selectedItem.relPath || '').replace(/\\/g, '/').trim().toLowerCase();
+            if (deletedItemIds.has(state.selectedItem.id) || deletedStandalonePaths.has(selNorm)) {
+              state.selectedItem = null;
+              state.selectedItemId = '';
+            }
+          }
+        }
+
         if (typeof window.showToast === 'function') {
-          const toastName = isMergedSub ? (subName || item.fileName || targetPath) : (item.fileName || targetPath);
-          window.showToast(tt('catalog.toast_deleted', { name: toastName }, `Удалён: ${toastName}`), 'success');
+          if (itemsToDelete.length === 1 && deletedCount > 0 && failedCount === 0 && singleItem) {
+            const isMergedSub = Boolean(singleItem.isMerged);
+            const subName = singleItem.subName || singleItem.displayName || '';
+            const toastName = isMergedSub ? (subName || singleItem.fileName || singleItem.relPath) : (singleItem.fileName || singleItem.relPath);
+            window.showToast(tt('catalog.toast_deleted', { name: toastName }, `Удалён: ${toastName}`), 'success');
+          } else if (failedCount === 0 && deletedCount > 0) {
+            window.showToast(tt('catalog.toast_bulk_deleted', { count: deletedCount }, `Удалено модов: ${deletedCount}`), 'success');
+          } else if (deletedCount > 0) {
+            window.showToast(tt('catalog.toast_bulk_deleted_partial', { deleted: deletedCount, failed: failedCount }, `Удалено: ${deletedCount}, ошибок: ${failedCount}`), 'warning');
+          } else {
+            window.showToast(firstError || 'Error deleting selected items', 'error');
+          }
         }
         await Promise.all([fetchTree(), fetchItems(false)]);
       } catch (e) {
@@ -1601,6 +2048,11 @@
         ? `<div class="context-menu-item" data-gc-act="open_merge">📦 ${esc(tt('catalog.ctx_open_merge', {}, 'Просмотреть Merge-пак'))}</div>`
         : '';
 
+      const isMultiSelected = state.isEditMode && state.selectedIds.size > 1 && state.selectedIds.has(item.id);
+      const deleteLabel = isMultiSelected
+        ? tt('catalog.ctx_delete_selected', { count: state.selectedIds.size }, `Удалить выбранные (${state.selectedIds.size})`)
+        : tt('catalog.ctx_delete_mod', {}, 'Удалить');
+
       ctxMenu.innerHTML = `
         <div class="context-menu-item" data-gc-act="toggle">${esc(toggleLabel)}</div>
         ${mergeEntry}
@@ -1611,7 +2063,7 @@
         <div class="context-menu-item" data-gc-act="modcheck">🩺 ${esc(tt('catalog.ctx_mod_check', {}, 'Диагностика модов'))}</div>
         <div class="context-menu-item" data-gc-act="save_as">💾 ${esc(tt('catalog.ctx_save_as', {}, 'Сохранить как'))}</div>
         <div class="context-menu-divider"></div>
-        <div class="context-menu-item danger" data-gc-act="delete">🗑️ ${esc(tt('catalog.ctx_delete_mod', {}, 'Удалить'))}</div>
+        <div class="context-menu-item danger" data-gc-act="${isMultiSelected ? 'delete_bulk' : 'delete'}">🗑️ ${esc(deleteLabel)}</div>
       `;
 
       const modalZ = parseInt(window.getComputedStyle(modal).zIndex, 10) || 10000040;
@@ -1636,6 +2088,7 @@
           else if (act === 'modcheck') openModDiagnostics(item);
           else if (act === 'save_as') saveItemAs(item);
           else if (act === 'delete') openDeleteConfirm(item);
+          else if (act === 'delete_bulk') openBulkDeleteConfirm();
         });
       });
     }
@@ -1674,6 +2127,7 @@
       hideContextMenu();
       closeDiagMenu();
       closeDeleteConfirm();
+      toggleEditMode(false);
       const vl = document.getElementById('viewportLoadingOverlay');
       if (vl) vl.style.display = 'none';
       modal.classList.remove('active');
@@ -1728,6 +2182,20 @@
 
     // Bind UI events
     if (btnClose) btnClose.addEventListener('click', closeModal);
+    if (btnEditMode) btnEditMode.addEventListener('click', () => toggleEditMode());
+    if (btnBulkDelete) btnBulkDelete.addEventListener('click', openBulkDeleteConfirm);
+    if (itemsGrid) {
+      itemsGrid.addEventListener('mousedown', (e) => {
+        if (state.isEditMode && e.shiftKey) {
+          e.preventDefault();
+        }
+      });
+    }
+    window.addEventListener('zs:language-changed', () => {
+      if (state.isEditMode) toggleEditMode(true);
+      updateBulkDeleteBtn();
+      if (deleteModal && deleteModal.style.display !== 'none') syncGcBackupUi();
+    });
     if (btnPreloadCache) btnPreloadCache.addEventListener('click', handleCatalogPreloadCache);
     if (btnPreloadCancel) btnPreloadCancel.addEventListener('click', cancelSectionPreload);
     if (btnRescan) btnRescan.addEventListener('click', () => triggerScan(true));
@@ -1994,6 +2462,36 @@
     if (btnDeleteClose) btnDeleteClose.addEventListener('click', closeDeleteConfirm);
     if (btnDeleteCancel) btnDeleteCancel.addEventListener('click', closeDeleteConfirm);
     if (btnDeleteConfirm) btnDeleteConfirm.addEventListener('click', executeDelete);
+    if (cbDeleteBackup) {
+      cbDeleteBackup.addEventListener('change', async () => {
+        if (cbDeleteBackup.checked) {
+          const savedFolder = (localStorage.getItem(BACKUP_FOLDER_KEY) || '').trim();
+          if (!savedFolder) {
+            const picked = await chooseGcBackupFolder();
+            if (!picked) {
+              cbDeleteBackup.checked = false;
+              localStorage.setItem(BACKUP_ENABLED_KEY, 'false');
+              syncGcBackupUi();
+              return;
+            }
+          }
+          localStorage.setItem(BACKUP_ENABLED_KEY, 'true');
+          syncGcBackupUi();
+        } else {
+          localStorage.setItem(BACKUP_ENABLED_KEY, 'false');
+          syncGcBackupUi();
+        }
+      });
+    }
+    if (btnDeleteChangeBackupFolder) {
+      btnDeleteChangeBackupFolder.addEventListener('click', async () => {
+        const picked = await chooseGcBackupFolder();
+        if (picked) {
+          localStorage.setItem(BACKUP_ENABLED_KEY, 'true');
+        }
+        syncGcBackupUi();
+      });
+    }
 
     if (btnDiagMenu) {
       btnDiagMenu.addEventListener('click', (e) => {
@@ -2017,6 +2515,14 @@
         closeDiagMenu();
         if (typeof window.openHighPolyModal === 'function') {
           window.openHighPolyModal();
+        }
+      });
+    }
+    if (btnDiagOverrides) {
+      btnDiagOverrides.addEventListener('click', () => {
+        closeDiagMenu();
+        if (typeof window.openDefaultOverridesModal === 'function') {
+          window.openDefaultOverridesModal();
         }
       });
     }
@@ -2151,6 +2657,12 @@
     window.addEventListener('zs:catalog-meta-updated', async () => {
       if (modal.classList.contains('active')) {
         await Promise.all([fetchTree(), fetchItems(false)]);
+      }
+    });
+
+    window.addEventListener('zs:mod-missing-texture', (e) => {
+      if (e && e.detail && e.detail.relPath) {
+        applyMissingTexBadgeToCatalog(e.detail.relPath, e.detail.isMissing);
       }
     });
 

@@ -101,12 +101,14 @@
   let btnSaveTabOverview = null;
   let btnSaveTabCc = null;
   let btnSaveTabHouseholds = null;
+  let btnSaveTabGenealogy = null;
   let btnSaveTabVersions = null;
   let btnSaveTabWorlds = null;
   let btnSaveTabTextures = null;
 
   let saveCcCountBadge = null;
   let saveHouseholdsCountBadge = null;
+  let saveGenealogyCountBadge = null;
   let saveVersionsCountBadge = null;
   let saveWorldsCountBadge = null;
   let saveTexturesCountBadge = null;
@@ -114,6 +116,7 @@
   let savePaneOverview = null;
   let savePaneCc = null;
   let savePaneHouseholds = null;
+  let savePaneGenealogy = null;
   let savePaneVersions = null;
   let savePaneWorlds = null;
   let savePaneTextures = null;
@@ -211,6 +214,7 @@
       saveCcCountBadge.title = badgeTitle;
     }
     if (saveHouseholdsCountBadge) saveHouseholdsCountBadge.textContent = data.householdsCount || 0;
+    if (saveGenealogyCountBadge) saveGenealogyCountBadge.textContent = data.householdsCount || 0;
     if (saveVersionsCountBadge) saveVersionsCountBadge.textContent = data.versions ? data.versions.length : 0;
     if (saveWorldsCountBadge) {
       const worldsCount = data.worldsCount || 0;
@@ -235,6 +239,9 @@
     renderSaveHouseholds(data);
     renderSaveVersions(data);
     renderSaveWorlds(data);
+    if (window.SaveGenealogy && typeof window.SaveGenealogy.setSaveData === 'function') {
+      window.SaveGenealogy.setSaveData(data, slotBase, savePath);
+    }
   }
 
   // Save loading progress tracking
@@ -381,6 +388,9 @@
     currentSaveData = null;
     window.refreshSaveCcTable = null;
     setSaveTexturesEditMode(false);
+    if (window.SaveGenealogy && typeof window.SaveGenealogy.reset === 'function') {
+      window.SaveGenealogy.reset();
+    }
   }
 
   function setSaveModalMaximized(maximized) {
@@ -399,6 +409,7 @@
       { name: 'overview', btn: btnSaveTabOverview, pane: savePaneOverview },
       { name: 'cc', btn: btnSaveTabCc, pane: savePaneCc },
       { name: 'households', btn: btnSaveTabHouseholds, pane: savePaneHouseholds },
+      { name: 'genealogy', btn: btnSaveTabGenealogy, pane: savePaneGenealogy },
       { name: 'worlds', btn: btnSaveTabWorlds, pane: savePaneWorlds },
       { name: 'textures', btn: btnSaveTabTextures, pane: savePaneTextures },
       { name: 'versions', btn: btnSaveTabVersions, pane: savePaneVersions },
@@ -407,6 +418,9 @@
       if (item.btn) item.btn.classList.toggle('active', item.name === tabName);
       if (item.pane) item.pane.style.display = (item.name === tabName) ? '' : 'none';
     });
+    if (tabName === 'genealogy' && window.SaveGenealogy && typeof window.SaveGenealogy.onTabActivated === 'function') {
+      window.SaveGenealogy.onTabActivated();
+    }
   }
   window.switchSaveTab = switchSaveTab;
 
@@ -1378,6 +1392,7 @@
                 </div>
               </div>
               <div class="save-hh-header-right">
+                <button type="button" class="btn-save-hh-tree" data-hh-tree-id="${escapeHtml(hh.householdId || '')}" title="${window.t ? window.t('saves.gen_btn_open_tree_tip', {}, 'Показать генеалогическое древо семьи') : 'Показать генеалогическое древо семьи'}">🌳 ${window.t ? window.t('saves.gen_btn_open_tree', {}, 'Древо') : 'Древо'}</button>
                 <span class="save-hh-members-pill">👨‍👩‍👧‍👦 ${simsLabel}</span>
                 <span class="save-hh-funds" title="${window.t ? window.t('saves.funds', {}, 'Бюджет семьи') : 'Бюджет семьи'}">💰 ${fundsStr}</span>
               </div>
@@ -1390,9 +1405,20 @@
         `;
       }).join('');
 
-      // Wire up accordion click toggles
+      // Wire up accordion click toggles & quick tree button
       const rows = saveHouseholdsGrid.querySelectorAll('.save-hh-item');
       rows.forEach(row => {
+        const treeBtn = row.querySelector('.btn-save-hh-tree');
+        if (treeBtn) {
+          treeBtn.onclick = (e) => {
+            e.stopPropagation();
+            const hhId = treeBtn.getAttribute('data-hh-tree-id');
+            switchSaveTab('genealogy');
+            if (hhId && window.SaveGenealogy && typeof window.SaveGenealogy.selectHousehold === 'function') {
+              window.SaveGenealogy.selectHousehold(hhId);
+            }
+          };
+        }
         const header = row.querySelector('.save-hh-item-header');
         if (header) {
           header.onclick = () => {
@@ -2283,12 +2309,14 @@
     btnSaveTabOverview = document.getElementById('btnSaveTabOverview');
     btnSaveTabCc = document.getElementById('btnSaveTabCc');
     btnSaveTabHouseholds = document.getElementById('btnSaveTabHouseholds');
+    btnSaveTabGenealogy = document.getElementById('btnSaveTabGenealogy');
     btnSaveTabVersions = document.getElementById('btnSaveTabVersions');
     btnSaveTabWorlds = document.getElementById('btnSaveTabWorlds');
     btnSaveTabTextures = document.getElementById('btnSaveTabTextures');
 
     saveCcCountBadge = document.getElementById('saveCcCountBadge');
     saveHouseholdsCountBadge = document.getElementById('saveHouseholdsCountBadge');
+    saveGenealogyCountBadge = document.getElementById('saveGenealogyCountBadge');
     saveVersionsCountBadge = document.getElementById('saveVersionsCountBadge');
     saveWorldsCountBadge = document.getElementById('saveWorldsCountBadge');
     saveTexturesCountBadge = document.getElementById('saveTexturesCountBadge');
@@ -2296,6 +2324,7 @@
     savePaneOverview = document.getElementById('savePaneOverview');
     savePaneCc = document.getElementById('savePaneCc');
     savePaneHouseholds = document.getElementById('savePaneHouseholds');
+    savePaneGenealogy = document.getElementById('savePaneGenealogy');
     savePaneVersions = document.getElementById('savePaneVersions');
     savePaneWorlds = document.getElementById('savePaneWorlds');
     savePaneTextures = document.getElementById('savePaneTextures');
@@ -2405,6 +2434,7 @@
     if (btnSaveTabOverview) btnSaveTabOverview.addEventListener('click', () => switchSaveTab('overview'));
     if (btnSaveTabCc) btnSaveTabCc.addEventListener('click', () => switchSaveTab('cc'));
     if (btnSaveTabHouseholds) btnSaveTabHouseholds.addEventListener('click', () => switchSaveTab('households'));
+    if (btnSaveTabGenealogy) btnSaveTabGenealogy.addEventListener('click', () => switchSaveTab('genealogy'));
     if (btnSaveTabVersions) btnSaveTabVersions.addEventListener('click', () => switchSaveTab('versions'));
     if (btnSaveTabWorlds) btnSaveTabWorlds.addEventListener('click', () => switchSaveTab('worlds'));
     if (btnSaveTabTextures) btnSaveTabTextures.addEventListener('click', () => {

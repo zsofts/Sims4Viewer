@@ -2,6 +2,212 @@
             SIMS 4 VIEWER - CHANGELOG
 =====================================================
 
+[1.815 public]
+- Added 24 missing localization keys to both Russian and English built-in dictionaries.
+
+[1.814 public]
+- Restored 108 missing English translations and 1 missing Russian key in built-in localization.
+
+[1.813 public]
+- Fixed inverted triangle winding on object meshes that made FrontSide glass appear inside-out.
+
+[1.812 public]
+- Prevented dev auto-restore from overwriting frontend files on transient read errors.
+
+[1.811 public]
+- Fixed visible triangle mesh artifacts inside translucent and glass objects in 3D preview.
+
+[1.810 public]
+- Added automatic top-down camera framing for rug objects in 3D preview.
+
+[1.809 public]
+- Fixed objects without catalog variant hashes falling back to wrong base-game textures in 3D preview.
+
+[1.808 public]
+- Fixed false missing Diffuse warnings on objects using valid 4x4 solid-color textures.
+
+[1.807 public]
+- Fixed distorted textures on objects with custom UV scales in 3D preview.
+
+[1.806 public]
+- Fixed flat objects like rugs failing to render in 3D preview.
+- Fixed false missing Diffuse warnings from intentionally transparent object submeshes.
+
+[1.805 public]
+- Fixed false missing Diffuse texture warnings on objects with untextured hidden submeshes.
+
+[1.804 public]
+- Fixed object meshes with untextured submeshes failing to display in 3D preview.
+
+[1.803 public]
+- Fixed specular and normal maps from a previous mod persisting in the 3D preview.
+
+[1.802 public]
+- Fixed overly glossy hair specular rendering in 3D preview and household viewer.
+- Fixed custom hair specular maps being overridden by base-game mesh textures.
+
+[1.801 public]
+- Added frontend asset integrity check to build script before packaging.
+
+[1.800 public]
+- Fixed missing English translations in Appearance, Interface, and Language settings tabs.
+
+[1.799 public]
+- Redesigned the Notifications settings tab into compact card blocks.
+- Fixed hidden game index progress box appearing empty in Paths settings.
+
+[1.798 public]
+- Redesigned Interface, Cache, and Tools settings tabs into compact card blocks.
+- Added six quick-launch tools to Settings and reordered Paths cards.
+
+[1.797 public]
+- Redesigned the Paths settings tab into compact card blocks.
+- Added synced mod deletion backup folder setting to Paths settings.
+
+[1.796 public]
+- Added optional backup folder option to mod deletion confirmation dialogs.
+
+[1.795 public]
+- Added optional backup before deleting mods in the game catalog.
+
+[1.794 public]
+- Matched the Game Category Catalog Edit Mode button style to the main view.
+
+[1.793 public]
+- Added Edit Mode toggle and multi-select bulk deletion in the Game Category Catalog.
+
+[1.792 public]
+- Added 4x hover portrait preview to the Family Tree sim inspector profile.
+
+[1.791 public]
+- Added 4x hover portrait preview and enlarged lightbox modal in Family Tree.
+
+[1.790 public]
+- Added automatic Sim portraits from game cache and Tray in Family Tree.
+- Added manual portrait upload, replacement, reset, and export embedding.
+
+[1.789 public]
+- Added an interactive Family Tree tab with dynasty tracking and lineage explorer.
+- Added relation calculator, inspector drawer, minimap, and PNG/SVG tree export.
+
+[1.788 public]
+- Fixed broken layout and missing styles in the Game Configurations modal.
+
+[1.787 public]
+- Added a quick Mod Catalog button to the folders sidebar header.
+
+[1.786 public]
+- Reorganized header menu with hover submenus for diagnostics and game configs.
+- Added Tattoo Studio shortcut to the header menu.
+
+[1.785 public]
+- Fixed SWF tag corruption breaking main menu UI and background when using custom button styles.
+
+[1.784 public]
+- Fixed top tab button borders and styling breaking when scaling main menu tabs.
+
+[1.783 public]
+- Fixed overlapping and oversized navigation buttons in custom main menus.
+
+[1.782 public]
+- Fixed main menu preview and creator HUD overlay to match real in-game positions and proportions.
+
+[1.781 public]
+- Added movable, scalable, hideable, and tintable Sims 4 logo block in main menu creator.
+
+[1.780 public]
+- Added Edit option in Main Menu Manager context menu for custom screens.
+
+[1.779 public]
+- Fixed main menu HUD block position drift and scale blow-up in-game.
+- Aligned creator and preview HUD overlays to match real in-game coordinates.
+
+[1.778 public]
+- Added layout position and scale controls for all main menu HUD blocks.
+- Added custom text colors, font scaling, and vector button design presets.
+- Added interactive drag-and-drop HUD preview in the main menu creator.
+
+[1.777 public]
+- Renamed media context menu loading screen action and added Create Main Menu Screen.
+
+[1.776 public]
+- Fixed main menu background cover scaling in windowed and ultrawide modes.
+- Fixed top black bar on 21:9 custom main menu backgrounds.
+
+[1.775 public]
+- Fixed black bars on custom main menu backgrounds across all window sizes and aspect ratios.
+
+[1.774 public]
+- Fixed hiding EA news, ads, and startup popups in custom main menus.
+- Fixed broken untranslated button when hiding promo badges and trial offers.
+- Improved UI element hiding for tabs, profile, version, and household portrait.
+
+[1.773 public]
+- Added standalone Main Menu Manager with library, favorites, and auto-rotation.
+- Added custom main menu creator supporting 16:9, 21:9, and UI toggles.
+
+[1.772 public]
+- Added folder filter dropdown to Default Replacements Finder.
+- Added warning when deleting mods from the user's custom Overrides folder.
+
+[1.771 public]
+- Listed all submods inside merge-packs in the disable confirmation dialog.
+
+[1.770 public]
+- Moved deleted standalone mods to Windows Recycle Bin instead of permanent deletion.
+- Added merge-pack disable warning in Default Replacements Finder and Game Catalog.
+- Updated icons in Default Replacements Finder filter card and context menu.
+
+[1.769 public]
+- Added missing-texture warning badge in bottom-right corner of mod preview cards
+
+[1.768 public]
+- Added Override, DEFAULT, and Replacement keyword sub-filters for Name Match view
+
+[1.767 public]
+- Updated Body / Feet category description in Default Replacements Finder
+
+[1.766 public]
+- Included Replacement keyword in filename-based Default Replacements matching
+
+[1.765 public]
+- Expanded Default Replacements guide panel with detailed descriptions of all sections
+- Added hover tooltips explaining each section and filter button
+
+[1.764 public]
+- Included all mods with Override or DEFAULT in filenames in Name Match filter
+
+[1.763 public]
+- Hid Overrides folder filters when no custom folder is selected
+- Renamed folder filter with selected folder name and added detailed tooltip
+
+[1.762 public]
+- Removed tuning, UI, and body override categories and hid table actions column
+- Added folder badges, load-order conflict priority indicators, and custom Overrides folder selector
+- Always show View Mod action in Default Replacements context menu
+
+[1.761 public]
+- Fixed unclosed modal HTML tags preventing menu items and modals from opening
+- Updated frontend asset cache versions to ensure fresh scripts and styles load
+
+[1.760 public]
+- Restored Default Replacements Finder menu entries, modal UI, and bilingual localization
+
+[1.759 public]
+- Fixed unclosed HTML container preventing modals, diagnostics, and tray cards from opening
+- Restored missing English localization entries for Tattoo Studio and subfilters
+
+[1.758 public]
+- Fixed Default Replacements Finder layout, filter chip styling, and list scrolling
+
+[1.757 public]
+- Added Default Replacements Finder to detect game overrides, tuning overrides, and conflicts
+- Added quick access from the main menu and Game Catalog diagnostics dropdown
+
+[1.756 public]
+- Fixed upside-down textures on furniture, objects, and direct 3D maps
+- Fixed cached texture disk delivery when loading 3D previews
+
 [1.755 public]
 - Fixed Loading Screen Manager dynamic cards, errors, and tooltips not translating when switching to English
 - Moved Loading Screen Manager directly below Game Configs in the main menu

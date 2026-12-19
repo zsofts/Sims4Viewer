@@ -29,6 +29,158 @@ window._fileOpT = function (key, params, fallback) {
   return s;
 };
 
+/* --- Shared backup-before-delete controls for mod confirmation modals --- */
+const DELETE_BACKUP_FOLDER_KEY = 'modcheck_backup_folder';
+const DELETE_BACKUP_ENABLED_KEY = 'modcheck_backup_before_delete';
+const MAIN_DELETE_BACKUP_IDS = {
+  boxId: 'mainDeleteBackupBox',
+  checkboxId: 'cbMainDeleteBackup',
+  wrapId: 'mainDeleteBackupFolderWrap',
+  pathId: 'mainDeleteBackupFolderPath',
+  btnId: 'btnMainDeleteChangeBackupFolder'
+};
+const HH_DELETE_BACKUP_IDS = {
+  boxId: 'hhDeleteBackupBox',
+  checkboxId: 'cbHhDeleteBackup',
+  wrapId: 'hhDeleteBackupFolderWrap',
+  pathId: 'hhDeleteBackupFolderPath',
+  btnId: 'btnHhDeleteChangeBackupFolder'
+};
+
+async function chooseDeleteBackupFolder() {
+  let folder = null;
+  const promptTitle = window._fileOpT(
+    'modcheck.prompt_select_backup_folder',
+    {},
+    'Укажите папку для сохранения резервных копий удаляемых модов:'
+  );
+  try {
+    if (window.electronAPI && typeof window.electronAPI.selectFolder === 'function') {
+      folder = await window.electronAPI.selectFolder({ title: promptTitle });
+    }
+  } catch (e) {
+    console.warn('[DeleteBackup] selectFolder failed, fallback to prompt:', e);
+  }
+  if (!folder && (!window.electronAPI || typeof window.electronAPI.selectFolder !== 'function')) {
+    const cur = localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '';
+    folder = window.prompt(promptTitle, cur);
+  }
+  if (folder && folder.trim()) {
+    const cleanPath = folder.trim();
+    localStorage.setItem(DELETE_BACKUP_FOLDER_KEY, cleanPath);
+    if (typeof window.syncBackupPathSettingsUI === 'function') {
+      window.syncBackupPathSettingsUI();
+    }
+    return cleanPath;
+  }
+  return null;
+}
+
+function syncDeleteBackupWidget(ids) {
+  if (!ids) return;
+  const cb = document.getElementById(ids.checkboxId);
+  const wrap = document.getElementById(ids.wrapId);
+  const pathEl = document.getElementById(ids.pathId);
+  const savedFolder = (localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '').trim();
+  const pref = localStorage.getItem(DELETE_BACKUP_ENABLED_KEY);
+  const isEnabled = pref === 'true' && Boolean(savedFolder);
+
+  if (cb) cb.checked = isEnabled;
+  if (pathEl) {
+    if (savedFolder) {
+      pathEl.textContent = savedFolder;
+      pathEl.title = savedFolder;
+    } else {
+      pathEl.textContent = window._fileOpT(
+        'modcheck.delete_backup_not_selected',
+        {},
+        '(Не выбрана — нажмите кнопку выбора)'
+      );
+      pathEl.title = '';
+    }
+  }
+  if (wrap) {
+    wrap.classList.toggle('is-dimmed', !isEnabled);
+  }
+}
+
+function ensureDeleteBackupWidgetBound(ids) {
+  if (!ids) return;
+  const cb = document.getElementById(ids.checkboxId);
+  const btn = document.getElementById(ids.btnId);
+  if (cb && cb.dataset.backupBound !== '1') {
+    cb.dataset.backupBound = '1';
+    cb.addEventListener('change', async () => {
+      if (cb.checked) {
+        const savedFolder = (localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '').trim();
+        if (!savedFolder) {
+          const picked = await chooseDeleteBackupFolder();
+          if (!picked) {
+            cb.checked = false;
+            localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'false');
+            syncDeleteBackupWidget(ids);
+            return;
+          }
+        }
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'true');
+        syncDeleteBackupWidget(ids);
+      } else {
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'false');
+        syncDeleteBackupWidget(ids);
+      }
+    });
+  }
+  if (btn && btn.dataset.backupBound !== '1') {
+    btn.dataset.backupBound = '1';
+    btn.addEventListener('click', async () => {
+      const picked = await chooseDeleteBackupFolder();
+      if (picked) {
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'true');
+      }
+      syncDeleteBackupWidget(ids);
+    });
+  }
+}
+
+async function resolveDeleteBackupDir(ids) {
+  if (!ids) return '';
+  const box = document.getElementById(ids.boxId);
+  const cb = document.getElementById(ids.checkboxId);
+  if (!cb || !cb.checked || (box && box.style.display === 'none')) {
+    return '';
+  }
+  let backupDir = (localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '').trim();
+  if (!backupDir) {
+    backupDir = (await chooseDeleteBackupFolder()) || '';
+    syncDeleteBackupWidget(ids);
+  }
+  if (!backupDir) {
+    if (typeof window.showToast === 'function') {
+      window.showToast(
+        window._fileOpT(
+          'catalog.toast_backup_folder_required',
+          {},
+          'Укажите папку для резервной копии или снимите галочку бэкапа'
+        ),
+        'warning'
+      );
+    }
+    return null;
+  }
+  return backupDir;
+}
+
+window.addEventListener('zs:language-changed', () => {
+  const mainModal = document.getElementById('deleteModConfirmModal');
+  if (mainModal && mainModal.style.display !== 'none') {
+    syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
+  }
+  const hhModal = document.getElementById('householdDeleteModModal');
+  if (hhModal && hhModal.style.display !== 'none') {
+    syncDeleteBackupWidget(HH_DELETE_BACKUP_IDS);
+  }
+});
+
 /** Безопасное экранирование HTML-спецсимволов */
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -487,6 +639,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const disposeThreeTex = (tex) => {
+    if (tex && tex.userData && tex.userData.blobUrl) {
+      try { URL.revokeObjectURL(tex.userData.blobUrl); } catch (e) { }
+      tex.userData.blobUrl = null;
+    }
     if (tex && typeof tex.dispose === 'function') {
       try { tex.dispose(); } catch (e) { }
     }
@@ -496,6 +652,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const skinCompositeCache = new LRUMap(96, disposeThreeTex);
   const pbrSpecularTexCache = new LRUMap(48, disposeThreeTex);
   const negativeTextureUrlCache = new Set();
+  const transparentBlankTextureUrlCache = new Set();
   function markNegativeTextureUrl(url) {
     if (!url) return;
     if (negativeTextureUrlCache.size >= 2000) negativeTextureUrlCache.clear();
@@ -1379,6 +1536,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const modal = document.getElementById('deleteModConfirmModal') || document.getElementById('deleteConfirmModal');
     const nameEl = document.getElementById('deleteModName') || document.getElementById('deleteFileName');
+    const hasModPaths = paths.some(p => p && !p.startsWith('__tray__') && !p.startsWith('__tray/') && !p.startsWith('__tray_lots__') && !p.startsWith('__tray_lots/'));
+    const backupBox = document.getElementById(MAIN_DELETE_BACKUP_IDS.boxId);
+    if (backupBox) {
+      backupBox.style.display = hasModPaths ? '' : 'none';
+      if (hasModPaths) {
+        ensureDeleteBackupWidgetBound(MAIN_DELETE_BACKUP_IDS);
+        syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
+      }
+    }
 
     if (nameEl) {
       nameEl.innerHTML = fileNames.map(n => `📄 ${n}`).join('<br>');
@@ -1403,7 +1569,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (newBtnCancel) newBtnCancel.addEventListener('click', onCancel);
       if (newBtnClose) newBtnClose.addEventListener('click', onCancel);
 
-      newBtnConfirm.addEventListener('click', () => {
+      newBtnConfirm.addEventListener('click', async () => {
+        const backupDir = hasModPaths ? await resolveDeleteBackupDir(MAIN_DELETE_BACKUP_IDS) : '';
+        if (backupDir === null) return;
+
         newBtnConfirm.disabled = true;
         newBtnConfirm.textContent = '⏳';
 
@@ -1456,10 +1625,12 @@ document.addEventListener('DOMContentLoaded', () => {
               body: JSON.stringify({ path: p, instanceHex: instHex })
             }).then(r => r.json()).catch(err => ({ success: false, error: err }));
           } else {
+            const delPayload = { path: p };
+            if (backupDir) delPayload.backup_dir = backupDir;
             return fetch('/api/package/delete_file', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: p })
+              body: JSON.stringify(delPayload)
             }).then(r => r.json()).catch(err => ({ success: false, error: err }));
           }
         })).then(results => {
@@ -3662,12 +3833,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnCancelModMove = document.getElementById('btnCancelModMove');
   const closeModMoveModalBtn = document.getElementById('closeModMoveModalBtn');
 
-  let modMoveMode = 'mods'; // 'mods' | 'folder'
+  let modMoveMode = 'mods'; // 'mods' | 'folder' | 'pick_folder'
   let modMoveFolderCtx = null;
   let modMoveTargetPaths = [];
   let modMoveSelectedDest = '';
   let modMoveExpandedPaths = new Set(['']);
   let modMoveSourceDirs = new Set();
+  let modMovePickCallback = null;
+  let modMovePickConfirmLabel = '';
+  let modMovePickAllowRoot = false;
 
   function _parentRelDir(relPath) {
     const clean = String(relPath || '').replace(/\\/g, '/');
@@ -3676,6 +3850,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function _isDisallowedMoveDest(rel) {
+    if (modMoveMode === 'pick_folder') {
+      return !modMovePickAllowRoot && rel === '';
+    }
     if (modMoveMode !== 'folder' || !modMoveFolderCtx || !modMoveFolderCtx.relPath) return false;
     const srcRel = modMoveFolderCtx.relPath;
     return rel === srcRel || rel.startsWith(srcRel + '/');
@@ -3695,6 +3872,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function _updateModMoveFooterState() {
     if (modMoveSelectedPathLabel) {
       modMoveSelectedPathLabel.textContent = modMoveSelectedDest ? `Mods / ${modMoveSelectedDest}` : 'Mods';
+    }
+    if (modMoveMode === 'pick_folder') {
+      if (btnConfirmModMove) {
+        btnConfirmModMove.disabled = _isDisallowedMoveDest(modMoveSelectedDest);
+        btnConfirmModMove.textContent = modMovePickConfirmLabel
+          || (window.t ? window.t('overrides.btn_confirm_folder') : '✓ Выбрать папку');
+      }
+      return;
     }
     const sameSingleSource = (modMoveMode === 'folder')
       ? (modMoveSourceDirs.has(modMoveSelectedDest) || _isDisallowedMoveDest(modMoveSelectedDest))
@@ -3737,7 +3922,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const isSingleSameHighlight = (rel) => {
-      if (modMoveMode === 'folder') return modMoveSourceDirs.has(rel);
+      if (modMoveMode === 'folder' || modMoveMode === 'pick_folder') return modMoveSourceDirs.has(rel);
       return modMoveTargetPaths.length === 1 && modMoveSourceDirs.has(rel);
     };
 
@@ -3820,6 +4005,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (modMoveModal) modMoveModal.style.display = 'none';
     if (modMoveNewFolderRow) modMoveNewFolderRow.style.display = 'none';
     if (modMoveNewFolderInput) modMoveNewFolderInput.value = '';
+    modMovePickCallback = null;
+    modMovePickConfirmLabel = '';
+    modMovePickAllowRoot = false;
   }
 
   function _prepareMoveModalTreeState(initialDestRel) {
@@ -3944,6 +4132,31 @@ document.addEventListener('DOMContentLoaded', () => {
     _prepareMoveModalTreeState(parentRel);
   }
 
+  function openModsFolderPickerModal(options = {}) {
+    modMoveMode = 'pick_folder';
+    modMoveFolderCtx = null;
+    modMoveTargetPaths = [];
+    modMovePickCallback = typeof options.onSelect === 'function' ? options.onSelect : null;
+    modMovePickConfirmLabel = options.confirmLabel || '';
+    modMovePickAllowRoot = Boolean(options.allowRoot);
+
+    const initRel = String(options.initialRelPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    modMoveSourceDirs = initRel ? new Set([initRel]) : new Set();
+
+    if (modMoveModalTitle) {
+      modMoveModalTitle.textContent = options.title
+        || (window.t ? window.t('overrides.picker_title') : '📂 Выбор папки для Override-замен');
+    }
+
+    if (modMoveSummaryBox) {
+      const descText = options.description
+        || (window.t ? window.t('overrides.picker_desc') : 'Выберите папку внутри Mods, где хранятся ваши отобранные дефолтные замены (Override / DEFAULT).');
+      modMoveSummaryBox.innerHTML = `<div style="line-height: 1.45;">${escapeHtml(descText)}</div>`;
+    }
+
+    _prepareMoveModalTreeState(initRel);
+  }
+
   function handleCreateFolderInModMove() {
     const newName = modMoveNewFolderInput ? modMoveNewFolderInput.value.trim() : '';
     if (!newName || newName === '.' || newName === '..' || /[<>:"/\\|?*]/.test(newName)) {
@@ -3998,6 +4211,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function handleConfirmModMove() {
+    if (modMoveMode === 'pick_folder') {
+      if (_isDisallowedMoveDest(modMoveSelectedDest)) {
+        window.customAlert(window.t ? window.t('overrides.err_pick_subfolder') : 'Выберите подпапку внутри Mods, а не корневую папку Mods');
+        return;
+      }
+      const cb = modMovePickCallback;
+      const picked = modMoveSelectedDest;
+      closeModMoveModal();
+      if (cb) cb(picked);
+      return;
+    }
     if (modMoveMode === 'folder') {
       if (!modMoveFolderCtx || !modMoveFolderCtx.relPath) return;
       const srcRel = modMoveFolderCtx.relPath;
@@ -4163,6 +4387,11 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { }
 
         loadDirectoryTree(true, true);
+        if (movedList.length > 0) {
+          try {
+            window.dispatchEvent(new CustomEvent('zs:mods-moved', { detail: { moved: movedList } }));
+          } catch (e) { }
+        }
         if (isSearching && searchInput && searchInput.value.trim()) {
           performSearch(searchInput.value.trim(), nextFocusPath, true, savedScrollTop);
         } else {
@@ -4244,6 +4473,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (closeModMoveModalBtn) {
     closeModMoveModalBtn.addEventListener('click', closeModMoveModal);
   }
+  window.openModMoveModal = openModMoveModal;
+  window.openModsFolderPickerModal = openModsFolderPickerModal;
 
   // 2. Move Folder
   const folderMoveModal = document.getElementById('folderMoveModal');
@@ -5510,6 +5741,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const browseGameBtn = document.getElementById('browseGameBtn');
   const s4sPathInput = document.getElementById('s4sPathInput');
   const browseS4SBtn = document.getElementById('browseS4SBtn');
+  const backupPathInput = document.getElementById('backupPathInput');
+  const browseBackupBtn = document.getElementById('browseBackupBtn');
+  const clearBackupPathBtn = document.getElementById('clearBackupPathBtn');
+  const cbSettingsBackupDefault = document.getElementById('cbSettingsBackupDefault');
+  const backupPathStatus = document.getElementById('backupPathStatus');
   const buildIndexBtn = document.getElementById('buildIndexBtn');
   const clearIndexBtn = document.getElementById('clearIndexBtn');
   const indexProgress = document.getElementById('indexProgress');
@@ -6103,11 +6339,15 @@ document.addEventListener('DOMContentLoaded', () => {
           if (res.success) {
             try { localStorage.removeItem('zs_modcheck_last_scan'); } catch (e) { }
             try { localStorage.removeItem('zs_polyscan_last_scan'); } catch (e) { }
+            try { localStorage.removeItem('zs_overrides_last_scan'); } catch (e) { }
             if (typeof window.resetModCheckerCachedState === 'function') {
               try { window.resetModCheckerCachedState(); } catch (e) { }
             }
             if (typeof window.resetHighPolyCachedState === 'function') {
               try { window.resetHighPolyCachedState(); } catch (e) { }
+            }
+            if (typeof window.resetOverridesCachedState === 'function') {
+              try { window.resetOverridesCachedState(); } catch (e) { }
             }
             if (currentCacheSize) currentCacheSize.textContent = '0.00 MB';
             fetch('/api/cache/info')
@@ -6172,11 +6412,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success) {
           try { localStorage.removeItem('zs_modcheck_last_scan'); } catch (e) { }
           try { localStorage.removeItem('zs_polyscan_last_scan'); } catch (e) { }
+          try { localStorage.removeItem('zs_overrides_last_scan'); } catch (e) { }
           if (typeof window.resetModCheckerCachedState === 'function') {
             try { window.resetModCheckerCachedState(); } catch (e) { }
           }
           if (typeof window.resetHighPolyCachedState === 'function') {
             try { window.resetHighPolyCachedState(); } catch (e) { }
+          }
+          if (typeof window.resetOverridesCachedState === 'function') {
+            try { window.resetOverridesCachedState(); } catch (e) { }
           }
           if (currentCacheSize) currentCacheSize.textContent = '0.00 MB';
           fetch('/api/cache/info')
@@ -6297,16 +6541,61 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- Disable Confirmation Modal Logic ---
   const disableConfirmModal = document.getElementById('disableConfirmModal');
   const disableConfirmTitle = document.getElementById('disableConfirmTitle');
+  const disableConfirmWarning = document.getElementById('disableConfirmWarning');
   const disableConfirmCount = document.getElementById('disableConfirmCount');
   const disableConfirmList = document.getElementById('disableConfirmList');
   const btnCancelDisableConfirm = document.getElementById('btnCancelDisableConfirm');
   const btnConfirmDisableConfirm = document.getElementById('btnConfirmDisableConfirm');
   const closeDisableConfirmModalBtn = document.getElementById('closeDisableConfirmModalBtn');
   let onDisableConfirmedCallback = null;
+  let disableConfirmRequestId = 0;
 
-  function openDisableConfirmModal(title, modsList, onConfirm) {
+  function renderDisableConfirmItems(modsList) {
+    if (disableConfirmCount) {
+      disableConfirmCount.textContent = (modsList || []).length;
+    }
+    if (!disableConfirmList) return;
+    disableConfirmList.innerHTML = '';
+    (modsList || []).forEach(m => {
+      const itemEl = document.createElement('div');
+      itemEl.className = 'disable-confirm-item';
+      if (m.highlight === true) {
+        itemEl.style.background = 'rgba(255, 107, 139, 0.14)';
+        itemEl.style.borderLeft = '2px solid var(--accent-pink, #ff6b8b)';
+      }
+      const name = String(m.name || (m.relPath ? m.relPath.split(/[\\/]/).pop() : '') || '');
+      const sizeStr = m.size ? `${(m.size / (1024 * 1024)).toFixed(2)} MB` : '';
+
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'mod-icon';
+      iconSpan.textContent = m.icon || '📦';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'mod-name';
+      nameSpan.title = name;
+      nameSpan.textContent = name;
+
+      itemEl.appendChild(iconSpan);
+      itemEl.appendChild(nameSpan);
+
+      if (sizeStr) {
+        const sizeSpan = document.createElement('span');
+        sizeSpan.className = 'mod-size';
+        sizeSpan.textContent = sizeStr;
+        itemEl.appendChild(sizeSpan);
+      }
+      disableConfirmList.appendChild(itemEl);
+    });
+  }
+
+  function openDisableConfirmModal(title, modsList, onConfirm, options) {
+    disableConfirmRequestId += 1;
+    const customWarning = options && options.warning ? String(options.warning) : '';
     if (!disableConfirmModal) {
-      if (confirm(title + '\n\n' + (modsList || []).map(m => m.name || m.relPath).join('\n'))) {
+      const msg = [title, customWarning, (modsList || []).map(m => m.name || m.relPath).join('\n')]
+        .filter(Boolean)
+        .join('\n\n');
+      if (confirm(msg)) {
         onConfirm();
       }
       return;
@@ -6315,30 +6604,82 @@ document.addEventListener('DOMContentLoaded', () => {
     if (disableConfirmTitle) {
       disableConfirmTitle.textContent = title || (window.t ? window.t('modal_disable.heading') : 'Вы точно хотите выключить эти моды?');
     }
-    if (disableConfirmCount) {
-      disableConfirmCount.textContent = (modsList || []).length;
+    if (disableConfirmWarning) {
+      disableConfirmWarning.textContent = customWarning || (window.t
+        ? window.t('modal_disable.warning')
+        : '(Если выключите они не появятся в игре, нужно будет включить их через программу, что бы они появились в игре)');
     }
-    if (disableConfirmList) {
-      disableConfirmList.innerHTML = '';
-      (modsList || []).forEach(m => {
-        const itemEl = document.createElement('div');
-        itemEl.className = 'disable-confirm-item';
-        const name = m.name || (m.relPath ? m.relPath.split('/').pop() : '');
-        const sizeStr = m.size ? `${(m.size / (1024 * 1024)).toFixed(2)} MB` : '';
-        itemEl.innerHTML = `
-          <span class="mod-icon">📦</span>
-          <span class="mod-name" title="${name}">${name}</span>
-          ${sizeStr ? `<span class="mod-size">${sizeStr}</span>` : ''}
-        `;
-        disableConfirmList.appendChild(itemEl);
-      });
-    }
+    renderDisableConfirmItems(modsList);
 
     onDisableConfirmedCallback = onConfirm;
     disableConfirmModal.style.display = 'flex';
   }
+  window.openDisableConfirmModal = openDisableConfirmModal;
+
+  async function openMergePackDisableConfirmModal(cfg) {
+    const {
+      relPath = '',
+      packName = '',
+      subName = '',
+      title = '',
+      warning = '',
+      fallbackSize = 0,
+      onConfirm = null,
+    } = cfg || {};
+
+    openDisableConfirmModal(title, [], onConfirm, { warning });
+    if (!disableConfirmModal || !relPath) return;
+
+    const reqId = disableConfirmRequestId;
+    if (disableConfirmCount) disableConfirmCount.textContent = '...';
+    if (disableConfirmList) {
+      disableConfirmList.innerHTML = '';
+      const loadingEl = document.createElement('div');
+      loadingEl.className = 'disable-confirm-item';
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'mod-icon';
+      iconSpan.textContent = '⏳';
+      const textSpan = document.createElement('span');
+      textSpan.className = 'mod-name';
+      textSpan.textContent = window.t
+        ? window.t('modal_disable.loading_submods', {}, 'Загрузка списка модов в Merge-паке...')
+        : 'Загрузка списка модов в Merge-паке...';
+      loadingEl.appendChild(iconSpan);
+      loadingEl.appendChild(textSpan);
+      disableConfirmList.appendChild(loadingEl);
+    }
+
+    try {
+      const res = await fetch(`/api/package/submods?path=${encodeURIComponent(relPath)}`);
+      const data = await res.json();
+      if (reqId !== disableConfirmRequestId) return;
+
+      if (data && Array.isArray(data.submods) && data.submods.length > 0 && (data.is_merged || data.submods.length > 1)) {
+        const targetSub = String(subName || '').toLowerCase().replace(/\.package$/i, '').trim();
+        const submodItems = data.submods.map(s => {
+          const itemName = String((s && s.name) || packName || '');
+          const normItem = itemName.toLowerCase().replace(/\.package$/i, '').trim();
+          return {
+            name: itemName,
+            icon: '📄',
+            highlight: Boolean(targetSub && normItem === targetSub),
+          };
+        });
+        renderDisableConfirmItems(submodItems);
+        return;
+      }
+    } catch (err) {
+      if (reqId !== disableConfirmRequestId) return;
+    }
+
+    renderDisableConfirmItems([
+      { name: packName || relPath, relPath, size: Number(fallbackSize) || 0 },
+    ]);
+  }
+  window.openMergePackDisableConfirmModal = openMergePackDisableConfirmModal;
 
   const closeDisableConfirmModal = () => {
+    disableConfirmRequestId += 1;
     if (disableConfirmModal) disableConfirmModal.style.display = 'none';
     onDisableConfirmedCallback = null;
   };
@@ -6921,7 +7262,7 @@ document.addEventListener('DOMContentLoaded', () => {
           btnQuickAccentCustom.style.border = '2px dashed rgba(255,255,255,0.6)';
           btnQuickAccentCustom.textContent = '+';
         }
-        if (quickAccentName) quickAccentName.textContent = 'По теме';
+        if (quickAccentName) quickAccentName.textContent = window.t ? window.t('settings.appearance_accent_by_theme', {}, 'По теме') : 'По теме';
         if (window.themeManager) {
           window.themeManager.applyTheme(window.themeManager.getActiveThemeId());
         }
@@ -6938,8 +7279,9 @@ document.addEventListener('DOMContentLoaded', () => {
       btnQuickAccentCustom.style.border = '2px solid rgba(255,255,255,0.8)';
       btnQuickAccentCustom.textContent = '';
       btnQuickAccentCustom.dataset.accent = hex;
-      btnQuickAccentCustom.dataset.name = `Свой (${hex.toUpperCase()})`;
-      applyQuickAccent(hex, `Свой (${hex.toUpperCase()})`);
+      const customLabel = `${window.t ? window.t('settings.appearance_accent_custom', {}, 'Свой цвет') : 'Свой цвет'} (${hex.toUpperCase()})`;
+      btnQuickAccentCustom.dataset.name = customLabel;
+      applyQuickAccent(hex, customLabel);
     });
   }
 
@@ -7063,6 +7405,15 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast(msg, 'info');
             if (typeof window.refreshLoadingScreensModal === 'function') {
               window.refreshLoadingScreensModal();
+            }
+          }
+          if (data.autoRotatedMainMenu && typeof showToast === 'function') {
+            const msg = window.t
+              ? window.t('main_menu.auto_rotated_toast', { name: data.autoRotatedMainMenu })
+              : `После выхода из Sims 4 главный экран сменён на: ${data.autoRotatedMainMenu}`;
+            showToast(msg, 'info');
+            if (typeof window.refreshMainMenuModal === 'function') {
+              window.refreshMainMenuModal();
             }
           }
           this.render();
@@ -7347,6 +7698,29 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+
+  function bindSettingsToolLauncher(btnId, openFnName) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      if (typeof hideSettingsModal === 'function') {
+        hideSettingsModal();
+      } else if (settingsModal) {
+        settingsModal.classList.remove('active');
+      }
+      const fn = window[openFnName];
+      if (typeof fn === 'function') {
+        fn();
+      }
+    });
+  }
+
+  bindSettingsToolLauncher('btnOpenGameCatalogFromSettings', 'openGameCatalogModal');
+  bindSettingsToolLauncher('btnOpenCreateMergePackFromSettings', 'openCreateMergePackModal');
+  bindSettingsToolLauncher('btnOpenOverridesFromSettings', 'openDefaultOverridesModal');
+  bindSettingsToolLauncher('btnOpenLoadingScreensFromSettings', 'openLoadingScreensModal');
+  bindSettingsToolLauncher('btnOpenMainMenuFromSettings', 'openMainMenuModal');
+  bindSettingsToolLauncher('btnOpenTattooStudioFromSettings', 'openTattooStudio');
 
   if (btnConfirmDeleteLocalthumbcache) {
     btnConfirmDeleteLocalthumbcache.addEventListener('click', async () => {
@@ -8175,6 +8549,8 @@ document.addEventListener('DOMContentLoaded', () => {
           : (window.t ? window.t('settings.lang_select_btn', {}, 'Выбрать язык') : 'Выбрать язык');
         const cloneTitle = window.t ? window.t('settings.lang_clone_title', {}, 'Создать новый язык на основе этого') : 'Создать новый язык на основе этого';
         const exportTitle = window.t ? window.t('settings.lang_export_title', {}, 'Экспорт в JSON') : 'Экспорт в JSON';
+        const builtinDescKey = lang.id === 'ru' ? 'settings.lang_desc_ru' : (lang.id === 'en' ? 'settings.lang_desc_en' : '');
+        const descText = (builtinDescKey && window.t) ? window.t(builtinDescKey, {}, lang.description || '') : (lang.description || '');
 
         card.innerHTML = `
           <div class="lang-card-header">
@@ -8184,7 +8560,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span>${lang.name}</span>
                 <span class="lang-card-code">${lang.code}</span>
               </div>
-              <div class="lang-card-desc">${lang.description || ''}</div>
+              <div class="lang-card-desc">${descText}</div>
             </div>
             ${isActive ? `<span class="lang-card-badge-active">${window.t ? window.t('settings.lang_active_badge', {}, 'Активен') : 'Активен'}</span>` : ''}
           </div>
@@ -8213,6 +8589,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (action === 'activate') {
             window.i18n.setLanguage(id);
             renderLanguageGallery();
+            renderThemeGallery();
             syncModIndexLangSelect();
             if (typeof showToast === 'function') showToast(window.t ? window.t('app.lang_changed', { name: lang.name }) : `Язык изменён на "${lang.name}"`, 'success');
           } else if (action === 'clone') {
@@ -8296,6 +8673,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (action === 'activate') {
               window.i18n.setLanguage(id);
               renderLanguageGallery();
+              renderThemeGallery();
               syncModIndexLangSelect();
               if (typeof showToast === 'function') showToast(window.t ? window.t('app.lang_changed', { name: lang.name }) : `Язык изменён на "${lang.name}"`, 'success');
             } else if (action === 'edit') {
@@ -8766,6 +9144,11 @@ document.addEventListener('DOMContentLoaded', () => {
     renderLanguageGallery();
     loadLocalthumbcacheInfo();
     if (typeof syncHistoryTabSettingsUI === 'function') syncHistoryTabSettingsUI();
+    if (backupPathStatus) {
+      backupPathStatus.className = 'settings-status';
+      backupPathStatus.textContent = '';
+    }
+    syncBackupPathSettingsUI();
 
     fetch('/api/settings')
       .then(res => res.json())
@@ -9633,6 +10016,109 @@ document.addEventListener('DOMContentLoaded', () => {
     s4sPathInput.addEventListener('change', () => {
       const val = s4sPathInput.value.trim();
       applyPathSetting({ s4sPath: val }, settingsStatus, 'settings.status_s4s_applied');
+    });
+  }
+
+  // Выбор папки резервных копий (синхронизировано с удалением и диагностикой)
+  function syncBackupPathSettingsUI() {
+    const saved = (localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '').trim();
+    const enabled = localStorage.getItem(DELETE_BACKUP_ENABLED_KEY) === 'true' && Boolean(saved);
+    if (backupPathInput) backupPathInput.value = saved;
+    if (cbSettingsBackupDefault) cbSettingsBackupDefault.checked = enabled;
+    if (clearBackupPathBtn) clearBackupPathBtn.style.display = saved ? '' : 'none';
+  }
+  window.syncBackupPathSettingsUI = syncBackupPathSettingsUI;
+
+  function applyBackupPathSetting(newPath, opts = {}) {
+    const clean = (newPath || '').trim();
+    if (clean) {
+      localStorage.setItem(DELETE_BACKUP_FOLDER_KEY, clean);
+      if (opts.enableByDefault) {
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'true');
+      }
+      if (backupPathStatus) {
+        backupPathStatus.className = 'settings-status success';
+        backupPathStatus.textContent = window.t ? window.t('settings.status_backup_applied') : 'Папка резервных копий сохранена!';
+      }
+    } else {
+      localStorage.removeItem(DELETE_BACKUP_FOLDER_KEY);
+      localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'false');
+      if (backupPathStatus) {
+        backupPathStatus.className = 'settings-status';
+        backupPathStatus.textContent = window.t ? window.t('settings.status_backup_cleared') : 'Папка резервных копий очищена.';
+      }
+    }
+    syncBackupPathSettingsUI();
+    syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
+    syncDeleteBackupWidget(HH_DELETE_BACKUP_IDS);
+  }
+
+  if (browseBackupBtn) {
+    browseBackupBtn.addEventListener('click', () => {
+      const title = window._fileOpT(
+        'modcheck.prompt_select_backup_folder',
+        {},
+        'Укажите папку для сохранения резервных копий удаляемых модов:'
+      );
+      const selectPromise = (window.electronAPI && typeof window.electronAPI.selectFolder === 'function')
+        ? window.electronAPI.selectFolder({ title }).then(path => ({ success: !!path, path, canceled: !path }))
+        : fetch('/api/select_folder?kind=backup&title=' + encodeURIComponent(title)).then(r => r.json());
+
+      selectPromise.then(res => {
+        if (res && res.success && res.path) {
+          applyBackupPathSetting(res.path);
+        } else if (res && !res.canceled && backupPathStatus) {
+          backupPathStatus.className = 'settings-status error';
+          backupPathStatus.textContent = window.t
+            ? window.t('settings.status_select_err', { error: res.error || '' })
+            : ('Ошибка выбора: ' + (res.error || ''));
+        }
+      }).catch(err => {
+        if (backupPathStatus) {
+          backupPathStatus.className = 'settings-status error';
+          backupPathStatus.textContent = String(err);
+        }
+      });
+    });
+  }
+
+  if (backupPathInput) {
+    backupPathInput.addEventListener('change', () => {
+      applyBackupPathSetting(backupPathInput.value);
+    });
+  }
+
+  if (clearBackupPathBtn) {
+    clearBackupPathBtn.addEventListener('click', () => {
+      applyBackupPathSetting('');
+    });
+  }
+
+  if (cbSettingsBackupDefault) {
+    cbSettingsBackupDefault.addEventListener('change', async () => {
+      if (cbSettingsBackupDefault.checked) {
+        const saved = (localStorage.getItem(DELETE_BACKUP_FOLDER_KEY) || '').trim();
+        if (!saved) {
+          const picked = await chooseDeleteBackupFolder();
+          if (!picked) {
+            cbSettingsBackupDefault.checked = false;
+            localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'false');
+            syncBackupPathSettingsUI();
+            return;
+          }
+          applyBackupPathSetting(picked, { enableByDefault: true });
+          return;
+        }
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'true');
+        syncBackupPathSettingsUI();
+        syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
+        syncDeleteBackupWidget(HH_DELETE_BACKUP_IDS);
+      } else {
+        localStorage.setItem(DELETE_BACKUP_ENABLED_KEY, 'false');
+        syncBackupPathSettingsUI();
+        syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
+        syncDeleteBackupWidget(HH_DELETE_BACKUP_IDS);
+      }
     });
   }
 
@@ -11283,6 +11769,102 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function buildMissingTexWarnBadgeHtml(clsName) {
+    const tip = window.t
+      ? window.t('card.missing_texture_tooltip', {}, 'У мода отсутствует текстура (Diffuse) — в игре может отображаться с ошибкой (бело-красная сетка со знаками вопроса)')
+      : 'У мода отсутствует текстура (Diffuse) — в игре может отображаться с ошибкой (бело-красная сетка со знаками вопроса)';
+    return `<span class="${clsName}" title="${escapeHtml(tip)}" data-i18n-title="card.missing_texture_tooltip" aria-label="${escapeHtml(tip)}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5L1.5 21h21L12 2.5zm0 5.6l6.7 11.4H5.3L12 8.1zm-1.1 3.7v4.7h2.2v-4.7h-2.2zm0 5.8v2h2.2v-2h-2.2z"/></svg></span>`;
+  }
+
+  function markModCardMissingTexture(relPath, isMissing) {
+    const normTarget = String(relPath || '').replace(/\\/g, '/').trim().toLowerCase();
+    if (!normTarget) return;
+    const flag = Boolean(isMissing);
+
+    if (Array.isArray(currentPackages)) {
+      currentPackages.forEach(p => {
+        if (p && String(p.relPath || '').replace(/\\/g, '/').trim().toLowerCase() === normTarget) {
+          p.hasMissingTexture = flag;
+        }
+      });
+    }
+
+    document.querySelectorAll('.mod-grid .mod-card, .mod-grid .mod-row-thumb, .mod-grid .mod-row-plain').forEach(cardEl => {
+      const dp = String(cardEl.dataset.path || '').replace(/\\/g, '/').trim().toLowerCase();
+      if (dp !== normTarget) return;
+      if (cardEl.classList.contains('mod-card')) {
+        const infoEl = cardEl.querySelector('.mod-info');
+        if (!infoEl) return;
+        const existing = infoEl.querySelector('.mod-card-missing-tex-badge');
+        if (flag && !existing) {
+          infoEl.insertAdjacentHTML('afterbegin', buildMissingTexWarnBadgeHtml('mod-card-missing-tex-badge'));
+        } else if (!flag && existing) {
+          existing.remove();
+        }
+      } else if (cardEl.classList.contains('mod-row-thumb')) {
+        const metaEl = cardEl.querySelector('.row-meta');
+        if (!metaEl) return;
+        const existing = metaEl.querySelector('.mod-row-missing-tex-badge');
+        if (flag && !existing) {
+          metaEl.insertAdjacentHTML('beforeend', buildMissingTexWarnBadgeHtml('mod-row-missing-tex-badge'));
+        } else if (!flag && existing) {
+          existing.remove();
+        }
+      } else if (cardEl.classList.contains('mod-row-plain')) {
+        const sizeEl = cardEl.querySelector('.row-size');
+        const existing = cardEl.querySelector('.mod-row-missing-tex-badge');
+        if (flag && !existing && sizeEl) {
+          sizeEl.insertAdjacentHTML('beforebegin', buildMissingTexWarnBadgeHtml('mod-row-missing-tex-badge'));
+        } else if (!flag && existing) {
+          existing.remove();
+        }
+      }
+    });
+
+    try {
+      window.dispatchEvent(new CustomEvent('zs:mod-missing-texture', {
+        detail: { relPath, isMissing: flag }
+      }));
+    } catch (e) { }
+  }
+
+  function scheduleFolderMissingTextureCheck(pkgs, renderToken, folderRelPath) {
+    if (!Array.isArray(pkgs) || pkgs.length === 0) return;
+    const candidates = [];
+    for (const p of pkgs) {
+      if (!p || !p.relPath) continue;
+      if (!p.isCas || p.isMerged || p.isPreset || p.isSlider || p.isCasPose || p.isPosePack || p.isWWAnimation) continue;
+      if (p.hasMissingTexture !== undefined) continue;
+      candidates.push(p.relPath);
+      if (candidates.length >= 300) break;
+    }
+    if (candidates.length === 0) return;
+
+    fetch('/api/folder/missing_textures', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: candidates }),
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(res => {
+        if (!res || !res.success) return;
+        const missSet = new Set((res.missing || []).map(x => String(x || '').replace(/\\/g, '/').trim().toLowerCase()));
+        const checkedSet = new Set(candidates.map(x => String(x || '').replace(/\\/g, '/').trim().toLowerCase()));
+        if (Array.isArray(currentPackages)) {
+          currentPackages.forEach(p => {
+            if (!p || !p.relPath) return;
+            const norm = String(p.relPath).replace(/\\/g, '/').trim().toLowerCase();
+            if (checkedSet.has(norm) && p.hasMissingTexture === undefined) {
+              p.hasMissingTexture = missSet.has(norm);
+            }
+          });
+        }
+        if (renderToken !== activeGridRenderToken || currentRelPath !== folderRelPath) return;
+        missSet.forEach(normRp => markModCardMissingTexture(normRp, true));
+      })
+      .catch(() => { });
+  }
+
   function filterAndRenderGrid(targetPathToFocus = null, preserveScroll = false, savedScrollTop = null) {
     if (activeGridScrollCleanup) {
       try { activeGridScrollCleanup(); } catch (e) { }
@@ -12160,6 +12742,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <span>💾 ${sizeMB} MB</span>
               ${disabledPill}
               ${pkg.isMerged ? `<span style="color:#FF0066; font-weight:600; margin-left:8px;">[MERGE PACK${pkg.isWWAnimation ? ' (WW)' : ''}${pkg.subPackageCount ? ` (${pkg.subPackageCount})` : ''}]</span>` : listTypeBadge}
+              ${pkg.hasMissingTexture ? buildMissingTexWarnBadgeHtml('mod-row-missing-tex-badge') : ''}
             </div>
           </div>
         `;
@@ -12180,6 +12763,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
           ${disabledPill}
           ${pkg.isMerged ? `<span style="color:#FF0066; font-weight:bold; font-size:11px;">[MERGE${pkg.isWWAnimation ? ' (WW)' : ''}${pkg.subPackageCount ? ` (${pkg.subPackageCount})` : ''}]</span>` : listTypeBadge}
+          ${pkg.hasMissingTexture ? buildMissingTexWarnBadgeHtml('mod-row-missing-tex-badge') : ''}
           <span class="row-size">${rightLabel}</span>
         `;
       } else {
@@ -12227,6 +12811,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
           <div class="mod-info">
+            ${pkg.hasMissingTexture ? buildMissingTexWarnBadgeHtml('mod-card-missing-tex-badge') : ''}
             ${trayAuthorHtml}
             <div class="mod-title" title="${pkg.name}">${pkg.name}</div>
             <div class="mod-meta">
@@ -12568,13 +13153,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 ctxToggleMod.style.color = '#ff4d4f';
                 ctxToggleMod.onclick = () => {
                   contextMenu.hidden = true;
-                  openDisableConfirmModal(
-                    window.t ? window.t('modal_disable.confirm_single', {}, 'Вы точно хотите выключить этот мод?') : 'Вы точно хотите выключить этот мод?',
-                    [pkg],
-                    () => {
-                      handleToggleSingleMod(pkg.relPath, false);
-                    }
-                  );
+                  if (pkg.isMerged) {
+                    const packName = pkg.name || (pkg.relPath ? pkg.relPath.split(/[\\/]/).pop() : '');
+                    const title = window.t
+                      ? window.t('modal_disable.merge_pack_title_pack_only', {}, 'Вы точно хотите выключить весь Merge-пак?')
+                      : 'Вы точно хотите выключить весь Merge-пак?';
+                    const warning = window.t
+                      ? window.t('modal_disable.merge_pack_warning_pack_only', { pack: packName }, `Внимание: «${packName}» — это объединённый Merge-пак. При его выключении в игре перестанут загружаться все моды из списка ниже.`)
+                      : `Внимание: «${packName}» — это объединённый Merge-пак. При его выключении в игре перестанут загружаться все моды из списка ниже.`;
+                    openMergePackDisableConfirmModal({
+                      relPath: pkg.relPath,
+                      packName,
+                      subName: '',
+                      title,
+                      warning,
+                      fallbackSize: pkg.size || 0,
+                      onConfirm: () => {
+                        handleToggleSingleMod(pkg.relPath, false);
+                      }
+                    });
+                  } else {
+                    openDisableConfirmModal(
+                      window.t ? window.t('modal_disable.confirm_single', {}, 'Вы точно хотите выключить этот мод?') : 'Вы точно хотите выключить этот мод?',
+                      [pkg],
+                      () => {
+                        handleToggleSingleMod(pkg.relPath, false);
+                      }
+                    );
+                  }
                 };
               }
             }
@@ -12887,6 +13493,7 @@ document.addEventListener('DOMContentLoaded', () => {
       appendMediaWithDateGroup(initialFrag, initialBatch[i]);
     }
     modGrid.appendChild(initialFrag);
+    scheduleFolderMissingTextureCheck(filteredPackages, currentToken, targetFolderRelPath);
     if (preserveScroll && savedScrollTop !== null && savedScrollTop !== undefined && gridContainer) {
       gridContainer.scrollTop = savedScrollTop;
     }
@@ -15163,6 +15770,30 @@ document.addEventListener('DOMContentLoaded', () => {
         return false;
       }
       return !!(currentPackageInfo.isObject || currentPackageInfo.isBuildMode || currentPackageInfo.build_mode_type);
+    }
+    return false;
+  }
+
+  /** True when a Build/Buy object belongs to the Rug category (exact tags, excluding RugManaged). */
+  function isRugObject(partInfo = null, pkgInfo = null, subIdx = null) {
+    const info = pkgInfo || currentPackageInfo;
+    const sIdx = (subIdx !== null && subIdx !== undefined)
+      ? subIdx
+      : ((currentMergedSubIndex !== null && currentMergedSubIndex !== undefined) ? currentMergedSubIndex : null);
+    const sub = (info && Array.isArray(info.mergeData) && sIdx !== null && sIdx >= 0) ? info.mergeData[sIdx] : null;
+    const tagLists = [];
+    if (sub && sub.objectMetadata && Array.isArray(sub.objectMetadata.tagList)) {
+      tagLists.push(sub.objectMetadata.tagList);
+    } else if (partInfo && Array.isArray(partInfo.tagList)) {
+      tagLists.push(partInfo.tagList);
+    } else if (info && !info.isMerged && info.objectMetadata && Array.isArray(info.objectMetadata.tagList)) {
+      tagLists.push(info.objectMetadata.tagList);
+    }
+    for (const tags of tagLists) {
+      for (const raw of tags) {
+        const t = String(raw || '').trim().toLowerCase();
+        if (t === 'buycatld: rug' || t === 'func: rug') return true;
+      }
     }
     return false;
   }
@@ -17799,7 +18430,8 @@ document.addEventListener('DOMContentLoaded', () => {
         renderPartSwatches(info, relPath);
         renderPartBadges(defaultPart, info);
         const isFloorMod = (info && (info.build_mode_type === 'floor' || info.buildModeType === 'floor')) || (defaultPart && defaultPart.bodyTypeName === 'floor');
-        const shouldPreserveCamera = isFloorMod ? false : freeCameraMode;
+        const isRugMod = isRugObject(defaultPart, info, null);
+        const shouldPreserveCamera = (isFloorMod || isRugMod) ? false : freeCameraMode;
         load3DMesh(relPath, 0, defaultPartIndex, shouldPreserveCamera);
       }
     })
@@ -19149,7 +19781,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (firstPartIndex !== null) {
             const isFloorMod = (sub && (sub.modType === 'floor' || sub.build_mode_type === 'floor' || sub.buildModeType === 'floor')) || (currentPackageInfo && (currentPackageInfo.build_mode_type === 'floor' || currentPackageInfo.buildModeType === 'floor'));
-            const shouldPreserveCamera = isFloorMod ? false : freeCameraMode;
+            const isRugMod = isRugObject(null, currentPackageInfo, idx);
+            const shouldPreserveCamera = (isFloorMod || isRugMod) ? false : freeCameraMode;
             if (delay === 0) {
               load3DMesh(relPath, 0, firstPartIndex, shouldPreserveCamera, idx);
             } else {
@@ -19179,10 +19812,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const modal = document.getElementById('deleteModConfirmModal');
         document.getElementById('deleteModName').textContent = sub.name;
+        const backupBox = document.getElementById(MAIN_DELETE_BACKUP_IDS.boxId);
+        if (backupBox) backupBox.style.display = '';
+        ensureDeleteBackupWidgetBound(MAIN_DELETE_BACKUP_IDS);
+        syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
         modal.style.zIndex = '10000060';
         modal.style.display = 'flex';
 
-        const onConfirm = () => {
+        const onConfirm = async () => {
+          const backupDir = await resolveDeleteBackupDir(MAIN_DELETE_BACKUP_IDS);
+          if (backupDir === null) return;
+
           modal.style.display = 'none';
           markMergeItemAsDeleting(item);
 
@@ -19249,10 +19889,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 activeIdx: doneQ
               });
             }
+            const delPayload = { path: relPath, mod_name: sub.name };
+            if (backupDir) delPayload.backup_dir = backupDir;
             return fetch('/api/package/delete_mod', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: relPath, mod_name: sub.name })
+              body: JSON.stringify(delPayload)
             }).then(r => r.json()).then(async res => {
               window._mergeDeleteActiveCount = Math.max(0, (window._mergeDeleteActiveCount || 1) - 1);
               window._mergeQueuedDoneCount = (window._mergeQueuedDoneCount || 0) + 1;
@@ -20112,7 +20754,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const specKey = specImg._srcUrl || specImg.src || `${specImg.width}x${specImg.height}`;
     const maskKey = maskImg ? (maskImg._srcUrl || maskImg.src || `${maskImg.width}x${maskImg.height}`) : '';
-    const pbrCacheKey = `${specKey}|${maskKey}|${fixMode}|${targetW}x${targetH}_${offsets.drawY}_${offsets.drawH}`;
+    const isHair = Boolean((mat && mat.userData && mat.userData.isHair) || /hair|волос|прическ|причёск/i.test(bt));
+    const pbrCacheKey = `${specKey}|${maskKey}|${fixMode}|${isHair ? 'hair' : 'std'}|${targetW}x${targetH}_${offsets.drawY}_${offsets.drawH}`;
     if (pbrSpecularTexCache.has(pbrCacheKey)) {
       return pbrSpecularTexCache.get(pbrCacheKey);
     }
@@ -20150,30 +20793,39 @@ document.addEventListener('DOMContentLoaded', () => {
       maskData = mCtx.getImageData(0, 0, targetW, targetH).data;
     }
 
+    // Sims 4 specular: R = gloss sharpness, G = cubemap strength, B = falloff/metal, A = highlight strength.
+    // RLES block4 (maskData) is only a UV coverage mask, NOT specular intensity.
     for (let i = 0; i < len; i += 4) {
-      const s = data[i];             // Red: Smoothness (0..255)
-      let intensity = data[i + 1];   // Green: Intensity (0..255)
-      const tint = data[i + 2];      // Blue: Tint / Metalness (0..255)
-      const alpha = data[i + 3];     // Alpha: Cutout mask
+      const s = data[i];
+      const intensity = data[i + 1];
+      const tint = data[i + 2];
+      const alpha = data[i + 3];
 
-      if (maskData) {
-        const mVal = maskData[i];
-        if (mVal > intensity) {
-          intensity = Math.max(intensity, mVal);
-        }
-      }
-
-      if (alpha === 0 && (!maskData || maskData[i] === 0)) {
+      const isCutout = alpha === 0 && (!maskData || maskData[i] === 0);
+      const isEaBackground = alpha === 0 && s === 0 && tint === 0 && (intensity === 0 || intensity === 162);
+      if (isCutout || isEaBackground) {
         data[i] = 255;
         data[i + 1] = 255; // Three.js roughnessMap reads Green (1.0 = matte)
         data[i + 2] = 0;   // Three.js metalnessMap reads Blue (0.0 = dielectric)
         data[i + 3] = 255;
       } else {
-        const effSmooth = Math.max(s, Math.round(intensity * 0.45));
-        const rough = 255 - effSmooth;
+        const rNorm = s / 255.0;
+        const gNorm = intensity / 255.0;
+        const bNorm = tint / 255.0;
+        const aNorm = alpha / 255.0;
+        const specStrength = Math.max(aNorm, gNorm * 0.85);
+        const glossSharp = Math.max(rNorm, bNorm * 0.65);
+        let smooth = specStrength * (0.25 * gNorm + 0.75 * glossSharp);
+        let metal = 0;
+        if (isHair) {
+          smooth = Math.min(0.38, smooth * 0.65);
+        } else {
+          metal = Math.min(1.0, (bNorm * gNorm) * (0.4 + 0.6 * aNorm) * 1.15);
+        }
+        const rough = Math.max(0, Math.min(255, Math.round((1.0 - smooth) * 255)));
         data[i] = rough;
         data[i + 1] = rough;
-        data[i + 2] = Math.min(255, Math.round(intensity * (tint > 0 ? tint / 255.0 : 0.4)));
+        data[i + 2] = Math.max(0, Math.min(255, Math.round(metal * 255)));
         data[i + 3] = 255;
       }
     }
@@ -20191,8 +20843,15 @@ document.addEventListener('DOMContentLoaded', () => {
   function applyShineToMaterial(mat) {
     if (!mat) return;
     const s = shineParams();
-    mat.roughness = s.roughness;
-    mat.metalness = s.metalness;
+    const matIsHair = Boolean(mat.userData && (mat.userData.isHair || /hair|волос|прическ|причёск/i.test((mat.userData.bodyTypeName || '').toLowerCase())));
+    if (matIsHair) {
+      const tShine = Math.max(0, Math.min(100, shineLevel)) / 100;
+      mat.roughness = 0.96 - 0.16 * tShine;
+      mat.metalness = 0.0;
+    } else {
+      mat.roughness = s.roughness;
+      mat.metalness = s.metalness;
+    }
     if (mat.userData) {
       if (useSpecularMap && mat.userData.originalRoughnessImg) {
         const fixSelect = document.getElementById('specularMapFix');
@@ -20201,7 +20860,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const origImg = mat.userData.originalRoughnessImg;
         const bt = (mat.userData.bodyTypeName || '').toLowerCase();
         const offsets = computeMapShiftOffsets(dImg, origImg, fixMode, bt, true);
-        const cacheKey = `${fixMode}_${offsets ? `${offsets.targetW}x${offsets.targetH}_${offsets.drawX}_${offsets.drawY}_${offsets.drawW}_${offsets.drawH}` : 'none'}`;
+        const cacheKey = `${fixMode}_${matIsHair ? 'hair' : 'std'}_${offsets ? `${offsets.targetW}x${offsets.targetH}_${offsets.drawX}_${offsets.drawY}_${offsets.drawW}_${offsets.drawH}` : 'none'}`;
 
         if (cacheKey !== mat.userData.currentRoughnessFixMode || !mat.userData.roughnessMap) {
           mat.userData.currentRoughnessFixMode = cacheKey;
@@ -20560,6 +21219,8 @@ document.addEventListener('DOMContentLoaded', () => {
     markSwatchMissingTexture(partIdx);
     if (subIdx !== null && subIdx !== undefined) {
       markMergeItemMissingTexture(subIdx);
+    } else if (active3DPath) {
+      markModCardMissingTexture(active3DPath, true);
     }
   }
 
@@ -20569,6 +21230,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (negativeTextureUrlCache.has(primaryUrl)) {
       if (cb) cb(null);
+      return;
+    }
+    if (transparentBlankTextureUrlCache.has(primaryUrl)) {
+      if (cb) cb({ isIntentionallyBlank: true });
       return;
     }
 
@@ -20581,7 +21246,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const ch = (cached.image && (cached.image.naturalHeight || cached.image.height))
           || (cached.source && cached.source.data && (cached.source.data.naturalHeight || cached.source.data.height))
           || 0;
-        if (cw > 4 && ch > 4) {
+        if (cw >= 4 && ch >= 4) {
           cached.needsUpdate = true;
           if (cb) cb(cached);
           return;
@@ -20619,8 +21284,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const isApiTexture = (primaryUrl.startsWith('/api/package/texture_raw') || primaryUrl.startsWith('/api/texture/'));
-    if (isApiTexture && typeof createImageBitmap === 'function') {
+    if (isApiTexture) {
       (async () => {
+        let objUrl = null;
         try {
           const resp = await fetch(primaryUrl);
           if (resp.status === 404 || resp.status === 204 || !resp.ok) {
@@ -20631,22 +21297,55 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
           }
           const isBlank = resp.headers.get('X-Texture-Blank') === '1';
+          if (resp.headers.get('X-Texture-Transparent-Blank') === '1') {
+            if (transparentBlankTextureUrlCache.size > 4000) transparentBlankTextureUrlCache.clear();
+            transparentBlankTextureUrlCache.add(primaryUrl);
+            notifyAll({ isIntentionallyBlank: true });
+            return;
+          }
           const blob = await resp.blob();
-          const bitmap = (blob && blob.size > 0) ? await createImageBitmap(blob) : null;
-          if (!bitmap) {
+          if (!blob || blob.size <= 0) {
             if (isBlank) markNegativeTextureUrl(primaryUrl);
             notifyAll(null);
             return;
           }
-          bitmap._srcUrl = primaryUrl;
-          const tex = new THREE.Texture(bitmap);
-          tex.userData = { sourceUrl: primaryUrl, isBlank: isBlank };
+          // Load via HTMLImageElement + img.decode() instead of ImageBitmap:
+          // WebGL ignores UNPACK_FLIP_Y_WEBGL (tex.flipY = true) for ImageBitmap,
+          // causing BuildBuy objects and direct 3D maps to render upside down.
+          objUrl = URL.createObjectURL(blob);
+          const img = new Image();
+          img._srcUrl = primaryUrl;
+          img.src = objUrl;
+          if (typeof img.decode === 'function') {
+            await img.decode();
+          } else {
+            await new Promise((res, rej) => {
+              img.onload = res;
+              img.onerror = rej;
+            });
+          }
+          const natW = img.naturalWidth || img.width || 0;
+          const natH = img.naturalHeight || img.height || 0;
+          if (natW <= 0 || natH <= 0) {
+            try { URL.revokeObjectURL(objUrl); } catch (e) { }
+            if (isBlank) markNegativeTextureUrl(primaryUrl);
+            notifyAll(null);
+            return;
+          }
+          const tex = new THREE.Texture(img);
+          tex.userData = { sourceUrl: primaryUrl, isBlank: isBlank, blobUrl: objUrl };
           tex.needsUpdate = true;
-          if (bitmap.width > 4 && bitmap.height > 4) {
+          if (natW >= 4 && natH >= 4) {
             fastImageCache.set(primaryUrl, tex);
+          } else {
+            try { URL.revokeObjectURL(objUrl); } catch (e) { }
+            tex.userData.blobUrl = null;
           }
           notifyAll(tex);
         } catch (err) {
+          if (objUrl) {
+            try { URL.revokeObjectURL(objUrl); } catch (e) { }
+          }
           notifyAll(null);
         }
       })();
@@ -20662,7 +21361,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const natH = (tex && tex.image && (tex.image.naturalHeight || tex.image.height))
           || (tex && tex.source && tex.source.data && (tex.source.data.naturalHeight || tex.source.data.height))
           || 0;
-        if (tex && natW > 4 && natH > 4) {
+        if (tex && natW >= 4 && natH >= 4) {
           tex.userData = { sourceUrl: primaryUrl };
           tex.needsUpdate = true;
           fastImageCache.set(primaryUrl, tex);
@@ -20755,14 +21454,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const isMirror = Boolean(mat.userData && mat.userData.isMirror);
     const missingReason = (maps && maps.missingDiffuseReason) || ((maps && maps.missingDiffuse) ? 'none' : '');
     const targetPartIdx = (partInfo && partInfo.index !== undefined) ? partInfo.index : currentPartIndex;
+    const isHiddenNoUvSubmesh = Boolean(mat.userData && mat.userData.hasUvs === false);
+
+    // Untextured helper submeshes (e.g. dropshadow/occluder quads with has_uvs=false)
+    // are intentionally hidden and must not trigger missing-diffuse warnings.
+    if (isHiddenNoUvSubmesh && !(maps && maps.DiffuseMap && maps.DiffuseMap.url)) {
+      mat.userData.isMissingDiffuseApplied = false;
+      mat.visible = false;
+      return Promise.resolve();
+    }
 
     const hasAnyMissingDiffuseOnCurrentMesh = () => {
       if (!currentMesh || !currentMesh.material) return false;
       const allMats = Array.isArray(currentMesh.material) ? currentMesh.material : [currentMesh.material];
-      return allMats.some(m => m && m.userData && m.userData.isMissingDiffuseApplied === true);
+      return allMats.some(m => m && m.userData && m.userData.hasUvs !== false && m.userData.isMissingDiffuseApplied === true);
     };
 
     const applyMissingGridToMaterial = (reason) => {
+      if (isHiddenNoUvSubmesh) return;
       mat.map = getViewerMissingDiffuseTexture(isObjectMesh);
       mat.color.setHex(0xFFFFFF);
       mat.roughness = 0.65;
@@ -20783,6 +21492,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const applyDiffuseFirst = new Promise(resolve => {
       if (maps.DiffuseMap && maps.DiffuseMap.url) {
         loadTextureFast({ ...maps.DiffuseMap, url: maps.DiffuseMap.url }, async (tex) => {
+          // Intentionally 100% transparent submesh diffuse (e.g. hidden cloned EA bed frame on a standalone mattress)
+          if (tex && tex.isIntentionallyBlank) {
+            if (reqId === activeLoadRequestId && isMaterialStillActive(mat)) {
+              mat.userData = mat.userData || {};
+              mat.userData.isMissingDiffuseApplied = false;
+              mat.userData.isIntentionallyBlank = true;
+              mat.visible = false;
+              mat.needsUpdate = true;
+              if (!hasAnyMissingDiffuseOnCurrentMesh()) {
+                set3DMissingTextureIndicator(false);
+              }
+            }
+            resolve();
+            return;
+          }
           const hudRes = document.getElementById('hudRes');
           const texW = (tex && tex.image && (tex.image.naturalWidth || tex.image.width))
             || (tex && tex.source && tex.source.data && (tex.source.data.naturalWidth || tex.source.data.width))
@@ -20790,15 +21514,20 @@ document.addEventListener('DOMContentLoaded', () => {
           const texH = (tex && tex.image && (tex.image.naturalHeight || tex.image.height))
             || (tex && tex.source && tex.source.data && (tex.source.data.naturalHeight || tex.source.data.height))
             || 0;
-          const isValidDiffuse = !!(tex && texW > 4 && texH > 4);
+          // Solid-color object textures (e.g. bathtub water) use minimal 4x4 DXT blocks.
+          const isValidDiffuse = !!(tex && (isObjectMesh ? (texW >= 4 && texH >= 4) : (texW > 4 && texH > 4)));
           if (reqId === activeLoadRequestId && isMaterialStillActive(mat) && isValidDiffuse) {
             mat.userData = mat.userData || {};
             mat.userData.isMissingDiffuseApplied = false;
+            mat.userData.diffuseArea = texW * texH;
             if (!hasAnyMissingDiffuseOnCurrentMesh()) {
               set3DMissingTextureIndicator(false);
             }
           }
-          if (hudRes && isValidDiffuse && !hasAnyMissingDiffuseOnCurrentMesh()) {
+          const isLargestDiffuse = !(currentMesh && Array.isArray(currentMesh.material) && currentMesh.material.some(
+            m => m && m !== mat && m.userData && (m.userData.diffuseArea || 0) > (texW * texH)
+          ));
+          if (hudRes && isValidDiffuse && isLargestDiffuse && !hasAnyMissingDiffuseOnCurrentMesh()) {
             hudRes.textContent = (window.t ? window.t('viewer3d.hud_tex') : 'Текстура:') + ` ${texW}x${texH}`;
           }
           if (reqId !== activeLoadRequestId || !isMaterialStillActive(mat)) {
@@ -20834,9 +21563,11 @@ document.addEventListener('DOMContentLoaded', () => {
               mat.roughness = 0.1;
               mat.metalness = 0.1;
               mat.transparent = true;
-              mat.depthWrite = false;
+              // For closed 3D glass/translucent objects, depthWrite + FrontSide eliminates
+              // out-of-order triangle bleeding and visible internal mesh grid artifacts.
+              mat.depthWrite = isObjectMesh ? !isTransparentMode : false;
               mat.alphaTest = isTransparentMode ? 0.05 : 0.01;
-              mat.side = THREE.DoubleSide;
+              mat.side = isObjectMesh ? THREE.FrontSide : THREE.DoubleSide;
             } else {
               mat.transparent = isTransparentMode;
               mat.depthWrite = !isTransparentMode;
@@ -21097,6 +21828,14 @@ document.addEventListener('DOMContentLoaded', () => {
               mat.customProgramCacheKey = function () { return 'none'; };
             }
             applyNormalMapToMaterial(mat);
+          } else {
+            // Карта пустая/недоступна — сбрасываем остатки от предыдущего мода
+            mat.userData = mat.userData || {};
+            mat.userData.normalMap = null;
+            mat.userData.originalNormalImg = null;
+            mat.onBeforeCompile = function () { };
+            mat.customProgramCacheKey = function () { return 'none'; };
+            applyNormalMapToMaterial(mat);
           }
           resolve();
         });
@@ -21125,6 +21864,15 @@ document.addEventListener('DOMContentLoaded', () => {
             mat.userData = mat.userData || {};
             mat.userData.originalRoughnessImg = tex.image;
             mat.userData.originalMaskImg = (maskTex && maskTex.image) ? maskTex.image : null;
+            mat.userData.currentRoughnessFixMode = null;
+            applyShineToMaterial(mat);
+          } else {
+            // Карта отражений пустая/недоступна — не оставляем карту предыдущего мода
+            mat.userData = mat.userData || {};
+            mat.userData.originalRoughnessImg = null;
+            mat.userData.originalMaskImg = null;
+            mat.userData.roughnessMap = null;
+            mat.userData.metalnessMap = null;
             mat.userData.currentRoughnessFixMode = null;
             applyShineToMaterial(mat);
           }
@@ -21168,6 +21916,9 @@ document.addEventListener('DOMContentLoaded', () => {
             mat.emissiveMap = configureTexture(tex, true);
             mat.emissive = new THREE.Color(0xFFFFFF);
             mat.emissiveIntensity = 0.8;
+            mat.needsUpdate = true;
+          } else {
+            mat.emissiveMap = null;
             mat.needsUpdate = true;
           }
           resolve();
@@ -22436,7 +23187,8 @@ document.addEventListener('DOMContentLoaded', () => {
             // Update stored subMaps and flags for this material
             m.userData = m.userData || {};
             m.userData.subMaps = freshSubMaps;
-            const isMissingDiffuse = !!(freshSubMaps.missingDiffuse);
+            const hasNoUvs = Boolean(m.userData && m.userData.hasUvs === false);
+            const isMissingDiffuse = !hasNoUvs && !!(freshSubMaps.missingDiffuse);
             const isGlass = (freshSubMaps.isGlass === true);
             const isMirror = (freshSubMaps.isMirror === true);
             const isAlphaFromDiffuse = (freshSubMaps.alphaFromDiffuse === true);
@@ -22446,9 +23198,11 @@ document.addEventListener('DOMContentLoaded', () => {
             m.userData.isMissingDiffuse = isMissingDiffuse;
             m.userData.isAlphaFromDiffuse = isAlphaFromDiffuse;
             const hasDiffuseUrl = !!(freshSubMaps && freshSubMaps.DiffuseMap && freshSubMaps.DiffuseMap.url);
+            const isObjMat = isViewingObjectItem(partInfo, activeMeshData);
             if (isGlass) {
               m.transparent = true;
-              m.depthWrite = false;
+              m.depthWrite = isObjMat ? !isTransparentMode : false;
+              m.side = isObjMat ? THREE.FrontSide : THREE.DoubleSide;
               m.roughness = 0.05;
               m.metalness = 0.2;
               m.opacity = (!hasDiffuseUrl) ? (0.3 * transparentOpacity) : (1.0 * transparentOpacity);
@@ -22474,7 +23228,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
               const isCloth = isClothingPart(partInfo);
               m.transparent = isCloth ? isTransparentMode : (isTransparent || isTransparentMode);
-              m.depthWrite = isCloth ? !isTransparentMode : (!isGlass && !(isTransparent || isTransparentMode));
+              m.depthWrite = isCloth ? !isTransparentMode : (isObjMat ? !isTransparentMode : (!isGlass && !(isTransparent || isTransparentMode)));
               const shine = (typeof shineParams === 'function') ? shineParams() : { roughness: 0.6, metalness: 0.1 };
               m.roughness = shine.roughness;
               m.metalness = shine.metalness;
@@ -22550,7 +23304,8 @@ document.addEventListener('DOMContentLoaded', () => {
           const isGlass = matDef.isGlass === true || matDef.shader === 'SimGlass' || (subMaps && subMaps.isGlass === true);
           const isMirror = matDef.isMirror === true || (subMaps && subMaps.isMirror === true);
           // missingDiffuse: texture declared in MATD but not in package (external)
-          const isMissingDiffuse = subMaps && subMaps.missingDiffuse === true;
+          const hasNoUvs = (matDef.has_uvs === false);
+          const isMissingDiffuse = !hasNoUvs && Boolean(subMaps && subMaps.missingDiffuse === true);
           // alphaFromDiffuse: AlphaMap == DiffuseMap, alpha baked into diffuse -> use transparent rendering
           const isAlphaFromDiffuse = subMaps && subMaps.alphaFromDiffuse === true;
           const isTransparent = matDef.transparent || isGlass || isAlphaFromDiffuse;
@@ -22569,8 +23324,8 @@ document.addEventListener('DOMContentLoaded', () => {
               : ((matDef.opacity !== undefined ? matDef.opacity : 1.0) * transparentOpacity),
             // alphaFromDiffuse: cuts background (<20%) but keeps glass-like vase (~50%) and opaque flowers (~80%)
             alphaTest: isGlass ? (isTransparentMode ? 0.05 : 0.01) : (isAlphaFromDiffuse ? 0.2 : 0.05),
-            depthWrite: isCloth ? !isTransparentMode : (!isGlass && !(isTransparent || isTransparentMode)),
-            side: isGlass ? THREE.DoubleSide : (isObjectMesh ? THREE.DoubleSide : THREE.FrontSide),
+            depthWrite: isCloth ? !isTransparentMode : (isObjectMesh ? !isTransparentMode : (!isGlass && !(isTransparent || isTransparentMode))),
+            side: isGlass ? (isObjectMesh ? THREE.FrontSide : THREE.DoubleSide) : (isObjectMesh ? THREE.DoubleSide : THREE.FrontSide),
             polygonOffset: !isObjectMesh,
             polygonOffsetFactor: isObjectMesh ? 0 : -3.0,
             polygonOffsetUnits: isObjectMesh ? 0 : -3.0
@@ -22580,10 +23335,11 @@ document.addEventListener('DOMContentLoaded', () => {
           mat.userData.shader = matDef.shader;
           mat.userData.isMirror = isMirror;
           mat.userData.isMissingDiffuse = isMissingDiffuse;
+          mat.userData.hasUvs = !hasNoUvs;
           mat.userData.isAlphaFromDiffuse = isAlphaFromDiffuse;
           mat.userData.subMaps = subMaps;
           // Текстуры будут применены позже асинхронно
-          if (matDef.has_uvs === false) {
+          if (hasNoUvs) {
             mat.visible = false;
           }
           return mat;
@@ -22884,6 +23640,15 @@ document.addEventListener('DOMContentLoaded', () => {
           } else if (isWall) {
             const maxDim = Math.max(size.x, size.y, 1.0);
             camera.position.set(center.x, center.y, center.z + maxDim * 1.2);
+            controls.target.copy(center);
+          } else if (isRugObject(part, currentPackageInfo, activeSub)) {
+            const fovRad = ((camera && camera.fov) ? camera.fov : 45) * Math.PI / 180;
+            const aspect = (camera && camera.aspect) ? camera.aspect : 1;
+            const halfTan = Math.tan(fovRad / 2);
+            const distZ = (size.z / 2) / halfTan;
+            const distX = (size.x / 2) / (halfTan * Math.max(aspect, 0.2));
+            const dist = Math.max(distZ, distX, 0.8) * 1.3;
+            camera.position.set(center.x, center.y + dist, center.z + 0.001);
             controls.target.copy(center);
           } else {
             const maxDim = Math.max(size.x, size.y, size.z, 0.4);
@@ -23264,6 +24029,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const modal = document.getElementById('deleteModConfirmModal');
     const nameEl = document.getElementById('deleteModName');
     nameEl.innerHTML = names.map(n => typeof escapeHtml === 'function' ? escapeHtml(n) : n).join('<br>');
+    const backupBox = document.getElementById(MAIN_DELETE_BACKUP_IDS.boxId);
+    if (backupBox) backupBox.style.display = '';
+    ensureDeleteBackupWidgetBound(MAIN_DELETE_BACKUP_IDS);
+    syncDeleteBackupWidget(MAIN_DELETE_BACKUP_IDS);
     modal.style.zIndex = '10000060';
     modal.style.display = 'flex';
 
@@ -23282,7 +24051,10 @@ document.addEventListener('DOMContentLoaded', () => {
     newBtnCancel.addEventListener('click', onCancel);
     newBtnClose.addEventListener('click', onCancel);
 
-    newBtnConfirm.addEventListener('click', () => {
+    newBtnConfirm.addEventListener('click', async () => {
+      const backupDir = await resolveDeleteBackupDir(MAIN_DELETE_BACKUP_IDS);
+      if (backupDir === null) return;
+
       modal.style.display = 'none';
 
       // Mark matching items in the list with animated spinning wheel & text
@@ -23372,10 +24144,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       window._mergeDeleteActiveCount = (window._mergeDeleteActiveCount || 0) + 1;
       window._mergeDeleteQueuePromise = (window._mergeDeleteQueuePromise || Promise.resolve()).then(() => {
+        const delPayload = { path: targetPath, mod_names: names };
+        if (backupDir) delPayload.backup_dir = backupDir;
         return fetch('/api/package/delete_mod', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: targetPath, mod_names: names })
+          body: JSON.stringify(delPayload)
         })
           .then(r => r.json())
           .then(async res => {
@@ -36700,8 +37474,8 @@ document.addEventListener('DOMContentLoaded', () => {
             m.roughnessMap = pbrTex;
             m.metalnessMap = pbrTex;
             const isBeastGarment = isBeastWerewolfForm(this.currentSim) && !isAccessory && !ud.isHair;
-            m.roughness = isBeastGarment ? 0.82 : 0.88;
-            m.metalness = isAccessory ? 0.72 : (ud.isHair ? 0.12 : (isBeastGarment ? 0.04 : 0.32));
+            m.roughness = ud.isHair ? 0.94 : (isBeastGarment ? 0.82 : 0.88);
+            m.metalness = isAccessory ? 0.72 : (ud.isHair ? 0.0 : (isBeastGarment ? 0.04 : 0.32));
             changed = true;
           }
         }
@@ -42031,7 +42805,8 @@ document.addEventListener('DOMContentLoaded', () => {
           const isFloorMod = (sub && (sub.modType === 'floor' || sub.build_mode_type === 'floor' || sub.buildModeType === 'floor'))
             || (info && (info.build_mode_type === 'floor' || info.buildModeType === 'floor'))
             || (activePart && activePart.bodyTypeName === 'floor');
-          const shouldPreserveCamera = isFloorMod ? false : freeCameraMode;
+          const isRugMod = isRugObject(activePart, info, subIdx);
+          const shouldPreserveCamera = (isFloorMod || isRugMod) ? false : freeCameraMode;
           load3DMesh(relPath, 0, firstPartIndex, shouldPreserveCamera, subIdx);
         } else if (thisReqId === activeLoadRequestId && viewportLoader) {
           viewportLoader.style.display = 'none';
@@ -42125,6 +42900,8 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }
 
+    ensureDeleteBackupWidgetBound(HH_DELETE_BACKUP_IDS);
+    syncDeleteBackupWidget(HH_DELETE_BACKUP_IDS);
     modal.style.display = 'flex';
     modal.classList.add('active');
 
@@ -42142,14 +42919,19 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     if (btnConfirm) {
-      btnConfirm.onclick = () => {
+      btnConfirm.onclick = async () => {
+        const backupDir = await resolveDeleteBackupDir(HH_DELETE_BACKUP_IDS);
+        if (backupDir === null) return;
+
         btnConfirm.disabled = true;
         btnConfirm.textContent = '⏳';
 
+        const delPayload = { path: item.relPath };
+        if (backupDir) delPayload.backup_dir = backupDir;
         fetch('/api/package/delete_file', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: item.relPath })
+          body: JSON.stringify(delPayload)
         })
           .then(r => r.json())
           .then(res => {
@@ -45950,6 +46732,10 @@ document.addEventListener('DOMContentLoaded', () => {
     'Пересканирование высокополигональных модов': 'history.action_polyscan_rescan',
     'Удаление (Поиск высокополигональных модов)': 'history.action_polyscan_delete',
     'Массовое удаление (Поиск высокополигональных модов)': 'history.action_polyscan_batch_delete',
+    'Сканирование дефолтных замен': 'history.action_overrides_scan',
+    'Пересканирование дефолтных замен': 'history.action_overrides_rescan',
+    'Удаление (Поиск Дефолтных замен)': 'history.action_overrides_delete',
+    'Массовое удаление (Поиск Дефолтных замен)': 'history.action_overrides_batch_delete',
     'Редактирование EXIF медиа': 'history.action_media_exif_edit',
     'Переименование медиафайла': 'history.action_media_rename',
     'Удаление медиафайла': 'history.action_media_delete',
@@ -46323,7 +47109,7 @@ document.addEventListener('DOMContentLoaded', () => {
       parts.push(`${escapeHtml(lblTex)} <strong style="color: #f87171;">${d.deleted_count || 0}</strong>`);
       if (d.create_backup) parts.push(`<span style="color: #34d399;">${escapeHtml(lblBak)}</span>`);
       detailsHtml = `<div style="font-size: calc(11.5px * var(--app-font-scale, 1)); color: var(--text-muted);">${parts.join(' • ')}</div>`;
-    } else if (item.action_type && (item.action_type.startsWith('modcheck_') || item.action_type.startsWith('polyscan_'))) {
+    } else if (item.action_type && (item.action_type.startsWith('modcheck_') || item.action_type.startsWith('polyscan_') || item.action_type.startsWith('overrides_'))) {
       const parts = [];
       if (d.total_scanned !== undefined) parts.push(`Scanned: <strong>${d.total_scanned}</strong>`);
       if (d.problems_count !== undefined) parts.push(`Issues: <strong style="color: #fbbf24;">${d.problems_count}</strong>`);
@@ -49087,7 +49873,8 @@ document.addEventListener('DOMContentLoaded', () => {
         rows.push(`<div class="context-menu-item" data-act="reveal">${escapeHtml(window.t ? window.t('ctx.open_location') : '📂 Открыть расположение')}</div>`);
         if (!isVid) rows.push(`<div class="context-menu-item" data-act="exif">🏷️ ${escapeHtml(window.t ? window.t('media.btn_exif') : 'Описание и теги (EXIF)')}</div>`);
         if (!isVid && /\.png$/i.test(item.name || '')) rows.push(`<div class="context-menu-item" data-act="convert">🔄 ${escapeHtml(window.t ? window.t('media.btn_convert') : 'Конвертировать')}</div>`);
-        if (!isVid) rows.push(`<div class="context-menu-item" data-act="make_ls">✨ ${escapeHtml(window.t ? window.t('media.btn_make_loading_screen') : 'Экран загрузки')}</div>`);
+        if (!isVid) rows.push(`<div class="context-menu-item" data-act="make_ls">✨ ${escapeHtml(window.t ? window.t('media.ctx_create_loading_screen') : 'Создать загрузочный экран')}</div>`);
+        if (!isVid) rows.push(`<div class="context-menu-item" data-act="make_mm">🏠 ${escapeHtml(window.t ? window.t('media.ctx_create_main_menu') : 'Создать главный экран')}</div>`);
         rows.push(`<div class="context-menu-item" data-act="rename">✏️ ${escapeHtml(window.t ? window.t('media.btn_rename') : 'Переименовать')}</div>`);
         if (!isVid) rows.push(`<div class="context-menu-item" data-act="copy">📋 ${escapeHtml(window.t ? window.t('media.btn_copy') : 'Копировать')}</div>`);
         rows.push(`<div class="context-menu-item" data-act="save_as">💾 ${escapeHtml(window.t ? window.t('media.btn_save_as') : 'Сохранить как...')}</div>`);
@@ -49124,6 +49911,11 @@ document.addEventListener('DOMContentLoaded', () => {
           else if (act === 'make_ls') {
             if (typeof window.openLoadingScreenCreatorFromMedia === 'function') {
               window.openLoadingScreenCreatorFromMedia(item);
+            }
+          }
+          else if (act === 'make_mm') {
+            if (typeof window.openMainMenuCreatorForMedia === 'function') {
+              window.openMainMenuCreatorForMedia(item);
             }
           }
           else if (act === 'rename') openRenameModal(item.relPath);
