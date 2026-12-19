@@ -54,6 +54,11 @@
 
 • 🌄 Loading Screen Manager & Custom Creator: 1-click active screen swap, separate Library folder management, automatic rotation after exiting The Sims 4, multi-screen conflict resolver, GFX duplicate cleanup, PNG export, and built-in custom screen creator (16:9 & 21:9 UltraWide, custom 3D colored or animated GIF/PNG Plumbob with background removal, and tip text color customization).
 
+• 🏠 Main Menu Manager & Custom Creator: Standalone custom Main Menu builder. Manage a separate library folder outside Mods with 1-click swapping, Favorites, Random pick, and auto-rotation on game exit. The visual editor supports 16:9 and 21:9 UltraWide, creation straight from Media screenshots, hiding news/ads/banners, editing previously created screens, and flexible layout/size/color styling for the main menu buttons, top tabs, The Sims 4 logo, profile info, and household showcase.
+
+• 🔁 Default Replacements & Overrides Finder: Scans your Mods folder (including subfolders and Merge packs) for files overriding vanilla game assets: body & feet, skin, eyes, eyelashes, eyebrows, teeth, facial details, and more. Specify your own Overrides folder to separate curated replacements from stray files bundled with downloaded Sims, filter by folder or filename tags (Override / Default / Replacement), inspect load-order priority on conflicts, open the mod or Merge submod directly via right-click, safely toggle (with full Merge-pack warnings), and delete to the Recycle Bin.
+
+• 🌳 Interactive Family Tree (Saves Viewer): Built-in Family Tree tab inside the Saves Viewer: pick any household from a save file and explore its complete lineage — parents, spouses, partners, children, siblings, grandparents, and pets. Features interactive pan & zoom, cached Sim portraits (with priority manual portrait selection/override), detailed Sim profiles, navigation across linked branches, and generation overview.
 
 ⚡ Detailed description: 
 
