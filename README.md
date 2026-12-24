@@ -311,8 +311,15 @@
 
     <img width="1167" height="688" alt="34" src="https://github.com/user-attachments/assets/e096b1a1-09be-4f50-9a28-9fb34f9ae6ad" />
 
+21. 🚪 CAS ROOM MANAGER
 
-21. 🔁 DEFAULT REPLACEMENTS & OVERRIDES FINDER
+    • Library & Auto-Rotation: external CAS room folder outside Mods, 1-click activation & swap, Favorites, Random pick, auto-rotation after exiting The Sims 4, search, filters (All, Favorites, With Mirror), sorting, and Recycle Bin deletion.
+
+    • Conflicts & 3D Preview: detects multiple active rooms and conflicting LITE lighting mods; built-in 3D preview (even for files outside Mods) with mannequin, mirror, glass, and wall-cull toggles, lighting presets, brightness slider, batch cover generation, and saving the current camera angle as a cover.
+
+    <img width="1330" height="911" alt="35" src="https://github.com/user-attachments/assets/3fd3d7f6-7a71-4b1a-9e36-5ea75126c294" />
+
+23. 🔁 DEFAULT REPLACEMENTS & OVERRIDES FINDER
 
     • Resource & Filename Detection: scans Mods (including subfolders and Merge packs) for files overriding body/feet, skin, eyes, eyelashes, eyebrows, teeth, and other vanilla game resources, plus a filename filter for Override, DEFAULT, and Replacement.
 
@@ -323,7 +330,7 @@
     <img width="1805" height="917" alt="33" src="https://github.com/user-attachments/assets/593fa331-2100-433c-bf88-dfebb49d6c8e" />
 
 
-22. 🌳 INTERACTIVE FAMILY TREE (SAVES)
+24. 🌳 INTERACTIVE FAMILY TREE (SAVES)
 
     • Interactive Lineage: dedicated tab listing every household in a save file with a zoomable, pannable relationship tree and linked Sim profiles.
 
@@ -331,7 +338,14 @@
 
     <img width="1804" height="933" alt="32" src="https://github.com/user-attachments/assets/2aabe540-5e2e-4515-85ad-afc65b8fd919" />
 
-  
+25. 🕺 3D POSE PLAYER (POSES & WW ANIMATIONS)
+
+    • Game & CAS Poses: resizable three-panel layout (mod tree, list, 3D stage) with arrow-key navigation, filters (Static, Animation, Override, Script), Solo / Group preview mode, auto mannequin & pet detection, Try on Sim from Tray, persistent Free Camera, 3D viewport settings (background, grid, FPS), and snapshot/cover capture.
+
+    • WickedWhims, Objects & Audio: 1p–7p+, object & category filters, stage chains & actor swap, 3D game/DLC/mod objects with variant selector & state toggle, per-prop toggle buttons, missing-object ID indicators, and animation audio playback (toggle, volume slider, audio source badges).
+
+    <img width="1916" height="1032" alt="37" src="https://github.com/user-attachments/assets/61da1610-ee81-4d3c-aa1a-9c10eee77d87" />
+
 💡Standalone Operation: The Sims 4 is not required to view standalone .package files, but needed for live Mods folder integration.
 
 -----
