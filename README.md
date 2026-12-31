@@ -60,6 +60,8 @@
 
 • 🌳 Interactive Family Tree (Saves Viewer): Built-in Family Tree tab inside the Saves Viewer: pick any household from a save file and explore its complete lineage — parents, spouses, partners, children, siblings, grandparents, and pets. Features interactive pan & zoom, cached Sim portraits (with priority manual portrait selection/override), detailed Sim profiles, navigation across linked branches, and generation overview.
 
+• ☑️ In-Game Marked Mods (CAS & Build/Buy): mark unwanted CC directly inside the game without .ts4script mods (MMB/RMB/Shift+RMB quick toggle or 18-language context menu), red card highlight, shared account-independent marks in UserSetting.ini, Smart Patch with backups, 3D preview, Recycle Bin cleanup, and surgical Merge-pack submod removal with progress bar and grouped Action History logs.
+
 ⚡ Detailed description: 
 
 1. 🎥 INTERACTIVE 3D VIEWPORT ENGINE (CAS & BUILDBUY)
