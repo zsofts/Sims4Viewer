@@ -346,7 +346,20 @@
 
     <img width="1916" height="1032" alt="37" src="https://github.com/user-attachments/assets/61da1610-ee81-4d3c-aa1a-9c10eee77d87" />
 
+26. ☑️ IN-GAME MARKED MODS (CAS & BUILD/BUY)
+
+    <img width="613" height="916" alt="38" src="https://github.com/user-attachments/assets/415ebddd-64c9-4aea-8d47-0c20cee657c0" />
+
+    • Direct In-Game Marking: flag unwanted CC in CAS (default: MMB) and Build/Buy (default: RMB) with no .ts4script script mods. Marked cards display a translucent red tint and border, and marks persist in UserSetting.ini in a shared account-independent format.
+
+    • Smart Patch & Controls: detects vanilla UI and UI mods (Dynamic CAS Companion, More Columns in CAS, SimMattically_CASUIExpansion, TiniSims Creator Filter, etc.), checks game-version mismatches, offers 7 trigger modes (MMB/RMB/Shift+RMB — quick toggle or menu in 18 game languages), creates backups with selective restore, and uses a standalone ZS_BBMarker.package for Build/Buy (leaving BetterBuildBuy untouched).
+
+    • Management & Deletion: All / CAS / Build/Buy tabs, live menu counter, resizable 3D preview, rich hover tooltips, filters, and bulk actions. Standalone files move to the Recycle Bin while Merge-pack submods are removed individually — with a live progress bar and grouped CAS / Build/Buy entries in Action History.
+ 
+    <img width="1915" height="1021" alt="39" src="https://github.com/user-attachments/assets/706480dc-7273-4482-8cad-40df66238110" />
+
 💡Standalone Operation: The Sims 4 is not required to view standalone .package files, but needed for live Mods folder integration.
+
 
 -----
 
